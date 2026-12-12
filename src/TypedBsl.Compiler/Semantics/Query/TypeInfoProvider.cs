@@ -1,4 +1,5 @@
-﻿using TypedBsl.Compiler.Ast;
+﻿using System.Text;
+using TypedBsl.Compiler.Ast;
 using TypedBsl.Compiler.Compilation;
 using TypedBsl.Compiler.Compilation.Passes;
 using TypedBsl.Compiler.Compilation.Project;
@@ -27,7 +28,10 @@ public sealed class TypeInfoProvider
     {
         new LetDesugarPass(),
         new UfcsDesugarPass(),
-        new MatchDesugarPass(),
+        // MatchDesugarPass НЕ включаем: он превращает CaseExprAst в If-цепочку
+        // ДО Analyze, и тогда TypeOfCase/CheckCaseExhaustive не вызываются —
+        // exhaustive checking в LSP не работает. TypeOfCase сам обрабатывает
+        // CaseExprAst (narrowing в ветках, exhaustive), desugar не нужен.
     };
 
     private readonly SemanticAnalyzer _analyzer;
@@ -165,6 +169,10 @@ public sealed class TypeInfoProvider
             MemberAccessExprAst ma => ma.Target,
             CallExprAst { Arguments.Count: 0 } call => call.Target,
             CallStmtAst { Call: CallExprAst { Arguments.Count: 0 } c } => c.Target,
+            // `X = Y.|` — trailing dot в assignment: `Assignment.Value = Ident(Y)`.
+            AssignmentStmtAst { Value: IdentifierExprAst _id } => _id,
+            // `X = Y.|` где Y — переменная (не root). Тот же путь.
+            IdentifierExprAst _id => _id,
             _ => null,
         };
         if (baseExpr is null) return Array.Empty<MemberInfo>();

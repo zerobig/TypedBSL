@@ -1,5 +1,6 @@
 ﻿using TypedBsl.Compiler.Ast;
 using TypedBsl.Compiler.Compilation;
+using TypedBsl.Compiler.Compilation.Passes;
 using TypedBsl.Compiler.Semantics;
 
 namespace TypedBsl.Compiler.Lowering;
@@ -23,7 +24,7 @@ namespace TypedBsl.Compiler.Lowering;
 ///
 /// Исполняется ПЕРВЫМ в пайплайне: до UfcsDesugar, SemanticAnalyze и т.д.
 /// </summary>
-public sealed class InlineArrayDesugarPass : IAstPass
+public sealed class InlineArrayDesugarPass : ILoweringPass
 {
     public string Name => "Inline Array Desugar";
 

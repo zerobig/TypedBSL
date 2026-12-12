@@ -34,3 +34,4 @@ Thumbs.db
 src/**/Grammar/*.cs
 generated/
 publish/
+out/

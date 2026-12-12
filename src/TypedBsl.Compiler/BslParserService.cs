@@ -43,7 +43,11 @@ public sealed class BslParserService
             string msg,
             RecognitionException e)
         {
-            Errors.Add(new ParseError(line, charPositionInLine, msg));
+            // ANTLR DefaultErrorStrategy накапливает токены в `input` до
+            // следующей точки восстановления — сообщение раздувается.
+            // Ограничиваем 200 символами (первая строка ошибки — самое важное).
+            var trimmed = msg.Length <= 200 ? msg : msg[..200] + "…";
+            Errors.Add(new ParseError(line, charPositionInLine, trimmed));
         }
     }
 }

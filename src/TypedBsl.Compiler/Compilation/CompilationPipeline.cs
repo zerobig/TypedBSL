@@ -84,6 +84,13 @@ public sealed class CompilationPipeline
 
         foreach (var pass in _passes)
         {
+            // Ф2: если уже есть Error и это lowering-пасс — пропускаем.
+            // Семантические ошибки собраны, lowering бесполезен (AST в
+            // промежуточном состоянии, даст false positives или упадёт).
+            if (allDiagnostics.Any(d => d.Severity == DiagnosticSeverity.Error)
+                && pass is ILoweringPass)
+                continue;
+
             PassResult result;
             try
             {
@@ -95,18 +102,15 @@ public sealed class CompilationPipeline
                     SourceSpan.None,
                     $"[internal] Pass '{pass.Name}' threw {ex.GetType().Name}: {ex.Message}",
                     DiagnosticSeverity.Error));
-                return new PipelineResult(
-                    current,
-                    allDiagnostics,
-                    ctx.ModuleKind,
-                    ctx.Get<CommentAttachments>() ?? CommentAttachments.Empty);
+                // Не break: продолжаем остальные pass'ы (lowering пропустится
+                // из-за Error, но семантические — соберут больше diagnostics).
+                continue;
             }
 
             allDiagnostics.AddRange(result.Diagnostics);
             current = result.Module;
-
-            if (result.Diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error))
-                break;
+            // Ф2: НЕ break на Error. Все non-lowering pass'ы прогоняются,
+            // чтобы накопить все diagnostics за один прогон.
         }
 
         return new PipelineResult(

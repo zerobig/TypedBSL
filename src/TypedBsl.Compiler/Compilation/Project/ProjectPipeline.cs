@@ -162,6 +162,9 @@ public sealed class ProjectPipeline
         var current = module.Ast;
         foreach (var pass in passes)
         {
+            if (HasErrors(diags) && pass is ILoweringPass)
+                continue;
+
             PassResult result;
             try
             {
@@ -174,14 +177,11 @@ public sealed class ProjectPipeline
                     $"[internal] Pass '{pass.Name}' in module '{module.Name}' " +
                     $"threw {ex.GetType().Name}: {ex.Message}",
                     DiagnosticSeverity.Error));
-                return (current, passCtx.Get<CommentAttachments>() ?? CommentAttachments.Empty, diags);
+                continue;
             }
 
             diags.AddRange(result.Diagnostics);
             current = result.Module;
-
-            if (HasErrors(result.Diagnostics))
-                return (current, passCtx.Get<CommentAttachments>() ?? CommentAttachments.Empty, diags);
         }
 
         return (current, passCtx.Get<CommentAttachments>() ?? CommentAttachments.Empty, diags);

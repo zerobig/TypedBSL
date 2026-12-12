@@ -78,14 +78,20 @@ public sealed class DiagnosticsHandler : IDisposable
 
         var diagnostics = new List<BslDiagnostic>();
 
-        if (doc.Ast is null)
+        if (doc.ParseErrors.Count > 0)
         {
-            diagnostics.Add(new BslDiagnostic(
-                BslSpan.None,
-                "Ошибка парсинга.",
-                BslSeverity.Error));
+            // P4-21a: parse errors — Error. Semantic **не** запускаем:
+            // на битом AST она даёт false positives (типы не выводятся,
+            // каждый Unknown → возможная ошибка).
+            foreach (var err in doc.ParseErrors)
+            {
+                diagnostics.Add(new BslDiagnostic(
+                    new BslSpan(err.Line, err.Column, err.Line, err.Column + 1),
+                    err.Message,
+                    BslSeverity.Error));
+            }
         }
-        else
+        else if (doc.Ast is not null)
         {
             var provider = _cache.GetOrCreate(uri, doc, _loader.GetProject(uri));
             if (provider is not null) diagnostics.AddRange(provider.Diagnostics);

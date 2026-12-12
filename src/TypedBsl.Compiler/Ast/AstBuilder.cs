@@ -952,8 +952,9 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
         if (branches.Count == 0) return null;
 
         ExprAst? elseExpr = null;
-        if (context.caseElseBranch() is { } eb)
-            elseExpr = Visit(eb.expression()) as ExprAst;
+        if (context.caseElseBranch() is { } eb
+            && eb.expression() is { } elseCtx)
+            elseExpr = Visit(elseCtx) as ExprAst;
 
         return new CaseExprAst(span, selector, branches, elseExpr);
     }
@@ -961,8 +962,17 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
     public override AstNode? VisitCaseBranch(BSLParser.CaseBranchContext context)
     {
         var span = SpanOf(context);
-        if (Visit(context.casePattern()) is not CasePatternAst pattern) return null;
-        if (Visit(context.expression()) is not ExprAst body) return null;
+        // P5-22: при невалидном `Когда <pattern> =` (без `=>`) ANTLR recovery
+        // оставляет casePattern/expression = null. Visit(null) → NRE.
+        // Возвращаем null — ветка отбрасывается, AstBuilder терпит.
+        var patternCtx = context.casePattern();
+        if (patternCtx is null) return null;
+        if (Visit(patternCtx) is not CasePatternAst pattern) return null;
+
+        var bodyCtx = context.expression();
+        if (bodyCtx is null) return null;
+        if (Visit(bodyCtx) is not ExprAst body) return null;
+
         return new CaseBranchAst(span, pattern, body);
     }
 

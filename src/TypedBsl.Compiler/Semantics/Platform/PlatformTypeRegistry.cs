@@ -1,5 +1,7 @@
-﻿using System.Text.Json;
+﻿using SharpCompress.Common;
+using System.Text.Json;
 using System.Text.Json.Serialization;
+using TypedBsl.Compiler.Semantics;
 
 namespace TypedBsl.Compiler.Semantics;
 
@@ -65,6 +67,8 @@ public static class PlatformTypeRegistry
             result[entry.Name] = new PlatformType(
                 entry.Name, entry.NameEn, entry.Kind ?? "class", methods, props);
         }
+
+        ApplyOverrides(result);
         return result;
     }
 
@@ -105,6 +109,56 @@ public static class PlatformTypeRegistry
             .FirstOrDefault(n => n.EndsWith(
                 "platform-types.json", StringComparison.OrdinalIgnoreCase));
         return match is null ? null : assembly.GetManifestResourceStream(match);
+    }
+
+
+    private static void ApplyOverrides(Dictionary<string, PlatformType> result)
+    {
+        var assembly = typeof(PlatformTypeRegistry).Assembly;
+        using var stream = assembly.GetManifestResourceStream(
+            "TypedBsl.Compiler.Semantics.Platform.platform-overrides.json");
+        if (stream is null) return;
+
+        var data = JsonSerializer.Deserialize<OverridesData>(stream);
+        if (data?.Types is null) return;
+
+        foreach (var (typeName, typeOverride) in data.Types)
+        {
+            if (!result.TryGetValue(typeName, out var existing)) continue;
+            if (typeOverride.Methods is null || typeOverride.Methods.Count == 0) continue;
+
+            // Копия словаря с OrdinalIgnoreCase (existing.Methods — IReadOnly).
+            var newMethods = new Dictionary<string, PlatformMethod>(
+                StringComparer.OrdinalIgnoreCase);
+            foreach (var (k, v) in existing.Methods) newMethods[k] = v;
+
+            foreach (var (methodName, m) in typeOverride.Methods)
+            {
+                var ps = m.Params.Select(ParseParam).ToArray();
+                var returnType = TypeConversion.FromName(m.Return);
+                var fnType = new FunctionType(ps.Select(p => p.Type).ToArray(), returnType);
+                var sig = BuildSignature(methodName, ps, m.Return);
+                newMethods[methodName] = new PlatformMethod(
+                    methodName, m.NameEn, fnType, ps, m.Return, returnType, sig);
+            }
+
+            result[typeName] = existing with { Methods = newMethods };
+        }
+    }
+
+    private sealed class OverridesData
+    {
+        [JsonPropertyName("version")]
+        public int Version { get; set; }
+
+        [JsonPropertyName("types")]
+        public Dictionary<string, TypeOverrideEntry> Types { get; set; } = new();
+    }
+
+    private sealed class TypeOverrideEntry
+    {
+        [JsonPropertyName("methods")]
+        public Dictionary<string, MethodEntry>? Methods { get; set; }
     }
 
     // ───────────── JSON model ─────────────

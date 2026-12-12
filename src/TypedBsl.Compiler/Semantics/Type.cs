@@ -140,6 +140,9 @@ public static class TypeConversion
             "Дата" or "Date" => Type.Date,
             "Неопределено" or "Undefined" => Type.Undefined,
             "Null" => Type.Null,
+            // "Любое" — валидная аннотация (принимается всё), = Unknown.
+            // Не попадает в PlatformTypeFactory (не platform-префикс), идёт сюда.
+            "Любое" or "Any" => Type.Unknown,
             _ => new NamedType(name),
         };
     }

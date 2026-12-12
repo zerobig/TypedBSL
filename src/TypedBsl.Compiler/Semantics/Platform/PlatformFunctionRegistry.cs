@@ -54,6 +54,11 @@ public static class PlatformFunctionRegistry
 
             result[fn.Name] = new PlatformFunction(fnType, variadic, ps, fn.Return, returnType, sig);
         }
+        // Overrides: ручные правки (variadic, overloaded-like параметры).
+        // Парсер HTML не различает `...` в Синтаксисе и не поддерживает
+        // перегрузки. Overrides — маленький статичный файл, переопределяет
+        // entry из platform-functions.json (или добавляет, если не было).
+        ApplyOverrides(result);
         return result;
     }
 
@@ -94,6 +99,36 @@ public static class PlatformFunctionRegistry
             .FirstOrDefault(n => n.EndsWith(
                 "platform-functions.json", StringComparison.OrdinalIgnoreCase));
         return match is null ? null : assembly.GetManifestResourceStream(match);
+    }
+
+    private static void ApplyOverrides(Dictionary<string, PlatformFunction> result)
+    {
+        var assembly = typeof(PlatformFunctionRegistry).Assembly;
+        using var stream = assembly.GetManifestResourceStream(
+            "TypedBsl.Compiler.Semantics.Platform.platform-overrides.json");
+        if (stream is null) return;
+
+        var data = JsonSerializer.Deserialize<OverridesData>(stream);
+        if (data?.Functions is null) return;
+
+        foreach (var (name, entry) in data.Functions)
+        {
+            var ps = entry.Params.Select(ParseParam).ToArray();
+            var returnType = TypeConversion.FromName(entry.Return);
+            var fnType = new FunctionType(ps.Select(p => p.Type).ToArray(), returnType);
+            var variadic = ps.Length > 0 && ps[^1].IsVariadic;
+            var sig = BuildSignature(name, ps, entry.Return);
+            result[name] = new PlatformFunction(
+                fnType, variadic, ps, entry.Return, returnType, sig);
+        }
+    }
+
+    private sealed class OverridesData
+    {
+        [JsonPropertyName("version")]
+        public int Version { get; set; }
+        [JsonPropertyName("functions")]
+        public Dictionary<string, FunctionEntry> Functions { get; set; } = new();
     }
 
     private sealed class RegistryData

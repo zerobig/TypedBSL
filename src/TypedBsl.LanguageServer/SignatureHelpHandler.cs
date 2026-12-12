@@ -46,7 +46,10 @@ public sealed class SignatureHelpHandler : SignatureHelpHandlerBase
     {
         var uri = request.TextDocument.Uri.ToUri();
         var doc = _store.Get(uri);
-        if (doc is null) return null;
+        if (doc?.Ast is null) return null;
+        if (DocumentStore.IsInCommentOrString(doc.Source,
+            request.Position.Line, request.Position.Character))
+            return null;
 
         var line = request.Position.Line + 1;
         var col = request.Position.Character;

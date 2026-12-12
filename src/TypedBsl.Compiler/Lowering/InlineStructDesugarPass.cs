@@ -1,5 +1,6 @@
 using TypedBsl.Compiler.Ast;
 using TypedBsl.Compiler.Compilation;
+using TypedBsl.Compiler.Compilation.Passes;
 using TypedBsl.Compiler.Semantics;
 
 namespace TypedBsl.Compiler.Lowering;
@@ -27,7 +28,7 @@ namespace TypedBsl.Compiler.Lowering;
 ///   - ключи-ключевые слова (Функция, Если, ...) требуют кавычек: {"Функция": 1};
 ///   - spread ожидает Структуру; тип <c>Не Структура</c> даст runtime-ошибку.
 /// </summary>
-public sealed class InlineStructDesugarPass : IAstPass
+public sealed class InlineStructDesugarPass : ILoweringPass
 {
     public string Name => "Inline Struct Desugar";
 

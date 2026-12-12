@@ -1,6 +1,7 @@
 using TypedBsl.Compiler.Ast;
 using TypedBsl.Compiler.Codegen;
 using TypedBsl.Compiler.Compilation;
+using TypedBsl.Compiler.Compilation.Passes;
 using TypedBsl.Compiler.Semantics;
 
 namespace TypedBsl.Compiler.Lowering;
@@ -44,7 +45,7 @@ public sealed class LambdaClassification
         => _escapeAssigned.TryGetValue(funcSpan, out var set) ? set : EmptySet;
 }
 
-public sealed class EscapeAnalysisPass : IAstPass
+public sealed class EscapeAnalysisPass : ILoweringPass
 {
     public string Name => "Escape Analysis";
 

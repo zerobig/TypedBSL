@@ -31,6 +31,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Semantics\Platform\platform-functions.json" />
     <EmbeddedResource Include="Semantics\Platform\platform-types.json" />
+    <EmbeddedResource Include="Semantics\Platform\platform-overrides.json" />
   </ItemGroup>
 
 </Project>

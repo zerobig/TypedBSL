@@ -29,6 +29,9 @@ public sealed class HoverHandler : HoverHandlerBase
         var uri = request.TextDocument.Uri.ToUri();
         var doc = _store.Get(uri);
         if (doc?.Ast is null) return Task.FromResult<Hover?>(null);
+        if (DocumentStore.IsInCommentOrString(doc.Source,
+            request.Position.Line, request.Position.Character))
+            return Task.FromResult<Hover?>(null);
 
         var provider = _cache.GetOrCreate(uri, doc, _loader.GetProject(uri));
         if (provider is null) return Task.FromResult<Hover?>(null);

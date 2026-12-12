@@ -26,7 +26,7 @@ public class PlatformTypeRegistryTests
         Assert.Equal(TypedBsl.Compiler.Semantics.Type.Undefined, add.ReturnType);
         Assert.Single(add.Params);
         Assert.Equal("Значение", add.Params[0].Name);
-        Assert.Equal("Добавить(Значение: Любое): Неопределено", add.Signature);
+        Assert.Equal("Добавить(Значение: Любое = Неопределено): Неопределено", add.Signature);
     }
 
     [Fact]
@@ -44,11 +44,18 @@ public class PlatformTypeRegistryTests
     }
 
     [Fact]
-    public void ResultQuery_Has_Empty_Property_As_Boolean()
+    public void ResultQuery_Has_Empty_Method_As_Boolean()
     {
         Assert.True(PlatformTypeRegistry.TryGet("РезультатЗапроса", out var result));
-        Assert.True(result.Properties.ContainsKey("Пустой"));
-        Assert.Equal(TypedBsl.Compiler.Semantics.Type.Boolean, result.Properties["Пустой"]);
+        Assert.True(result.Methods.ContainsKey("Пустой"));
+
+        var empty = result.Methods["Пустой"];
+        Assert.Empty(empty.Type.Parameters);
+        Assert.IsType<PrimitiveType>(empty.ReturnType);
+        var rt = (PrimitiveType)empty.ReturnType;
+        Assert.Equal("Boolean", rt.ToString());
+        Assert.Equal("Пустой(): Булево", empty.Signature);
+
     }
 
     [Fact]
@@ -67,7 +74,7 @@ public class PlatformTypeRegistryTests
         Assert.Single(add.Params);
         Assert.Equal("Значение", add.Params[0].Name);
         Assert.IsType<UnknownType>(add.Params[0].Type);
-        Assert.False(add.Params[0].IsOptional);
+        Assert.True(add.Params[0].IsOptional);
         Assert.False(add.Params[0].IsVariadic);
     }
 
@@ -79,7 +86,7 @@ public class PlatformTypeRegistryTests
         Assert.Equal(2, insert.Params.Count);
         Assert.Equal("Индекс", insert.Params[0].Name);
         Assert.Equal("Значение", insert.Params[1].Name);
-        Assert.Equal("Вставить(Индекс: Число, Значение: Любое): Неопределено", insert.Signature);
+        Assert.Equal("Вставить(Индекс: Число, Значение: Любое = Неопределено): Неопределено", insert.Signature);
     }
 
     [Fact]

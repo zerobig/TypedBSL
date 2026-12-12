@@ -1,3 +1,4 @@
+using System.Text;
 using TypedBsl.Compiler.Ast;
 using TypedBsl.Compiler.Codegen;
 using TypedBsl.Compiler.Compilation.Project;
@@ -15,6 +16,12 @@ public sealed class SemanticAnalyzer
     // expected, который давал (?) => ? для лямбд и Unknown для param'ов).
     private readonly Dictionary<SourceSpan, Type> _typeTable = new();
 
+    // P5-23: (Span, Scope) для каждого stmt/block, заполняется в CheckBlock/CheckStmt.
+    // Заменяет WalkToPosition + AccumulateImplicitDecls. Сортируется в конце Analyze;
+    // GetScopeAtPosition = binary search + backward scan (O(log N + D), D — глубина).
+    private readonly List<(SourceSpan Span, Scope Scope)> _scopeList = new();
+    private (SourceSpan Span, Scope Scope)[]? _scopeListSorted;
+        
     private readonly bool _strict;
     private readonly ProjectContext? _projectContext;
     private readonly string? _currentDispatcherModuleName;
@@ -50,6 +57,8 @@ public sealed class SemanticAnalyzer
     {
         _diagnostics.Clear();
         _typeTable.Clear();
+        _scopeList.Clear();
+        _scopeListSorted = null;
         _recordMethodCalls.Clear();
         _crossModuleRecords.NewExprQualifiedNames.Clear();
         _crossModuleRecords.EtoTipZnchIdentifiers.Clear();
@@ -58,7 +67,39 @@ public sealed class SemanticAnalyzer
         CollectModuleDeclarations(module);
         foreach (var f in module.Declarations) CheckFunction(f);
         CheckBlock(module.TopLevelStatements, _moduleScope, Type.Undefined);
+        SortScopeList();
         return _diagnostics.ToArray();
+    }
+
+    private void SortScopeList()
+    {
+        if (_scopeList.Count == 0)
+        {
+            _scopeListSorted = Array.Empty<(SourceSpan, Scope)>();
+            return;
+        }
+        var arr = _scopeList.ToArray();
+        Array.Sort(arr, (a, b) =>
+        {
+            var c = a.Span.Line.CompareTo(b.Span.Line);
+            if (c != 0) return c;
+            c = a.Span.Column.CompareTo(b.Span.Column);
+            if (c != 0) return c;
+            // При равных start — по возрастанию depth (moduleScope depth 0
+            // раньше, funcScope/narrow depth 1+ позже). Backward scan в
+            // FindScopeByPosition от `last` встретит более глубокий первым.
+            // Пример: TopLevelBlock.Span == FuncDecl.Span == [1:0..4:12].
+            return ScopeDepth(a.Scope).CompareTo(ScopeDepth(b.Scope));
+        });
+        _scopeListSorted = arr;
+    }
+
+    private static int ScopeDepth(Scope s)
+    {
+        int d = 0;
+        var p = s.Parent;
+        while (p is not null) { d++; p = p.Parent; }
+        return d;
     }
 
     // ───────────── Collection pass ─────────────
@@ -216,6 +257,7 @@ public sealed class SemanticAnalyzer
     private void CheckFunction(FuncDeclAst f)
     {
         var scope = BuildFunctionScope(f, emitDiagnostics: true);
+        _scopeList.Add((f.Span, scope));
         var typeVars = new HashSet<string>(f.GenericParamsOrEmpty, StringComparer.Ordinal);
         var typeVarBounds = ResolveGenericBounds(f);
 
@@ -253,36 +295,18 @@ public sealed class SemanticAnalyzer
         return scope;
     }
 
-    // ───────────── Position-based queries (LSP) ─────────────
-
     /// <summary>
-    /// Scope в точке (line, col): модульные символы + params/locals функции +
-    /// narrowing по enclosing <c>Если</c>/<c>Пока</c>/<c>Для Каждого</c>.
+    /// Scope в точке (line, col). P5-23: O(log N + D) через _scopeListSorted
+    /// (N = statements, D = глубина вложенности). Заполняется в CheckBlock/CheckStmt
+    /// во время Analyze — narrowing уже применён к scope'у веток.
     ///
-    /// Требует предварительного <see cref="Analyze"/> — модульный scope строится там.
-    /// Не эмитит диагностик (collect-фаза для LSP).
+    /// Требует <see cref="Analyze"/>. Позиция вне statement (module-vars,
+    /// declarations) → <see cref="_moduleScope"/>. Позиция вне module → null.
     /// </summary>
     public Scope? GetScopeAtPosition(ModuleAst module, int line, int col)
     {
-        foreach (var f in module.Declarations)
-        {
-            if (!AstQuery.SpanContains(f.Span, line, col)) continue;
-            var funcScope = new Scope(_moduleScope);
-            var typeVars = new HashSet<string>(f.GenericParamsOrEmpty, StringComparer.Ordinal);
-            var typeVarBounds = ResolveGenericBounds(f);
-            foreach (var p in f.Params)
-                funcScope.TryDeclare(p.Name,
-                    ResolveTypeRef(p.Type, _moduleScope, typeVars, typeVarBounds),
-                    SymbolKind.Parameter);
-            foreach (var v in f.LocalVars)
-                funcScope.TryDeclare(v.Name,
-                    ResolveTypeRef(v.Type, _moduleScope, typeVars, typeVarBounds),
-                    SymbolKind.Variable);
-            return WalkToPosition(f.Body, funcScope, line, col);
-        }
-
-        if (AstQuery.SpanContains(module.TopLevelStatements.Span, line, col))
-            return WalkToPosition(module.TopLevelStatements, _moduleScope, line, col);
+        var found = FindScopeByPosition(line, col);
+        if (found is not null) return found;
 
         if (AstQuery.SpanContains(module.Span, line, col))
             return _moduleScope;
@@ -290,136 +314,52 @@ public sealed class SemanticAnalyzer
         return null;
     }
 
-    private Scope WalkToPosition(BlockStmtAst block, Scope scope, int line, int col)
+    private Scope? FindScopeByPosition(int line, int col)
     {
-        foreach (var stmt in block.Statements)
+        var arr = _scopeListSorted;
+        if (arr is null || arr.Length == 0) return null;
+
+        // Binary search: последний индекс с StartLine <= line.
+        int lo = 0, hi = arr.Length - 1, last = -1;
+        while (lo <= hi)
         {
-            if (!AstQuery.SpanContains(stmt.Span, line, col))
-            {
-                // Preceding statements: accumulate implicit declarations
-                // (X = 5; без let — CheckAssignment неявно declare'ит X,
-                // но GetScopeAtPosition не прогоняет CheckStmt).
-                AccumulateImplicitDecls(stmt, scope);
-                continue;
-            }
-            return WalkStmtToPosition(stmt, scope, line, col);
+            var mid = (lo + hi) / 2;
+            if (arr[mid].Span.Line <= line) { last = mid; lo = mid + 1; }
+            else hi = mid - 1;
         }
-        return scope;
-    }
+        if (last < 0) return null;
 
-    /// <summary>
-    /// Обрабатывает statement **до** cursor: неявные объявления
-    /// (<c>X = 5;</c> где X ещё не в scope → <c>scope.TryDeclare(X, type)</c>).
-    /// Не эмитит диагностик, не рекурсирует в ветки (MVP: top-level assignments
-    /// в блоке; if/while-ветки — P5-19, кэш scope в Analyze).
-    /// </summary>
-    private void AccumulateImplicitDecls(StmtAst stmt, Scope scope)
-    {
-        if (stmt is AssignmentStmtAst { Target: IdentifierExprAst id } a
-            && scope.Lookup(id.Name) is null)
+        // Pass 1: точное попадание (SpanContains, end-exclusive).
+        for (int i = last; i >= 0; i--)
         {
-            var t = TypeOf(a.Value, scope);
-            scope.TryDeclare(id.Name, t, SymbolKind.Variable);
-        }
-    }
-
-    private Scope WalkStmtToPosition(StmtAst stmt, Scope scope, int line, int col) => stmt switch
-    {
-        IfStmtAst i => WalkIfToPosition(i, scope, line, col),
-        WhileStmtAst w => WalkWhileToPosition(w, scope, line, col),
-        ForStmtAst f => WalkForToPosition(f, scope, line, col),
-        ForEachStmtAst fe => WalkForEachToPosition(fe, scope, line, col),
-        TryStmtAst t => WalkTryToPosition(t, scope, line, col),
-        BlockStmtAst b => WalkToPosition(b, scope, line, col),
-        LabelStmtAst lbl when lbl.Inner is not null => WalkStmtToPosition(lbl.Inner, scope, line, col),
-        _ => scope,
-    };
-
-    private Scope WalkIfToPosition(IfStmtAst i, Scope scope, int line, int col)
-    {
-        if (AstQuery.SpanContains(i.ThenBody.Span, line, col))
-        {
-            var thenScope = new NarrowScope(scope);
-            ApplyGuard(thenScope, MatchTypeGuard(i.Condition, scope), EmptyNarrowings, scope);
-            return WalkToPosition(i.ThenBody, thenScope, line, col);
+            var (span, scope) = arr[i];
+            if (AstQuery.SpanContains(span, line, col))
+                return scope;
         }
 
-        var narrowings = new Dictionary<string, Type>(StringComparer.OrdinalIgnoreCase);
-        AccumulateNegative(narrowings, MatchTypeGuard(i.Condition, scope), scope);
-
-        foreach (var (cond, body) in i.ElseIfs)
+        // Pass 2: cursor в trailing whitespace / на границе span (EndColumn
+        // exclusive) — ищем innermost по line-range. Например, `Возврат `
+        // + пробел: Return span `[3:4..3:11]`, cursor `(3, 12)` не входит,
+        // но line-range 3..3 содержит. Возвращаем scope enclosing блока.
+        for (int i = last; i >= 0; i--)
         {
-            if (AstQuery.SpanContains(body.Span, line, col))
-            {
-                var branchScope = new NarrowScope(scope);
-                ApplyNarrowings(scope, branchScope, narrowings);
-                ApplyGuard(branchScope, MatchTypeGuard(cond, scope), narrowings, scope);
-                return WalkToPosition(body, branchScope, line, col);
-            }
-            AccumulateNegative(narrowings, MatchTypeGuard(cond, scope), scope);
+            var (span, scope) = arr[i];
+            if (span.Line <= line && line <= span.EndLine)
+                return scope;
         }
 
-        if (i.ElseBody is not null && AstQuery.SpanContains(i.ElseBody.Span, line, col))
-        {
-            var elseScope = new NarrowScope(scope);
-            ApplyNarrowings(scope, elseScope, narrowings);
-            return WalkToPosition(i.ElseBody, elseScope, line, col);
-        }
-
-        return scope;
-    }
-
-    private Scope WalkWhileToPosition(WhileStmtAst w, Scope scope, int line, int col)
-    {
-        if (AstQuery.SpanContains(w.Body.Span, line, col))
-        {
-            var whileScope = new NarrowScope(scope);
-            ApplyGuard(whileScope, MatchTypeGuard(w.Condition, scope), EmptyNarrowings, scope);
-            return WalkToPosition(w.Body, whileScope, line, col);
-        }
-        return scope;
-    }
-
-    private Scope WalkForToPosition(ForStmtAst f, Scope scope, int line, int col)
-    {
-        if (AstQuery.SpanContains(f.Body.Span, line, col))
-        {
-            // Переменная цикла `Для X = A По B` — Число. В CheckStmt
-            // переменная не декларируется (pre-existing gap, отдельная задача).
-            var bodyScope = new NarrowScope(scope);
-            bodyScope.Shadow(f.Variable, Type.Number, SymbolKind.Variable);
-            return WalkToPosition(f.Body, bodyScope, line, col);
-        }
-        return scope;
-    }
-
-    private Scope WalkForEachToPosition(ForEachStmtAst fe, Scope scope, int line, int col)
-    {
-        if (AstQuery.SpanContains(fe.Body.Span, line, col))
-        {
-            var bodyScope = new NarrowScope(scope);
-            bodyScope.Shadow(fe.Variable, ElementTypeOf(TypeOf(fe.In, scope)), SymbolKind.Variable);
-            return WalkToPosition(fe.Body, bodyScope, line, col);
-        }
-        return scope;
-    }
-
-    private Scope WalkTryToPosition(TryStmtAst t, Scope scope, int line, int col)
-    {
-        if (AstQuery.SpanContains(t.TryBody.Span, line, col))
-            return WalkToPosition(t.TryBody, scope, line, col);
-        if (AstQuery.SpanContains(t.ExceptBody.Span, line, col))
-            return WalkToPosition(t.ExceptBody, scope, line, col);
-        return scope;
+        return null;
     }
 
     private void CheckBlock(BlockStmtAst block, Scope scope, Type returnType)
     {
+        _scopeList.Add((block.Span, scope));
         foreach (var stmt in block.Statements) CheckStmt(stmt, scope, returnType);
     }
 
     private void CheckStmt(StmtAst stmt, Scope scope, Type returnType)
     {
+        _scopeList.Add((stmt.Span, scope));
         switch (stmt)
         {
             case VarDeclStmtAst:
@@ -552,6 +492,7 @@ public sealed class SemanticAnalyzer
         if (a.Target is IdentifierExprAst id && targetSymbol is null)
         {
             scope.TryDeclare(id.Name, valueType, SymbolKind.Variable);
+            _typeTable[id.Span] = valueType;  // hover на `Запрос` в `Запрос = Новый Запрос`
             return;
         }
 
@@ -714,9 +655,10 @@ public sealed class SemanticAnalyzer
                     return rt;
             }
         }
-        return typeVars is not null
+        var result = typeVars is not null
             ? TypeConversion.FromRefWithTypeVars(tref, typeVars, typeVarBounds)
             : TypeConversion.FromRef(tref);
+        return CheckResolvedType(tref, result);
     }
 
     /// <summary>
@@ -1476,6 +1418,40 @@ public sealed class SemanticAnalyzer
             t = tv.Bound;
         }
         return t;
+    }
+
+    /// <summary>
+    /// Платформенные типы без методов/свойств (opaque), которые не попадают
+    /// в platform-types.json (нечего описывать), но валидны в аннотациях.
+    /// Расширять по мере обнаружения.
+    /// </summary>
+    private static readonly HashSet<string> KnownOpaqueTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Тип", "Type",
+        "УникальныйИдентификатор", "UUID"
+    };
+
+    /// <summary>
+    /// Ф1: NamedType из fallback'а <see cref="TypeConversion"/> — значит, имя
+    /// не разрешилось ни в Record, ни в platform-тип, ни в primitive.
+    /// Это ошибка аннотации. Единственное исключение — базовые платформенные
+    /// типы без параметров (<c>Массив</c>, <c>Структура</c>, <c>Запрос</c>),
+    /// которые <see cref="PlatformTypeRegistry"/> знает.
+    /// </summary>
+    private Type CheckResolvedType(TypeRef? tref, Type resolved)
+    {
+        if (resolved is NamedType nt
+            && !PlatformTypeRegistry.TryGet(nt.QualifiedName, out _)
+            && !KnownOpaqueTypes.Contains(nt.QualifiedName))
+        {
+            var span = tref?.Span ?? SourceSpan.None;
+            var msg = $"Unknown type '{nt.QualifiedName}'";
+            // Дедуп: params резолвятся дважды (CollectModuleDeclarations + CheckFunction).
+            if (!_diagnostics.Any(d => d.Span == span && d.Message == msg))
+                Error(span, msg);
+            return Type.Unknown;
+        }
+        return resolved;
     }
 
     // ───────────── Narrowing (flow analysis) ─────────────

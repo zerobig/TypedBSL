@@ -1,10 +1,11 @@
 ﻿using TypedBsl.Compiler.Ast;
 using TypedBsl.Compiler.Compilation;
+using TypedBsl.Compiler.Compilation.Passes;
 using TypedBsl.Compiler.Semantics;
 
 namespace TypedBsl.Compiler.Lowering;
 
-public sealed class RewriteHoFBodiesPass : IAstPass
+public sealed class RewriteHoFBodiesPass : ILoweringPass
 {
     public string Name => "Rewrite HoF Bodies";
 

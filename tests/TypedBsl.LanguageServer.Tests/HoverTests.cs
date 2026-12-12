@@ -1,0 +1,128 @@
+﻿using Xunit;
+
+namespace TypedBsl.LanguageServer.Tests;
+
+public class HoverTests
+{
+    // LSP: 0-based line, 0-based column. Наш Span: 1-based line, 0-based col.
+    // В LSP-параметрах передаём 0-based line (т.е. line - 1 от Span).
+
+    [Fact]
+    public async Task Hover_On_Literal_Shows_Primitive()
+    {
+        var h = new LspTestHarness();
+        h.Open("""
+        Функция F()
+            X = 5;
+        КонецФункции
+        """);
+        // "5" на line 2, col 8 (1-based line → LSP line 1)
+        var hover = await h.HoverAtAsync(1, 8);
+        var text = hover.Markdown();
+        Assert.NotNull(text);
+        Assert.Contains("Number", text);
+    }
+
+    [Fact]
+    public async Task Hover_On_Parameter_Shows_Type()
+    {
+        var h = new LspTestHarness();
+        h.Open("""
+        Функция F(X: Число): Число
+            Возврат X;
+        КонецФункции
+        """);
+        // "X" в "Возврат X" на line 2, col 12
+        var hover = await h.HoverAtAsync(1, 12);
+        var text = hover.Markdown();
+        Assert.NotNull(text);
+        Assert.Contains("Number", text);
+    }
+
+    [Fact]
+    public async Task Hover_On_Record_Parameter_Shows_RecordType()
+    {
+        var h = new LspTestHarness();
+        h.Open("""
+        Record Point(X: Число) Экспорт
+
+        Функция F(P: Point): Число
+            Возврат P.X;
+        КонецФункции
+        """);
+        // "P" в "Возврат P.X" (line 4, col 12 → LSP 3, 12)
+        var hover = await h.HoverAtAsync(3, 12);
+        var text = hover.Markdown();
+        Assert.NotNull(text);
+        Assert.Contains("Point", text);
+    }
+
+    [Fact]
+    public async Task Hover_On_Call_Shows_Signature()
+    {
+        var h = new LspTestHarness();
+        h.Open("""
+        Функция F(): Число
+            Возврат СтрДлина("abc");
+        КонецФункции
+        """);
+        // Cursor на "СтрДлина" (line 2, col 12 → LSP 1, 12)
+        var hover = await h.HoverAtAsync(1, 12);
+        var text = hover.Markdown();
+        Assert.NotNull(text);
+        Assert.Contains("СтрДлина", text);
+        Assert.Contains("Строка", text);   // параметр
+        Assert.Contains("Число", text);    // return
+    }
+
+    [Fact]
+    public async Task Hover_In_Comment_Returns_Null()
+    {
+        var h = new LspTestHarness();
+        h.Open("""
+        Функция F()
+            // какой-то комментарий
+            X = 5;
+        КонецФункции
+        """);
+        // Cursor внутри комментария (line 2 → LSP 1, col 10)
+        var hover = await h.HoverAtAsync(1, 10);
+        Assert.Null(hover);
+    }
+
+    [Fact]
+    public async Task Hover_In_String_Returns_Null()
+    {
+        var h = new LspTestHarness();
+        h.Open("""
+        Функция F()
+            X = "abc";
+        КонецФункции
+        """);
+        // Cursor внутри строки (line 2, col 10 → LSP 1, 10)
+        var hover = await h.HoverAtAsync(1, 10);
+        Assert.Null(hover);
+    }
+
+    [Fact]
+    public async Task Hover_On_Lambda_Parameter_Shows_Type()
+    {
+        var h = new LspTestHarness();
+        h.Open("""
+        Record Employee(Age: Число) Экспорт {
+            Функция IsAdult(): Булево
+                Возврат this.Age >= 18;
+            КонецФункции
+        }
+
+        Функция F(People: Массив<Employee>): Массив<Employee>
+            Возврат People.Фильтр(e => e.IsAdult());
+        КонецФункции
+        """);
+        // "e" в теле лямбды (line 8, col 31 → LSP 7, 31)
+        var hover = await h.HoverAtAsync(7, 31);
+        var text = hover.Markdown();
+        Assert.NotNull(text);
+        Assert.Contains("Employee", text);
+    }
+}

@@ -8,7 +8,7 @@ namespace TypedBsl.Compiler.Compilation.Passes;
 /// Требует, чтобы <c>EscapeAnalysisPass</c> уже отработал и положил
 /// <see cref="LambdaClassification"/> в <see cref="PassContext"/>.
 /// </summary>
-public sealed class DefunctionalizePass : IAstPass
+public sealed class DefunctionalizePass : ILoweringPass
 {
     public string Name => "Defunctionalize";
 

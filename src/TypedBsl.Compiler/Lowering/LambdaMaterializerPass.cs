@@ -1,11 +1,12 @@
 ﻿using TypedBsl.Compiler.Ast;
 using TypedBsl.Compiler.Codegen;
 using TypedBsl.Compiler.Compilation;
+using TypedBsl.Compiler.Compilation.Passes;
 using TypedBsl.Compiler.Semantics;
 
 namespace TypedBsl.Compiler.Lowering;
 
-public sealed class LambdaMaterializerPass : IAstPass
+public sealed class LambdaMaterializerPass : ILoweringPass
 {
     public string Name => "Lambda Materializer";
 

@@ -55,6 +55,11 @@ public sealed class CompletionHandler : CompletionHandlerBase
         var doc = _store.Get(uri);
         if (doc is null) return Task.FromResult(Empty());
 
+        // Не в комментарии/строке.
+        if (DocumentStore.IsInCommentOrString(doc.Source,
+            request.Position.Line, request.Position.Character))
+            return Task.FromResult(Empty());
+
         var before = CharBefore(doc.Source, request.Position.Line, request.Position.Character);
 
         if (doc.Ast is null)

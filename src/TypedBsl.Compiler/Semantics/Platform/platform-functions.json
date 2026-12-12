@@ -1,174 +1,7488 @@
 {
-  "version": 2,
-  "functions": [
-    { "name": "СтрДлина", "name_en": "StrLen",
-      "params": [{ "name": "Строка", "type": "Строка" }], "return": "Число" },
-    { "name": "СтрШаблон", "name_en": "StrTemplate",
-      "params": [
-        { "name": "Шаблон", "type": "Строка" },
-        { "name": "Параметр", "type": "Любое", "variadic": true } ], "return": "Строка" },
-    { "name": "Найти", "name_en": "Find",
-      "params": [
-        { "name": "Строка", "type": "Строка" },
-        { "name": "ПодстрокаПоиска", "type": "Строка" },
-        { "name": "НаправлениеПоиска", "type": "Число" } ], "return": "Число" },
-    { "name": "СтрНайти", "name_en": "StrFind",
-      "params": [
-        { "name": "Строка", "type": "Строка" },
-        { "name": "ПодстрокаПоиска", "type": "Строка" },
-        { "name": "НаправлениеПоиска", "type": "Число" } ], "return": "Число" },
-    { "name": "Лев", "name_en": "Left",
-      "params": [
-        { "name": "Строка", "type": "Строка" },
-        { "name": "Длина", "type": "Число" } ], "return": "Строка" },
-    { "name": "Прав", "name_en": "Right",
-      "params": [
-        { "name": "Строка", "type": "Строка" },
-        { "name": "Длина", "type": "Число" } ], "return": "Строка" },
-    { "name": "Сред", "name_en": "Mid",
-      "params": [
-        { "name": "Строка", "type": "Строка" },
-        { "name": "Начало", "type": "Число" },
-        { "name": "Длина", "type": "Число" } ], "return": "Строка" },
-    { "name": "СтрЗаменить", "name_en": "StrReplace",
-      "params": [
-        { "name": "Строка", "type": "Строка" },
-        { "name": "ПодстрокаПоиска", "type": "Строка" },
-        { "name": "СтрокаЗамены", "type": "Строка" } ], "return": "Строка" },
-    { "name": "СтрСоединить", "name_en": "StrConcat",
-      "params": [
-        { "name": "Массив", "type": "Массив" },
-        { "name": "Разделитель", "type": "Строка" } ], "return": "Строка" },
-    { "name": "СтрРазделить", "name_en": "StrSplit",
-      "params": [
-        { "name": "Строка", "type": "Строка" },
-        { "name": "Разделитель", "type": "Строка" } ], "return": "Массив" },
-    { "name": "ВРег", "name_en": "Upper",
-      "params": [{ "name": "Строка", "type": "Строка" }], "return": "Строка" },
-    { "name": "НРег", "name_en": "Lower",
-      "params": [{ "name": "Строка", "type": "Строка" }], "return": "Строка" },
-    { "name": "СокрЛП", "name_en": "TrimAll",
-      "params": [{ "name": "Строка", "type": "Строка" }], "return": "Строка" },
-    { "name": "СокрЛ", "name_en": "TrimL",
-      "params": [{ "name": "Строка", "type": "Строка" }], "return": "Строка" },
-    { "name": "СокрП", "name_en": "TrimR",
-      "params": [{ "name": "Строка", "type": "Строка" }], "return": "Строка" },
-    { "name": "ПустаяСтрока", "name_en": "IsBlankString",
-      "params": [{ "name": "Строка", "type": "Строка" }], "return": "Булево" },
-    { "name": "Символ", "name_en": "Char",
-      "params": [{ "name": "КодСимвола", "type": "Число" }], "return": "Строка" },
-    { "name": "КодСимвола", "name_en": "CharCode",
-      "params": [
-        { "name": "Строка", "type": "Строка" },
-        { "name": "Позиция", "type": "Число" } ], "return": "Число" },
-    { "name": "СтрНачинаетсяС", "name_en": "StrStartsWith",
-      "params": [
-        { "name": "Строка", "type": "Строка" },
-        { "name": "СтрокаНачало", "type": "Строка" } ], "return": "Булево" },
-    { "name": "СтрЗаканчиваетсяНа", "name_en": "StrEndsWith",
-      "params": [
-        { "name": "Строка", "type": "Строка" },
-        { "name": "СтрокаОкончание", "type": "Строка" } ], "return": "Булево" },
-    { "name": "СтрСравнить", "name_en": "StrCompare",
-      "params": [
-        { "name": "Строка1", "type": "Строка" },
-        { "name": "Строка2", "type": "Строка" } ], "return": "Число" },
-    { "name": "Формат", "name_en": "Format",
-      "params": [
-        { "name": "Значение", "type": "Любое" },
-        { "name": "ФорматнаяСтрока", "type": "Строка" } ], "return": "Строка" },
-
-    { "name": "Число", "name_en": "Number",
-      "params": [{ "name": "Значение", "type": "Любое" }], "return": "Число" },
-    { "name": "Цел", "name_en": "Int",
-      "params": [{ "name": "Число", "type": "Число" }], "return": "Число" },
-    { "name": "Окр", "name_en": "Round",
-      "params": [
-        { "name": "Число", "type": "Число" },
-        { "name": "Точность", "type": "Число" } ], "return": "Число" },
-    { "name": "Макс", "name_en": "Max",
-      "params": [{ "name": "Значение", "type": "Число", "variadic": true }], "return": "Число" },
-    { "name": "Мин", "name_en": "Min",
-      "params": [{ "name": "Значение", "type": "Число", "variadic": true }], "return": "Число" },
-    { "name": "Abs", "name_en": "Abs",
-      "params": [{ "name": "Число", "type": "Число" }], "return": "Число" },
-    { "name": "Sin", "name_en": "Sin",
-      "params": [{ "name": "Число", "type": "Число" }], "return": "Число" },
-    { "name": "Cos", "name_en": "Cos",
-      "params": [{ "name": "Число", "type": "Число" }], "return": "Число" },
-    { "name": "Tan", "name_en": "Tan",
-      "params": [{ "name": "Число", "type": "Число" }], "return": "Число" },
-    { "name": "Exp", "name_en": "Exp",
-      "params": [{ "name": "Число", "type": "Число" }], "return": "Число" },
-    { "name": "Log", "name_en": "Log",
-      "params": [{ "name": "Число", "type": "Число" }], "return": "Число" },
-    { "name": "Log10", "name_en": "Log10",
-      "params": [{ "name": "Число", "type": "Число" }], "return": "Число" },
-    { "name": "Pow", "name_en": "Pow",
-      "params": [
-        { "name": "Основание", "type": "Число" },
-        { "name": "Показатель", "type": "Число" } ], "return": "Число" },
-    { "name": "Sqrt", "name_en": "Sqrt",
-      "params": [{ "name": "Число", "type": "Число" }], "return": "Число" },
-    { "name": "Знак", "name_en": "Sign",
-      "params": [{ "name": "Число", "type": "Число" }], "return": "Число" },
-
-    { "name": "ТекущаяДата", "name_en": "CurrentDate",
-      "params": [], "return": "Дата" },
-    { "name": "ТекущаяУниверсальнаяДата", "name_en": "CurrentUniversalDate",
-      "params": [], "return": "Дата" },
-    { "name": "Год", "name_en": "Year",
-      "params": [{ "name": "Дата", "type": "Дата" }], "return": "Число" },
-    { "name": "Месяц", "name_en": "Month",
-      "params": [{ "name": "Дата", "type": "Дата" }], "return": "Число" },
-    { "name": "День", "name_en": "Day",
-      "params": [{ "name": "Дата", "type": "Дата" }], "return": "Число" },
-    { "name": "Час", "name_en": "Hour",
-      "params": [{ "name": "Дата", "type": "Дата" }], "return": "Число" },
-    { "name": "Минута", "name_en": "Minute",
-      "params": [{ "name": "Дата", "type": "Дата" }], "return": "Число" },
-    { "name": "Секунда", "name_en": "Second",
-      "params": [{ "name": "Дата", "type": "Дата" }], "return": "Число" },
-    { "name": "ДобавитьМесяц", "name_en": "AddMonth",
-      "params": [
-        { "name": "Дата", "type": "Дата" },
-        { "name": "ЧислоМесяцев", "type": "Число" } ], "return": "Дата" },
-    { "name": "НачалоМесяца", "name_en": "BegOfMonth",
-      "params": [{ "name": "Дата", "type": "Дата" }], "return": "Дата" },
-    { "name": "КонецМесяца", "name_en": "EndOfMonth",
-      "params": [{ "name": "Дата", "type": "Дата" }], "return": "Дата" },
-    { "name": "НачалоГода", "name_en": "BegOfYear",
-      "params": [{ "name": "Дата", "type": "Дата" }], "return": "Дата" },
-    { "name": "КонецГода", "name_en": "EndOfYear",
-      "params": [{ "name": "Дата", "type": "Дата" }], "return": "Дата" },
-    { "name": "НачалоДня", "name_en": "BegOfDay",
-      "params": [{ "name": "Дата", "type": "Дата" }], "return": "Дата" },
-    { "name": "КонецДня", "name_en": "EndOfDay",
-      "params": [{ "name": "Дата", "type": "Дата" }], "return": "Дата" },
-    { "name": "НачалоКвартала", "name_en": "BegOfQuarter",
-      "params": [{ "name": "Дата", "type": "Дата" }], "return": "Дата" },
-    { "name": "КонецКвартала", "name_en": "EndOfQuarter",
-      "params": [{ "name": "Дата", "type": "Дата" }], "return": "Дата" },
-    { "name": "НачалоНедели", "name_en": "BegOfWeek",
-      "params": [{ "name": "Дата", "type": "Дата" }], "return": "Дата" },
-    { "name": "КонецНедели", "name_en": "EndOfWeek",
-      "params": [{ "name": "Дата", "type": "Дата" }], "return": "Дата" },
-
-    { "name": "Строка", "name_en": "String",
-      "params": [{ "name": "Значение", "type": "Любое" }], "return": "Строка" },
-    { "name": "Дата", "name_en": "Date",
-      "params": [{ "name": "Значение", "type": "Любое" }], "return": "Дата" },
-    { "name": "Булево", "name_en": "Boolean",
-      "params": [{ "name": "Значение", "type": "Любое" }], "return": "Булево" },
-    { "name": "ТипЗнч", "name_en": "TypeOf",
-      "params": [{ "name": "Значение", "type": "Любое" }], "return": "Тип" },
-    { "name": "Тип", "name_en": "Type",
-      "params": [{ "name": "ИмяТипа", "type": "Строка" }], "return": "Тип" },
-    { "name": "ЗначениеЗаполнено", "name_en": "ValueIsFilled",
-      "params": [{ "name": "Значение", "type": "Любое" }], "return": "Булево" },
-    { "name": "ЭтоНовый", "name_en": "IsNew",
-      "params": [{ "name": "Значение", "type": "Любое" }], "return": "Булево" },
-    { "name": "Сообщить", "name_en": "Message",
-      "params": [{ "name": "Значение", "type": "Любое" }], "return": "Неопределено" }
-  ]
+"version": 2,
+"functions": [
+{
+"name": "ОсновнойСерверДоступен",
+"name_en": "MainServerAvailable",
+"params": [],
+"return": "Булево"
+},
+{
+"name": "ПолучитьИспользуемыйСервер",
+"name_en": "GetUsedServer",
+"params": [],
+"return": "ИспользуемыйСервер"
+},
+{
+"name": "ПолучитьПреимущественноеИспользованиеОсновногоСервера",
+"name_en": "GetPreferableMainServerUse",
+"params": [],
+"return": "Булево"
+},
+{
+"name": "УстановитьИспользуемыйСервер",
+"name_en": "SetUsedServer",
+"params": [
+{
+"name": "ИспользуемыйСервер",
+"type": "ИспользуемыйСервер"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьПреимущественноеИспользованиеОсновногоСервера",
+"name_en": "SetPreferableMainServerUse",
+"params": [
+{
+"name": "Включить",
+"type": "Булево"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "АктивноеОкно",
+"name_en": "ActiveWindow",
+"params": [],
+"return": "ОкноКлиентскогоПриложения"
+},
+{
+"name": "Вопрос",
+"name_en": "DoQueryBox",
+"params": [
+{
+"name": "ТекстВопроса",
+"type": "Строка"
+},
+{
+"name": "Кнопки",
+"type": "РежимДиалогаВопрос"
+},
+{
+"name": "Таймаут",
+"type": "Число",
+"optional": true,
+"default": "0"
+},
+{
+"name": "КнопкаПоУмолчанию",
+"type": "Любое",
+"optional": true
+},
+{
+"name": "Заголовок",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "КнопкаТаймаута",
+"type": "Любое",
+"optional": true
+}
+],
+"return": "Тип: Произвольный"
+},
+{
+"name": "ВопросАсинх",
+"name_en": "DoQueryBoxAsync",
+"params": [
+{
+"name": "ТекстВопроса",
+"type": "Строка"
+},
+{
+"name": "Кнопки",
+"type": "РежимДиалогаВопрос"
+},
+{
+"name": "Таймаут",
+"type": "Число",
+"optional": true,
+"default": "0"
+},
+{
+"name": "КнопкаПоУмолчанию",
+"type": "Любое",
+"optional": true
+},
+{
+"name": "Заголовок",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "КнопкаТаймаута",
+"type": "Любое",
+"optional": true
+}
+],
+"return": "Обещание"
+},
+{
+"name": "ВыполнитьОбработкуОповещения",
+"name_en": "RunCallback",
+"params": [
+{
+"name": "ВыполняемоеОповещение",
+"type": "ОписаниеОповещения"
+},
+{
+"name": "Результат",
+"type": "",
+"optional": true,
+"default": "Неопределено"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ЗакрытьСправку",
+"name_en": "CloseHelp",
+"params": [],
+"return": "Неопределено"
+},
+{
+"name": "ЗапрещеноОткрытиеФорм",
+"name_en": "CannotOpenForm",
+"params": [],
+"return": "Булево"
+},
+{
+"name": "КраткоеПредставлениеОшибки",
+"name_en": "BriefErrorDescription",
+"params": [
+{
+"name": "ИнформацияОбОшибке",
+"type": "ИнформацияОбОшибке"
+}
+],
+"return": "Строка"
+},
+{
+"name": "ОбработкаПрерыванияПользователя",
+"name_en": "UserInterruptProcessing",
+"params": [],
+"return": "Неопределено"
+},
+{
+"name": "Оповестить",
+"name_en": "Notify",
+"params": [
+{
+"name": "ИмяСобытия",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "Параметр",
+"type": "Любое",
+"optional": true
+},
+{
+"name": "Источник",
+"type": "Любое",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ОповеститьОбИзменении",
+"name_en": "NotifyChanged",
+"params": [
+{
+"name": "Ссылка",
+"type": "СправочникСсылка."
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ОткрытьЗначение",
+"name_en": "OpenValue",
+"params": [
+{
+"name": "Значение",
+"type": "Любое"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ОткрытьЗначениеАсинх",
+"name_en": "OpenValueAsync",
+"params": [
+{
+"name": "Значение",
+"type": "Любое"
+}
+],
+"return": "Обещание"
+},
+{
+"name": "ОткрытьИндексСправки",
+"name_en": "OpenHelpIndex",
+"params": [
+{
+"name": "ТекстДляПоиска",
+"type": "Строка",
+"optional": true
+}
+],
+"return": "Булево"
+},
+{
+"name": "ОткрытьСодержаниеСправки",
+"name_en": "OpenHelpContent",
+"params": [],
+"return": "Булево"
+},
+{
+"name": "ОткрытьСправку",
+"name_en": "OpenHelp",
+"params": [
+{
+"name": "Раздел",
+"type": "ОбъектМетаданных: ОпределяемыйТип",
+"optional": true
+}
+],
+"return": "Булево"
+},
+{
+"name": "ОткрытьФорму",
+"name_en": "OpenForm",
+"params": [
+{
+"name": "ИмяФормы",
+"type": "Строка"
+},
+{
+"name": "Параметры",
+"type": "Структура",
+"optional": true
+},
+{
+"name": "Владелец",
+"type": "",
+"optional": true
+},
+{
+"name": "Уникальность",
+"type": "Любое",
+"optional": true,
+"default": "Ложь"
+},
+{
+"name": "Окно",
+"type": "ОкноКлиентскогоПриложения",
+"optional": true
+},
+{
+"name": "НавигационнаяСсылка",
+"type": "Строка",
+"optional": true,
+"default": "Неопределено"
+},
+{
+"name": "ОписаниеОповещенияОЗакрытии",
+"type": "ОписаниеОповещения",
+"optional": true
+},
+{
+"name": "РежимБлокировкиПриОткрытииОкна",
+"type": "РежимБлокировкиПриОткрытииОкнаФормы",
+"optional": true,
+"default": "Неопределено"
+},
+{
+"name": "РежимОтображенияОкна",
+"type": "РежимОтображенияОкнаФормы",
+"optional": true,
+"default": "Неопределено"
+}
+],
+"return": "Форма"
+},
+{
+"name": "ОткрытьФормуМодально",
+"name_en": "OpenFormModal",
+"params": [
+{
+"name": "ИмяФормы",
+"type": "Строка"
+},
+{
+"name": "Параметры",
+"type": "Структура",
+"optional": true
+},
+{
+"name": "Владелец",
+"type": "",
+"optional": true
+},
+{
+"name": "НавигационнаяСсылка",
+"type": "Строка",
+"optional": true,
+"default": "Неопределено"
+}
+],
+"return": "Тип: Произвольный"
+},
+{
+"name": "ОчиститьСообщения",
+"name_en": "ClearMessages",
+"params": [],
+"return": "Неопределено"
+},
+{
+"name": "ПодробноеПредставлениеОшибки",
+"name_en": "DetailErrorDescription",
+"params": [
+{
+"name": "ИнформацияОбОшибке",
+"type": "ИнформацияОбОшибке"
+}
+],
+"return": "Строка"
+},
+{
+"name": "ПоказатьВопрос",
+"name_en": "ShowQueryBox",
+"params": [
+{
+"name": "ОписаниеОповещенияОЗавершении",
+"type": "ОписаниеОповещения"
+},
+{
+"name": "ТекстВопроса",
+"type": "Строка"
+},
+{
+"name": "Кнопки",
+"type": "РежимДиалогаВопрос"
+},
+{
+"name": "Таймаут",
+"type": "Число",
+"optional": true,
+"default": "0"
+},
+{
+"name": "КнопкаПоУмолчанию",
+"type": "Любое",
+"optional": true
+},
+{
+"name": "Заголовок",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "КнопкаТаймаута",
+"type": "Любое",
+"optional": true
+}
+],
+"return": "Результат выбора пользователя будет передан в метод, описанный параметром &lt;ОписаниеОповещенияОЗавершении&gt;"
+},
+{
+"name": "ПоказатьЗначение",
+"name_en": "ShowValue",
+"params": [
+{
+"name": "ОписаниеОповещенияОЗавершении",
+"type": "ОписаниеОповещения",
+"optional": true
+},
+{
+"name": "Значение",
+"type": "Любое"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПоказатьИнформациюОбОшибке",
+"name_en": "ShowErrorInfo",
+"params": [
+{
+"name": "ИнформацияОбОшибке",
+"type": "ИнформацияОбОшибке"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПоказатьОповещениеПользователя",
+"name_en": "ShowUserNotification",
+"params": [
+{
+"name": "Текст",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "ДействиеПриНажатии",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "Пояснение",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "Картинка",
+"type": "Картинка",
+"optional": true
+},
+{
+"name": "СтатусОповещенияПользователя",
+"type": "СтатусОповещенияПользователя",
+"optional": true,
+"default": "Информация"
+},
+{
+"name": "КлючУникальности",
+"type": "Строка",
+"optional": true,
+"default": "Неопределено"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПоказатьПредупреждение",
+"name_en": "ShowMessageBox",
+"params": [
+{
+"name": "ОписаниеОповещенияОЗавершении",
+"type": "ОписаниеОповещения",
+"optional": true
+},
+{
+"name": "ТекстПредупреждения",
+"type": "Строка"
+},
+{
+"name": "Таймаут",
+"type": "Число",
+"optional": true,
+"default": "0"
+},
+{
+"name": "Заголовок",
+"type": "Строка",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПолучитьЗапретЗасыпанияКомпьютера",
+"name_en": "GetComputerSleepModeProhibition",
+"params": [],
+"return": "Булево"
+},
+{
+"name": "ПолучитьФорму",
+"name_en": "GetForm",
+"params": [
+{
+"name": "ИмяФормы",
+"type": "Строка"
+},
+{
+"name": "Параметры",
+"type": "Структура",
+"optional": true
+},
+{
+"name": "Владелец",
+"type": "",
+"optional": true
+},
+{
+"name": "Уникальность",
+"type": "Любое",
+"optional": true,
+"default": "Ложь"
+},
+{
+"name": "Окно",
+"type": "ОкноКлиентскогоПриложения",
+"optional": true
+},
+{
+"name": "НавигационнаяСсылка",
+"type": "Строка",
+"optional": true,
+"default": "Неопределено"
+}
+],
+"return": "Форма"
+},
+{
+"name": "Предупреждение",
+"name_en": "DoMessageBox",
+"params": [
+{
+"name": "ТекстПредупреждения",
+"type": "Строка"
+},
+{
+"name": "Таймаут",
+"type": "Число",
+"optional": true,
+"default": "0"
+},
+{
+"name": "Заголовок",
+"type": "Строка",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПредупреждениеАсинх",
+"name_en": "DoMessageBoxAsync",
+"params": [
+{
+"name": "ТекстПредупреждения",
+"type": "Строка"
+},
+{
+"name": "Таймаут",
+"type": "Число",
+"optional": true,
+"default": "0"
+},
+{
+"name": "Заголовок",
+"type": "Строка",
+"optional": true
+}
+],
+"return": "Обещание"
+},
+{
+"name": "Сигнал",
+"name_en": "Beep",
+"params": [],
+"return": "Неопределено"
+},
+{
+"name": "Сообщить",
+"name_en": "Message",
+"params": [
+{
+"name": "ТекстСообщения",
+"type": "Строка"
+},
+{
+"name": "Статус",
+"type": "СтатусСообщения",
+"optional": true,
+"default": "Обычное"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "Состояние",
+"name_en": "Status",
+"params": [
+{
+"name": "ТекстСообщения",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "Прогресс",
+"type": "Число",
+"optional": true
+},
+{
+"name": "Пояснение",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "Картинка",
+"type": "Картинка",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьЗапретЗасыпанияКомпьютера",
+"name_en": "SetComputerSleepModeProhibition",
+"params": [
+{
+"name": "Включить",
+"type": "Булево"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ЗаписатьJSON",
+"name_en": "WriteJSON",
+"params": [
+{
+"name": "ЗаписьJSON",
+"type": "ЗаписьJSON"
+},
+{
+"name": "Значение",
+"type": "Любое"
+},
+{
+"name": "НастройкиСериализации",
+"type": "НастройкиСериализацииJSON",
+"optional": true
+},
+{
+"name": "ИмяФункцииПреобразования",
+"type": "Строка",
+"optional": true,
+"default": "Неопределено"
+},
+{
+"name": "МодульФункцииПреобразования",
+"type": "Любое",
+"optional": true,
+"default": "Неопределено"
+},
+{
+"name": "ДополнительныеПараметрыФункцииПреобразования",
+"type": "Любое",
+"optional": true,
+"default": "Неопределено"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ЗаписатьДатуJSON",
+"name_en": "WriteJSONDate",
+"params": [
+{
+"name": "Дата",
+"type": "Дата"
+},
+{
+"name": "Формат",
+"type": "ФорматДатыJSON"
+},
+{
+"name": "ВариантЗаписиДаты",
+"type": "ВариантЗаписиДатыJSON",
+"optional": true,
+"default": "ЛокальнаяДата"
+}
+],
+"return": "Строка"
+},
+{
+"name": "ЗаписатьЗначениеJSON",
+"name_en": "WriteJSONValue",
+"params": [
+{
+"name": "Значение",
+"type": "Структура"
+}
+],
+"return": "Строка"
+},
+{
+"name": "ПрочитатьJSON",
+"name_en": "ReadJSON",
+"params": [
+{
+"name": "ЧтениеJSON",
+"type": "ЧтениеJSON"
+},
+{
+"name": "ПрочитатьВСоответствие",
+"type": "Булево",
+"optional": true,
+"default": "Ложь"
+},
+{
+"name": "ИменаСвойствСоЗначениямиДата",
+"type": "Массив",
+"optional": true,
+"default": "Неопределено"
+},
+{
+"name": "ОжидаемыйФорматДаты",
+"type": "ФорматДатыJSON",
+"optional": true,
+"default": "ISO"
+},
+{
+"name": "ИмяФункцииВосстановления",
+"type": "Строка",
+"optional": true,
+"default": "Неопределено"
+},
+{
+"name": "МодульФункцииВосстановления",
+"type": "Любое",
+"optional": true,
+"default": "Неопределено"
+},
+{
+"name": "ДополнительныеПараметрыФункцииВосстановления",
+"type": "Любое",
+"optional": true,
+"default": "Неопределено"
+},
+{
+"name": "ИменаСвойствДляОбработкиВосстановления",
+"type": "Массив",
+"optional": true,
+"default": "Неопределено"
+},
+{
+"name": "МаксимальнаяВложенность",
+"type": "Число",
+"optional": true,
+"default": "500"
+}
+],
+"return": "Тип: Произвольный"
+},
+{
+"name": "ПрочитатьДатуJSON",
+"name_en": "ReadJSONDate",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+},
+{
+"name": "Формат",
+"type": "ФорматДатыJSON"
+}
+],
+"return": "Дата"
+},
+{
+"name": "ПрочитатьЗначениеJSON",
+"name_en": "ReadJSONValue",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+}
+],
+"return": "Структура"
+},
+{
+"name": "XMLЗначение",
+"name_en": "XMLValue",
+"params": [
+{
+"name": "Тип",
+"type": "Тип"
+},
+{
+"name": "СтрокаXML",
+"type": "Строка"
+}
+],
+"return": "Null"
+},
+{
+"name": "XMLСтрока",
+"name_en": "XMLString",
+"params": [
+{
+"name": "Значение",
+"type": "Неопределено"
+}
+],
+"return": "Строка"
+},
+{
+"name": "XMLТип",
+"name_en": "XMLType",
+"params": [
+{
+"name": "Тип",
+"type": "Тип"
+}
+],
+"return": "ТипДанныхXML"
+},
+{
+"name": "XMLТипЗнч",
+"name_en": "XMLTypeOf",
+"params": [
+{
+"name": "Значение",
+"type": "Любое"
+}
+],
+"return": "ТипДанныхXML"
+},
+{
+"name": "ВозможностьЧтенияXML",
+"name_en": "CanReadXML",
+"params": [
+{
+"name": "ЧтениеXML",
+"type": "ЧтениеXML"
+}
+],
+"return": "Булево"
+},
+{
+"name": "ЗаписатьXML",
+"name_en": "WriteXML",
+"params": [
+{
+"name": "ЗаписьXML",
+"type": "ЗаписьXML"
+},
+{
+"name": "Значение",
+"type": ""
+},
+{
+"name": "НазначениеТипа",
+"type": "НазначениеТипаXML",
+"optional": true,
+"default": "Неявное"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ИзXMLТипа",
+"name_en": "FromXMLType",
+"params": [
+{
+"name": "ТипXML",
+"type": "ТипДанныхXML"
+}
+],
+"return": "Тип"
+},
+{
+"name": "ИмпортМоделиXDTO",
+"name_en": "ImportXDTOModel",
+"params": [
+{
+"name": "НаборСхемXML",
+"type": "НаборСхемXML"
+}
+],
+"return": "ОбъектXDTO"
+},
+{
+"name": "НайтиНедопустимыеСимволыXML",
+"name_en": "FindDisallowedXMLCharacters",
+"params": [
+{
+"name": "СтрокаСимволов",
+"type": "Строка"
+},
+{
+"name": "ПозицияНачала",
+"type": "Число",
+"optional": true,
+"default": "1"
+}
+],
+"return": "Число"
+},
+{
+"name": "ПолучитьXMLТип",
+"name_en": "GetXMLType",
+"params": [
+{
+"name": "ЧтениеXML",
+"type": "ЧтениеXML"
+}
+],
+"return": "ТипДанныхXML"
+},
+{
+"name": "ПрочитатьXML",
+"name_en": "ReadXML",
+"params": [
+{
+"name": "ЧтениеXML",
+"type": "ЧтениеXML"
+},
+{
+"name": "ТипЗначения",
+"type": "Тип",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "СоздатьФабрикуXDTO",
+"name_en": "CreateXDTOFactory",
+"params": [
+{
+"name": "Путь",
+"type": "Строка"
+},
+{
+"name": "Пакеты",
+"type": "Массив",
+"optional": true
+}
+],
+"return": "ФабрикаXDTO"
+},
+{
+"name": "УдалитьНедопустимыеСимволыXML",
+"name_en": "DeleteDisallowedXMLCharacters",
+"params": [
+{
+"name": "СтрокаСимволов",
+"type": "Строка"
+},
+{
+"name": "Версия",
+"type": "Строка",
+"optional": true,
+"default": "1"
+}
+],
+"return": "Строка"
+},
+{
+"name": "ЗагрузитьВнешнююКомпоненту",
+"name_en": "LoadAddIn",
+"params": [
+{
+"name": "ИмяФайла",
+"type": "Строка"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "НачатьПодключениеВнешнейКомпоненты",
+"name_en": "BeginAttachingAddIn",
+"params": [
+{
+"name": "ОписаниеОповещения",
+"type": "ОписаниеОповещения",
+"optional": true
+},
+{
+"name": "ИдентификаторОбъекта",
+"type": "Строка"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "НачатьУстановкуВнешнейКомпоненты",
+"name_en": "BeginInstallAddIn",
+"params": [
+{
+"name": "ОписаниеОповещенияОЗавершении",
+"type": "ОписаниеОповещения",
+"optional": true
+},
+{
+"name": "Местоположение",
+"type": "Строка"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПоддерживаетсяДинамическаяУстановкаВнешнихКомпонент",
+"name_en": "DynamicAddInInstallationSupported",
+"params": [],
+"return": "Булево"
+},
+{
+"name": "ПодключитьВнешнююКомпоненту",
+"name_en": "AttachAddIn",
+"params": [
+{
+"name": "ИдентификаторОбъекта",
+"type": "Строка"
+}
+],
+"return": "Булево"
+},
+{
+"name": "ПодключитьВнешнююКомпонентуАсинх",
+"name_en": "AttachAddInAsync",
+"params": [
+{
+"name": "Местоположение",
+"type": "Строка"
+},
+{
+"name": "Имя",
+"type": "Строка"
+},
+{
+"name": "Тип",
+"type": "ТипВнешнейКомпоненты",
+"optional": true
+},
+{
+"name": "ТипПодключения",
+"type": "ТипПодключенияВнешнейКомпоненты",
+"optional": true
+}
+],
+"return": "Обещание"
+},
+{
+"name": "ПроверитьПодключениеВнешнейКомпоненты",
+"name_en": "CheckAddInAttachment",
+"params": [
+{
+"name": "Местоположение",
+"type": "Строка"
+},
+{
+"name": "Имя",
+"type": "Строка"
+}
+],
+"return": "Булево"
+},
+{
+"name": "СоздатьОбъектВнешнейКомпонентыАсинх",
+"name_en": "CreateAddInObjectAsync",
+"params": [
+{
+"name": "Тип",
+"type": "Строка",
+"optional": true
+}
+],
+"return": "Обещание"
+},
+{
+"name": "УстановитьВнешнююКомпоненту",
+"name_en": "InstallAddIn",
+"params": [
+{
+"name": "Местоположение",
+"type": "Строка"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьВнешнююКомпонентуАсинх",
+"name_en": "InstallAddInAsync",
+"params": [
+{
+"name": "Местоположение",
+"type": "Строка"
+}
+],
+"return": "Обещание"
+},
+{
+"name": "ПоддерживаетсяОтображениеКарты",
+"name_en": "MapRepresentationSupported",
+"params": [],
+"return": "Булево"
+},
+{
+"name": "ПоказатьНаКарте",
+"name_en": "ShowOnMap",
+"params": [
+{
+"name": "Местоположение",
+"type": "ГеографическиеКоординаты"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПолучитьАдресПоМестоположению",
+"name_en": "GetAddressByLocation",
+"params": [
+{
+"name": "Местоположение",
+"type": "ГеографическиеКоординаты"
+}
+],
+"return": "ДанныеАдреса"
+},
+{
+"name": "ПолучитьМестоположениеПоАдресу",
+"name_en": "GetLocationByAddress",
+"params": [
+{
+"name": "Адрес",
+"type": "ДанныеАдреса",
+"optional": true
+}
+],
+"return": "ГеографическиеКоординаты"
+},
+{
+"name": "НайтиПомеченныеНаУдаление",
+"name_en": "FindMarkedForDeletion",
+"params": [
+{
+"name": "ОбластьПоиска",
+"type": "Массив",
+"optional": true,
+"default": "Неопределено"
+},
+{
+"name": "ВключитьОбъекты",
+"type": "Массив",
+"optional": true,
+"default": "Неопределено"
+},
+{
+"name": "ИсключитьОбъекты",
+"type": "Массив",
+"optional": true,
+"default": "Неопределено"
+}
+],
+"return": "Массив"
+},
+{
+"name": "НайтиПоСсылкам",
+"name_en": "FindByRef",
+"params": [
+{
+"name": "СписокСсылок",
+"type": "Массив"
+},
+{
+"name": "ОбластьПоиска",
+"type": "Массив",
+"optional": true,
+"default": "Неопределено"
+},
+{
+"name": "ВключитьОбъекты",
+"type": "Массив",
+"optional": true,
+"default": "Неопределено"
+},
+{
+"name": "ИсключитьОбъекты",
+"type": "Массив",
+"optional": true,
+"default": "Неопределено"
+}
+],
+"return": "ТаблицаЗначений"
+},
+{
+"name": "ПолучитьОбновлениеПредопределенныхДанныхИнформационнойБазы",
+"name_en": "GetInfoBasePredefinedData",
+"params": [],
+"return": "ОбновлениеПредопределенныхДанных"
+},
+{
+"name": "УдалитьОбъекты",
+"name_en": "DeleteObjects",
+"params": [
+{
+"name": "СписокСсылок",
+"type": "Массив"
+},
+{
+"name": "Проверять",
+"type": "Булево",
+"optional": true,
+"default": "Ложь"
+},
+{
+"name": "НайденныеДанные",
+"type": "ТаблицаЗначений",
+"optional": true
+},
+{
+"name": "ОбластьПоиска",
+"type": "Массив",
+"optional": true,
+"default": "Неопределено"
+},
+{
+"name": "ВключитьОбъекты",
+"type": "Массив",
+"optional": true,
+"default": "Неопределено"
+},
+{
+"name": "ИсключитьОбъекты",
+"type": "Массив",
+"optional": true,
+"default": "Неопределено"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьОбновлениеПредопределенныхДанныхИнформационнойБазы",
+"name_en": "SetInfoBasePredefinedDataUpdate",
+"params": [
+{
+"name": "ОбновлениеПредопределенныхДанных",
+"type": "ОбновлениеПредопределенныхДанных",
+"optional": true,
+"default": "Авто"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПобитовоеИ",
+"name_en": "BitwiseAnd",
+"params": [
+{
+"name": "Число1",
+"type": "Число"
+},
+{
+"name": "Число2",
+"type": "Число"
+}
+],
+"return": "Число"
+},
+{
+"name": "ПобитовоеИли",
+"name_en": "BitwiseOr",
+"params": [
+{
+"name": "Число1",
+"type": "Число"
+},
+{
+"name": "Число2",
+"type": "Число"
+}
+],
+"return": "Число"
+},
+{
+"name": "ПобитовоеИНе",
+"name_en": "BitwiseAndNot",
+"params": [
+{
+"name": "Число1",
+"type": "Число"
+},
+{
+"name": "Число2",
+"type": "Число"
+}
+],
+"return": "Число"
+},
+{
+"name": "ПобитовоеИсключительноеИли",
+"name_en": "BitwiseXor",
+"params": [
+{
+"name": "Число1",
+"type": "Число"
+},
+{
+"name": "Число2",
+"type": "Число"
+}
+],
+"return": "Число"
+},
+{
+"name": "ПобитовоеНе",
+"name_en": "BitwiseNot",
+"params": [
+{
+"name": "Число",
+"type": "Число"
+}
+],
+"return": "Число"
+},
+{
+"name": "ПобитовыйСдвигВлево",
+"name_en": "BitwiseShiftLeft",
+"params": [
+{
+"name": "Число",
+"type": "Число"
+},
+{
+"name": "Смещение",
+"type": "Число"
+}
+],
+"return": "Число"
+},
+{
+"name": "ПобитовыйСдвигВправо",
+"name_en": "BitwiseShiftRight",
+"params": [
+{
+"name": "Число",
+"type": "Число"
+},
+{
+"name": "Смещение",
+"type": "Число"
+}
+],
+"return": "Число"
+},
+{
+"name": "ПолучитьBase64БуферДвоичныхДанныхИзБуфераДвоичныхДанных",
+"name_en": "GetBase64BinaryDataBufferFromBinaryDataBuffer",
+"params": [
+{
+"name": "Буфер",
+"type": "БуферДвоичныхДанных"
+}
+],
+"return": "БуферДвоичныхДанных"
+},
+{
+"name": "ПолучитьBase64ДвоичныеДанныеИзДвоичныхДанных",
+"name_en": "GetBase64BinaryDataFromBinaryData",
+"params": [
+{
+"name": "ДвоичныеДанные",
+"type": "ДвоичныеДанные"
+}
+],
+"return": "ДвоичныеДанные"
+},
+{
+"name": "ПолучитьBase64СтрокуИзБуфераДвоичныхДанных",
+"name_en": "GetBase64StringFromBinaryDataBuffer",
+"params": [
+{
+"name": "Буфер",
+"type": "БуферДвоичныхДанных"
+}
+],
+"return": "Строка"
+},
+{
+"name": "ПолучитьBase64СтрокуИзДвоичныхДанных",
+"name_en": "GetBase64StringFromBinaryData",
+"params": [
+{
+"name": "ДвоичныеДанные",
+"type": "ДвоичныеДанные"
+}
+],
+"return": "Строка"
+},
+{
+"name": "ПолучитьHexБуферДвоичныхДанныхИзБуфераДвоичныхДанных",
+"name_en": "GetHexBinaryDataBufferFromBinaryDataBuffer",
+"params": [
+{
+"name": "Буфер",
+"type": "БуферДвоичныхДанных"
+}
+],
+"return": "БуферДвоичныхДанных"
+},
+{
+"name": "ПолучитьHexДвоичныеДанныеИзДвоичныхДанных",
+"name_en": "GetHexBinaryDataFromBinaryData",
+"params": [
+{
+"name": "ДвоичныеДанные",
+"type": "ДвоичныеДанные"
+}
+],
+"return": "ДвоичныеДанные"
+},
+{
+"name": "ПолучитьHexСтрокуИзБуфераДвоичныхДанных",
+"name_en": "GetHexStringFromBinaryDataBuffer",
+"params": [
+{
+"name": "Буфер",
+"type": "БуферДвоичныхДанных"
+}
+],
+"return": "Строка"
+},
+{
+"name": "ПолучитьHexСтрокуИзДвоичныхДанных",
+"name_en": "GetHexStringFromBinaryData",
+"params": [
+{
+"name": "ДвоичныеДанные",
+"type": "ДвоичныеДанные"
+}
+],
+"return": "Строка"
+},
+{
+"name": "ПолучитьБуферДвоичныхДанныхИзBase64БуфераДвоичныхДанных",
+"name_en": "GetBinaryDataBufferFromBase64BinaryDataBuffer",
+"params": [
+{
+"name": "Буфер",
+"type": "БуферДвоичныхДанных"
+}
+],
+"return": "БуферДвоичныхДанных"
+},
+{
+"name": "ПолучитьБуферДвоичныхДанныхИзBase64Строки",
+"name_en": "GetBinaryDataBufferFromBase64String",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+}
+],
+"return": "БуферДвоичныхДанных"
+},
+{
+"name": "ПолучитьБуферДвоичныхДанныхИзHexБуфераДвоичныхДанных",
+"name_en": "GetBinaryDataBufferFromHexBinaryDataBuffer",
+"params": [
+{
+"name": "Буфер",
+"type": "БуферДвоичныхДанных"
+}
+],
+"return": "БуферДвоичныхДанных"
+},
+{
+"name": "ПолучитьБуферДвоичныхДанныхИзHexСтроки",
+"name_en": "GetBinaryDataBufferFromHexString",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+}
+],
+"return": "БуферДвоичныхДанных"
+},
+{
+"name": "ПолучитьБуферДвоичныхДанныхИзДвоичныхДанных",
+"name_en": "GetBinaryDataBufferFromBinaryData",
+"params": [
+{
+"name": "ДвоичныеДанные",
+"type": "ДвоичныеДанные"
+}
+],
+"return": "БуферДвоичныхДанных"
+},
+{
+"name": "ПолучитьБуферДвоичныхДанныхИзСтроки",
+"name_en": "GetBinaryDataBufferFromString",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+},
+{
+"name": "КодировкаТекста",
+"type": "КодировкаТекста",
+"optional": true,
+"default": "UTF8"
+},
+{
+"name": "ЗаписатьBOM",
+"type": "Булево",
+"optional": true,
+"default": "Ложь"
+}
+],
+"return": "БуферДвоичныхДанных"
+},
+{
+"name": "ПолучитьДвоичныеДанныеИзBase64ДвоичныхДанных",
+"name_en": "GetBinaryDataFromBase64BinaryData",
+"params": [
+{
+"name": "ДвоичныеДанные",
+"type": "ДвоичныеДанные"
+}
+],
+"return": "ДвоичныеДанные"
+},
+{
+"name": "ПолучитьДвоичныеДанныеИзBase64Строки",
+"name_en": "GetBinaryDataFromBase64String",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+}
+],
+"return": "ДвоичныеДанные"
+},
+{
+"name": "ПолучитьДвоичныеДанныеИзHexДвоичныхДанных",
+"name_en": "GetBinaryDataFromHexBinaryData",
+"params": [
+{
+"name": "ДвоичныеДанные",
+"type": "ДвоичныеДанные"
+}
+],
+"return": "ДвоичныеДанные"
+},
+{
+"name": "ПолучитьДвоичныеДанныеИзHexСтроки",
+"name_en": "GetBinaryDataFromHexString",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+}
+],
+"return": "ДвоичныеДанные"
+},
+{
+"name": "ПолучитьДвоичныеДанныеИзБуфераДвоичныхДанных",
+"name_en": "GetBinaryDataFromBinaryDataBuffer",
+"params": [
+{
+"name": "Буфер",
+"type": "БуферДвоичныхДанных"
+}
+],
+"return": "ДвоичныеДанные"
+},
+{
+"name": "ПолучитьДвоичныеДанныеИзСтроки",
+"name_en": "GetBinaryDataFromString",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+},
+{
+"name": "КодировкаТекста",
+"type": "КодировкаТекста",
+"optional": true,
+"default": "UTF8"
+},
+{
+"name": "ЗаписатьBOM",
+"type": "Булево",
+"optional": true,
+"default": "Ложь"
+}
+],
+"return": "ДвоичныеДанные"
+},
+{
+"name": "ПолучитьСтрокуИзБуфераДвоичныхДанных",
+"name_en": "GetStringFromBinaryDataBuffer",
+"params": [
+{
+"name": "Буфер",
+"type": "БуферДвоичныхДанных"
+},
+{
+"name": "КодировкаТекста",
+"type": "КодировкаТекста",
+"optional": true,
+"default": "UTF8"
+}
+],
+"return": "Строка"
+},
+{
+"name": "ПолучитьСтрокуИзДвоичныхДанных",
+"name_en": "GetStringFromBinaryData",
+"params": [
+{
+"name": "ДвоичныеДанные",
+"type": "ДвоичныеДанные"
+},
+{
+"name": "КодировкаТекста",
+"type": "КодировкаТекста",
+"optional": true,
+"default": "UTF8"
+}
+],
+"return": "Строка"
+},
+{
+"name": "ПроверитьБит",
+"name_en": "CheckBit",
+"params": [
+{
+"name": "Число",
+"type": "Число"
+},
+{
+"name": "НомерБита",
+"type": "Число"
+}
+],
+"return": "Булево"
+},
+{
+"name": "ПроверитьПоБитовойМаске",
+"name_en": "CheckByBitMask",
+"params": [
+{
+"name": "Число",
+"type": "Число"
+},
+{
+"name": "Маска",
+"type": "Число"
+}
+],
+"return": "Булево"
+},
+{
+"name": "РазделитьДвоичныеДанные",
+"name_en": "SplitBinaryData",
+"params": [
+{
+"name": "ДвоичныеДанные",
+"type": "ДвоичныеДанные"
+},
+{
+"name": "РазмерЧасти",
+"type": "Число"
+}
+],
+"return": "Массив"
+},
+{
+"name": "СоединитьБуферыДвоичныхДанных",
+"name_en": "ConcatBinaryDataBuffers",
+"params": [
+{
+"name": "Части",
+"type": "Массив"
+},
+{
+"name": "Разделитель",
+"type": "БуферДвоичныхДанных",
+"optional": true
+},
+{
+"name": "ПорядокБайтов",
+"type": "ПорядокБайтов",
+"optional": true
+}
+],
+"return": "БуферДвоичныхДанных"
+},
+{
+"name": "СоединитьДвоичныеДанные",
+"name_en": "ConcatBinaryData",
+"params": [
+{
+"name": "МассивДвоичныхДанных",
+"type": "Массив"
+}
+],
+"return": "ДвоичныеДанные"
+},
+{
+"name": "УстановитьБит",
+"name_en": "SetBit",
+"params": [
+{
+"name": "Число",
+"type": "Число"
+},
+{
+"name": "НомерБита",
+"type": "Число"
+},
+{
+"name": "Значение",
+"type": "Булево"
+}
+],
+"return": "Число"
+},
+{
+"name": "ВыгрузитьЖурналРегистрации",
+"name_en": "UnloadEventLog",
+"params": [
+{
+"name": "Приемник",
+"type": "Строка"
+},
+{
+"name": "Отбор",
+"type": "Структура",
+"optional": true
+},
+{
+"name": "Колонки",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "ИмяВходногоФайла",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "МаксимальноеКоличество",
+"type": "Число",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ЗаписьЖурналаРегистрации",
+"name_en": "WriteLogEvent",
+"params": [
+{
+"name": "ИмяСобытия",
+"type": "Строка"
+},
+{
+"name": "Уровень",
+"type": "УровеньЖурналаРегистрации",
+"optional": true,
+"default": "Примечание"
+},
+{
+"name": "ОбъектМетаданных",
+"type": "ОбъектМетаданных: ОпределяемыйТип",
+"optional": true
+},
+{
+"name": "Данные",
+"type": "Число",
+"optional": true
+},
+{
+"name": "Комментарий",
+"type": "Строка",
+"optional": true,
+"default": "Пустая строка"
+},
+{
+"name": "РежимТранзакции",
+"type": "РежимТранзакцииЗаписиЖурналаРегистрации",
+"optional": true,
+"default": "Независимая"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ОчиститьЖурналРегистрации",
+"name_en": "ClearEventLog",
+"params": [
+{
+"name": "Отбор",
+"type": "Структура"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПолучитьЗначенияОтбораЖурналаРегистрации",
+"name_en": "GetEventLogFilterValues",
+"params": [
+{
+"name": "Колонки",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "ИмяВходногоФайла",
+"type": "Строка",
+"optional": true
+}
+],
+"return": "Структура"
+},
+{
+"name": "ПолучитьИспользованиеЖурналаРегистрации",
+"name_en": "GetEventLogUsing",
+"params": [],
+"return": "Массив"
+},
+{
+"name": "ПолучитьИспользованиеСобытияЖурналаРегистрации",
+"name_en": "GetEventLogEventUse",
+"params": [
+{
+"name": "ИмяСобытия",
+"type": "Строка"
+}
+],
+"return": "ИспользованиеСобытияЖурналаРегистрации"
+},
+{
+"name": "ПолучитьПериодЖурналаРегистрации",
+"name_en": "GetEventLogPeriod",
+"params": [],
+"return": "Диапазон"
+},
+{
+"name": "ПолучитьПериодРазделенияХраненияДанныхЖурналаРегистрации",
+"name_en": "GetEventLogDataStorageSplitPeriod",
+"params": [],
+"return": "ПериодРазделенияХраненияДанныхЖурналаРегистрации"
+},
+{
+"name": "ПредставлениеСобытияЖурналаРегистрации",
+"name_en": "EventLogEventPresentation",
+"params": [
+{
+"name": "ИдентификаторСобытия",
+"type": "Строка"
+}
+],
+"return": "Строка"
+},
+{
+"name": "СкопироватьЖурналРегистрации",
+"name_en": "CopyEventLog",
+"params": [
+{
+"name": "ИмяВходногоФайла",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "ИмяВыходногоФайла",
+"type": "Строка"
+},
+{
+"name": "Отбор",
+"type": "Структура"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "СократитьЖурналРегистрации",
+"name_en": "TruncateEventLog",
+"params": [
+{
+"name": "КонецПериода",
+"type": "Дата"
+},
+{
+"name": "ИмяФайла",
+"type": "Строка",
+"optional": true,
+"default": "Пустая строка"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьИспользованиеЖурналаРегистрации",
+"name_en": "SetEventLogUsing",
+"params": [
+{
+"name": "Уровни",
+"type": "Массив"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьИспользованиеСобытияЖурналаРегистрации",
+"name_en": "SetEventLogEventUse",
+"params": [
+{
+"name": "ИмяСобытия",
+"type": "Строка"
+},
+{
+"name": "Использование",
+"type": "ИспользованиеСобытияЖурналаРегистрации"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьПериодРазделенияХраненияДанныхЖурналаРегистрации",
+"name_en": "SetEventLogDataStorageSplitPeriod",
+"params": [
+{
+"name": "ПериодРазделенияХраненияДанных",
+"type": "ПериодРазделенияХраненияДанныхЖурналаРегистрации"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "БезопасныйРежим",
+"name_en": "SafeMode",
+"params": [],
+"return": "Булево"
+},
+{
+"name": "БезопасныйРежимРазделенияДанных",
+"name_en": "DataSeparationSafeMode",
+"params": [
+{
+"name": "ОбщийРеквизит",
+"type": "Строка"
+}
+],
+"return": "Булево"
+},
+{
+"name": "ВычислитьСохраняемоеЗначениеПароляПользователя",
+"name_en": "EvaluateStoredUserPasswordValue",
+"params": [
+{
+"name": "Пароль",
+"type": "Строка"
+},
+{
+"name": "ТипАлгоритмаХешированияПароля",
+"type": "ТипАлгоритмаХешированияПаролейПользователей",
+"optional": true,
+"default": "Неопределено"
+}
+],
+"return": "Строка"
+},
+{
+"name": "ЗаблокироватьДанныеДляРедактирования",
+"name_en": "LockDataForEdit",
+"params": [
+{
+"name": "Ключ",
+"type": "РегистрСведенийКлючЗаписи."
+},
+{
+"name": "ВерсияДанных",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "ИдентификаторФормы",
+"type": "УникальныйИдентификатор",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ЗафиксироватьТранзакцию",
+"name_en": "CommitTransaction",
+"params": [],
+"return": "Неопределено"
+},
+{
+"name": "ИнициализироватьПредопределенныеДанные",
+"name_en": "InitializePredefinedData",
+"params": [],
+"return": "Неопределено"
+},
+{
+"name": "КодЛокализацииИнформационнойБазы",
+"name_en": "InfoBaseLocaleCode",
+"params": [],
+"return": "Строка"
+},
+{
+"name": "КонфигурацияБазыДанныхИзмененаДинамически",
+"name_en": "DataBaseConfigurationChangedDynamically",
+"params": [],
+"return": "Булево"
+},
+{
+"name": "КонфигурацияИзменена",
+"name_en": "ConfigurationChanged",
+"params": [],
+"return": "Булево"
+},
+{
+"name": "МонопольныйРежим",
+"name_en": "ExclusiveMode",
+"params": [],
+"return": "Булево"
+},
+{
+"name": "НачатьТранзакцию",
+"name_en": "BeginTransaction",
+"params": [
+{
+"name": "РежимБлокировок",
+"type": "РежимУправленияБлокировкойДанных",
+"optional": true,
+"default": "Автоматический"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "НеобходимостьЗавершенияСоединения",
+"name_en": "ConnectionStopRequest",
+"params": [],
+"return": "НеобходимостьЗавершенияСоединения"
+},
+{
+"name": "НомерСеансаИнформационнойБазы",
+"name_en": "InfoBaseSessionNumber",
+"params": [],
+"return": "Число"
+},
+{
+"name": "НомерСоединенияИнформационнойБазы",
+"name_en": "InfoBaseConnectionNumber",
+"params": [],
+"return": "Число"
+},
+{
+"name": "ОбновитьНумерациюОбъектов",
+"name_en": "RefreshObjectsNumbering",
+"params": [
+{
+"name": "Метаданные",
+"type": "Массив",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ОбновитьПовторноИспользуемыеЗначения",
+"name_en": "RefreshReusableValues",
+"params": [],
+"return": "Неопределено"
+},
+{
+"name": "ОтменитьТранзакцию",
+"name_en": "RollbackTransaction",
+"params": [],
+"return": "Неопределено"
+},
+{
+"name": "ПолучитьБлокировкуСеансов",
+"name_en": "GetSessionsLock",
+"params": [],
+"return": "БлокировкаСеансов"
+},
+{
+"name": "ПолучитьВремяЗавершенияСеансаПриБездействии",
+"name_en": "GetInactivityTimeForTerminateSession",
+"params": [],
+"return": "Число"
+},
+{
+"name": "ПолучитьВремяЗавершенияСпящегоСеанса",
+"name_en": "GetHibernateSessionTerminateTime",
+"params": [],
+"return": "Число"
+},
+{
+"name": "ПолучитьВремяЗасыпанияПассивногоСеанса",
+"name_en": "GetPassiveSessionHibernateTime",
+"params": [],
+"return": "Число"
+},
+{
+"name": "ПолучитьВремяОжиданияБлокировкиДанных",
+"name_en": "GetLockWaitTime",
+"params": [],
+"return": "Число"
+},
+{
+"name": "ПолучитьВремяПредупрежденияОЗавершенииСеансаПриБездействии",
+"name_en": "GetInactivityTimeForTerminateSessionNotification",
+"params": [],
+"return": "Число"
+},
+{
+"name": "ПолучитьДанныеВыбора",
+"name_en": "GetChoiceData",
+"params": [
+{
+"name": "ТипЗначения",
+"type": "Тип"
+},
+{
+"name": "Параметры",
+"type": "Структура",
+"optional": true
+}
+],
+"return": "СписокЗначений"
+},
+{
+"name": "ПолучитьДействиеПриНесоответствииПаролейПользователейТребованиямПриАутентификации",
+"name_en": "GetActionOnUserPasswordRequirementsViolationOnAuthentication",
+"params": [],
+"return": "ДействиеПриНесоответствииПароляТребованиямПриАутентификации"
+},
+{
+"name": "ПолучитьДополнительныйПараметрКлиентаЛицензирования",
+"name_en": "GetLicensingClientAdditionalParameter",
+"params": [],
+"return": "Тип: Строка"
+},
+{
+"name": "ПолучитьИдентификаторКонфигурации",
+"name_en": "GetConfigurationID",
+"params": [],
+"return": "Тип: Строка"
+},
+{
+"name": "ПолучитьИмяКлиентаЛицензирования",
+"name_en": "GetLicensingClientName",
+"params": [],
+"return": "Строка"
+},
+{
+"name": "ПолучитьИспользованиеДополнительныхИндексов",
+"name_en": "GetAdditionalIndexesUsage",
+"params": [],
+"return": "Булево"
+},
+{
+"name": "ПолучитьКоличествоЗаданийПересчетаИтогов",
+"name_en": "GetTotalRecalcJobCount",
+"params": [],
+"return": "Число"
+},
+{
+"name": "ПолучитьМаксимальныйСрокДействияПаролейПользователей",
+"name_en": "GetUserPasswordMaxEffectivePeriod",
+"params": [],
+"return": "Число"
+},
+{
+"name": "ПолучитьМинимальнуюДлинуПаролейПользователей",
+"name_en": "GetUserPasswordMinLength",
+"params": [],
+"return": "Число"
+},
+{
+"name": "ПолучитьМинимальныйСрокДействияПаролейПользователей",
+"name_en": "GetUserPasswordMinEffectivePeriod",
+"params": [],
+"return": "Число"
+},
+{
+"name": "ПолучитьНачалоСтолетияИнформационнойБазы",
+"name_en": "GetInfoBaseBeginningOfCentury",
+"params": [],
+"return": "Число"
+},
+{
+"name": "ПолучитьОбновлениеКонфигурацииБазыДанных",
+"name_en": "GetDataBaseConfigurationUpdate",
+"params": [],
+"return": "ОбновлениеКонфигурацииБазыДанных"
+},
+{
+"name": "ПолучитьОграничениеПовторенияПаролейПользователейСредиПоследних",
+"name_en": "GetUserPasswordReuseLimit",
+"params": [],
+"return": "Число"
+},
+{
+"name": "ПолучитьОперативнуюОтметкуВремени",
+"name_en": "GetRealTimeTimestamp",
+"params": [],
+"return": "Дата"
+},
+{
+"name": "ПолучитьОтключениеБезопасногоРежима",
+"name_en": "GetSafeModeDisabled",
+"params": [],
+"return": "Булево"
+},
+{
+"name": "ПолучитьОтключениеЗащитыОтОпасныхДействий",
+"name_en": "GetUnsafeActionProtectionDisabled",
+"params": [],
+"return": "Булево"
+},
+{
+"name": "ПолучитьПараметрыМонопольногоРежима",
+"name_en": "GetExclusiveModeParameters",
+"params": [],
+"return": "ПараметрыМонопольногоРежима"
+},
+{
+"name": "ПолучитьПроверкуРаскрытияПаролейПользователей",
+"name_en": "GetUserPasswordCompromiseCheck",
+"params": [],
+"return": "Булево"
+},
+{
+"name": "ПолучитьПроверкуСложностиПаролейПользователей",
+"name_en": "GetUserPasswordStrengthCheck",
+"params": [],
+"return": "Булево"
+},
+{
+"name": "ПолучитьРазмерДанныхБазыДанных",
+"name_en": "GetDatabaseDataSize",
+"params": [
+{
+"name": "ОбластьПоиска",
+"type": "Неопределено",
+"optional": true,
+"default": "Неопределено"
+},
+{
+"name": "ВключитьОбъекты",
+"type": "Неопределено",
+"optional": true,
+"default": "Неопределено"
+},
+{
+"name": "ИсключитьОбъекты",
+"type": "Неопределено",
+"optional": true,
+"default": "Неопределено"
+}
+],
+"return": "Число"
+},
+{
+"name": "ПолучитьРазмерДанныхБазыДанныхИХранилищаДвоичныхДанных",
+"name_en": "GetDatabaseAndBinaryDataStorageDataSize",
+"params": [
+{
+"name": "ОбластьПоиска",
+"type": "Неопределено",
+"optional": true,
+"default": "Неопределено"
+},
+{
+"name": "ВключитьОбъекты",
+"type": "Неопределено",
+"optional": true,
+"default": "Неопределено"
+},
+{
+"name": "ИсключитьОбъекты",
+"type": "Неопределено",
+"optional": true,
+"default": "Неопределено"
+}
+],
+"return": "Число"
+},
+{
+"name": "ПолучитьРегиональныеНастройкиИнформационнойБазы",
+"name_en": "GetInfoBaseRegionalSettings",
+"params": [],
+"return": "РегиональныеНастройкиИнформационнойБазы"
+},
+{
+"name": "ПолучитьСеансыИнформационнойБазы",
+"name_en": "GetInfoBaseSessions",
+"params": [],
+"return": "Массив"
+},
+{
+"name": "ПолучитьСоединенияИнформационнойБазы",
+"name_en": "GetInfoBaseConnections",
+"params": [],
+"return": "Массив"
+},
+{
+"name": "ПолучитьСпособПроверкиПодписиМобильногоКлиента",
+"name_en": "GetMobileClientSignatureVerificationMethod",
+"params": [],
+"return": "Неопределено"
+},
+{
+"name": "ПолучитьСрокПредупрежденияОбИстеченииСрокаДействияПаролейПользователей",
+"name_en": "GetUserPasswordExpirationNotificationPeriod",
+"params": [],
+"return": "Число"
+},
+{
+"name": "ПолучитьСтандартноеХранилищеВариантовОтчетов",
+"name_en": "GetStandardReportsVariantsStorage",
+"params": [],
+"return": "СтандартноеХранилищеНастроекМенеджер"
+},
+{
+"name": "ПолучитьСтандартноеХранилищеВнешнихДанныхНавигационныхСсылок",
+"name_en": "GetStandardURLExternalDataStorage",
+"params": [],
+"return": "СтандартноеХранилищеНастроекМенеджер"
+},
+{
+"name": "ПолучитьСтандартноеХранилищеНастроекДанныхФорм",
+"name_en": "GetStandardFormDataSettingsStorage",
+"params": [],
+"return": "СтандартноеХранилищеНастроекМенеджер"
+},
+{
+"name": "ПолучитьСтандартноеХранилищеОбщихНастроек",
+"name_en": "GetStandardCommonSettingsStorage",
+"params": [],
+"return": "СтандартноеХранилищеНастроекМенеджер"
+},
+{
+"name": "ПолучитьСтандартноеХранилищеПользовательскихНастроекДинамическихСписков",
+"name_en": "GetStandardDynamicListsUserSettingsStorage",
+"params": [],
+"return": "СтандартноеХранилищеНастроекМенеджер"
+},
+{
+"name": "ПолучитьСтандартноеХранилищеПользовательскихНастроекОтчетов",
+"name_en": "GetStandardReportsUserSettingsStorage",
+"params": [],
+"return": "СтандартноеХранилищеНастроекМенеджер"
+},
+{
+"name": "ПолучитьСтруктуруХраненияБазыДанных",
+"name_en": "GetDBStorageStructureInfo",
+"params": [
+{
+"name": "ОбъектыМетаданных",
+"type": "Массив",
+"optional": true
+},
+{
+"name": "ИменаБазыДанных",
+"type": "Булево",
+"optional": true,
+"default": "Ложь"
+}
+],
+"return": "ТаблицаЗначений"
+},
+{
+"name": "ПолучитьТекущийСеансИнформационнойБазы",
+"name_en": "GetCurrentInfoBaseSession",
+"params": [],
+"return": "СеансИнформационнойБазы"
+},
+{
+"name": "ПолучитьТипАлгоритмаХешированияПаролейПользователей",
+"name_en": "GetUserPasswordHashAlgorithmType",
+"params": [],
+"return": "ТипАлгоритмаХешированияПаролейПользователей"
+},
+{
+"name": "ПолучитьЧасовойПоясИнформационнойБазы",
+"name_en": "GetInfoBaseTimeZone",
+"params": [],
+"return": "Строка"
+},
+{
+"name": "ПривилегированныйРежим",
+"name_en": "PrivilegedMode",
+"params": [],
+"return": "Булево"
+},
+{
+"name": "ПроверитьРаскрытиеПароля",
+"name_en": "CheckPasswordCompromise",
+"params": [
+{
+"name": "Пароль",
+"type": "Строка"
+}
+],
+"return": "Булево"
+},
+{
+"name": "ПроверитьСоответствиеПароляПользователяСохраняемомуЗначению",
+"name_en": "CheckUserPasswordComplianceWithStoredValue",
+"params": [
+{
+"name": "Пароль",
+"type": "Строка"
+},
+{
+"name": "ЗначениеДляПроверки",
+"type": "Строка"
+}
+],
+"return": "Булево"
+},
+{
+"name": "РазблокироватьДанныеДляРедактирования",
+"name_en": "UnlockDataForEdit",
+"params": [
+{
+"name": "Ключ",
+"type": "РегистрСведенийКлючЗаписи.",
+"optional": true
+},
+{
+"name": "ИдентификаторФормы",
+"type": "УникальныйИдентификатор",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "РазорватьСоединениеСВнешнимИсточникомДанных",
+"name_en": "DisconnectExternalDataSource",
+"params": [
+{
+"name": "ИмяВнешнегоИсточникаДанных",
+"type": "Строка",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ТранзакцияАктивна",
+"name_en": "TransactionActive",
+"params": [],
+"return": "Булево"
+},
+{
+"name": "УдалитьДанныеИнформационнойБазы",
+"name_en": "EraseInfoBaseData",
+"params": [],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьБезопасныйРежим",
+"name_en": "SetSafeMode",
+"params": [
+{
+"name": "БезопасныйРежим",
+"type": "Булево"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьБезопасныйРежимРазделенияДанных",
+"name_en": "SetDataSeparationSafeMode",
+"params": [
+{
+"name": "ОбщийРеквизит",
+"type": "Строка"
+},
+{
+"name": "Режим",
+"type": "Булево"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьБлокировкуСеансов",
+"name_en": "SetSessionsLock",
+"params": [
+{
+"name": "Блокировка",
+"type": "БлокировкаСеансов"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьВремяЗавершенияСеансаПриБездействии",
+"name_en": "SetInactivityTimeForTerminateSession",
+"params": [
+{
+"name": "Таймаут",
+"type": "Число"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьВремяЗавершенияСпящегоСеанса",
+"name_en": "SetHibernateSessionTerminateTime",
+"params": [
+{
+"name": "Таймаут",
+"type": "Число",
+"optional": true,
+"default": "86400"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьВремяЗасыпанияПассивногоСеанса",
+"name_en": "SetPassiveSessionHibernateTime",
+"params": [
+{
+"name": "Таймаут",
+"type": "Число",
+"optional": true,
+"default": "1200"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьВремяОжиданияБлокировкиДанных",
+"name_en": "SetLockWaitTime",
+"params": [
+{
+"name": "Таймаут",
+"type": "Число",
+"optional": true,
+"default": "20"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьВремяПредупрежденияОЗавершенииСеансаПриБездействии",
+"name_en": "SetInactivityTimeForTerminateSessionNotification",
+"params": [
+{
+"name": "Таймаут",
+"type": "Число"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьДействиеПриНесоответствииПаролейПользователейТребованиямПриАутентификации",
+"name_en": "SetActionOnUserPasswordRequirementsViolationOnAuthentication",
+"params": [
+{
+"name": "ДействиеПриНесоответствииПаролейПользователейТребованиямПриАутентификации",
+"type": "ДействиеПриНесоответствииПароляТребованиямПриАутентификации"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьИспользованиеДополнительныхИндексов",
+"name_en": "SetAdditionalIndexesUsage",
+"params": [
+{
+"name": "ИспользованиеДополнительныхИндексов",
+"type": "Булево"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьКоличествоЗаданийПересчетаИтогов",
+"name_en": "SetTotalRecalcJobCount",
+"params": [
+{
+"name": "КоличествоЗаданийПересчетаИтогов",
+"type": "Число",
+"optional": true,
+"default": "4"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьМаксимальныйСрокДействияПаролейПользователей",
+"name_en": "SetUserPasswordMaxEffectivePeriod",
+"params": [
+{
+"name": "МаксимальныйСрокДействияПаролей",
+"type": "Число",
+"optional": true,
+"default": "0"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьМинимальнуюДлинуПаролейПользователей",
+"name_en": "SetUserPasswordMinLength",
+"params": [
+{
+"name": "Длина",
+"type": "Число",
+"optional": true,
+"default": "5"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьМинимальныйСрокДействияПаролейПользователей",
+"name_en": "SetUserPasswordMinEffectivePeriod",
+"params": [
+{
+"name": "МинимальныйСрокДействияПаролей",
+"type": "Число",
+"optional": true,
+"default": "0"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьМонопольныйРежим",
+"name_en": "SetExclusiveMode",
+"params": [
+{
+"name": "МонопольныйРежим",
+"type": "Булево"
+},
+{
+"name": "Параметры",
+"type": "ПараметрыМонопольногоРежима",
+"optional": true,
+"default": "Неопределено"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьНастройкиКлиентаЛицензирования",
+"name_en": "SetLicensingClientParameters",
+"params": [
+{
+"name": "Имя",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "Пароль",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "ДополнительныйПараметр",
+"type": "Строка",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьНачалоСтолетияИнформационнойБазы",
+"name_en": "SetInfoBaseBeginningOfCentury",
+"params": [
+{
+"name": "НачалоСтолетия",
+"type": "Число",
+"optional": true,
+"default": "Неопределено"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьОграничениеПовторенияПаролейПользователейСредиПоследних",
+"name_en": "SetUserPasswordReuseLimit",
+"params": [
+{
+"name": "ОграничениеПовторенияПаролейСредиПоследних",
+"type": "Число",
+"optional": true,
+"default": "0"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьОтключениеБезопасногоРежима",
+"name_en": "SetSafeModeDisabled",
+"params": [
+{
+"name": "Отключить",
+"type": "Булево",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьОтключениеЗащитыОтОпасныхДействий",
+"name_en": "SetUnsafeActionProtectionDisabled",
+"params": [
+{
+"name": "Отключить",
+"type": "Булево",
+"optional": true,
+"default": "Истина"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьПривилегированныйРежим",
+"name_en": "SetPrivilegedMode",
+"params": [
+{
+"name": "Включить",
+"type": "Булево"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьПроверкуРаскрытияПаролейПользователей",
+"name_en": "SetUserPasswordCompromiseCheck",
+"params": [
+{
+"name": "ПроверкаРаскрытияПаролейПользователей",
+"type": "Булево"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьПроверкуСложностиПаролейПользователей",
+"name_en": "SetUserPasswordStrengthCheck",
+"params": [
+{
+"name": "СложныйПароль",
+"type": "Булево"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьРегиональныеНастройкиИнформационнойБазы",
+"name_en": "SetInfoBaseRegionalSettings",
+"params": [
+{
+"name": "РегиональныеНастройки",
+"type": "РегиональныеНастройкиИнформационнойБазы"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьСоединениеСВнешнимИсточникомДанных",
+"name_en": "ConnectExternalDataSource",
+"params": [
+{
+"name": "ИмяВнешнегоИсточникаДанных",
+"type": "Строка",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьСпособПроверкиПодписиМобильногоКлиента",
+"name_en": "SetMobileClientSignatureVerificationMethod",
+"params": [
+{
+"name": "СпособПроверки",
+"type": "СпособПроверкиПодписиМобильногоКлиента",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьСрокПредупрежденияОбИстеченииСрокаДействияПаролейПользователей",
+"name_en": "SetUserPasswordExpirationNotificationPeriod",
+"params": [
+{
+"name": "СрокПредупрежденияОбИстеченииСрокаДействияПаролейПользователей",
+"type": "Число",
+"optional": true,
+"default": "432000"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьТипАлгоритмаХешированияПаролейПользователей",
+"name_en": "SetUserPasswordHashAlgorithmType",
+"params": [
+{
+"name": "ТипАлгоритмаХешированияПаролейПользователей",
+"type": "ТипАлгоритмаХешированияПаролейПользователей"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьЧасовойПоясИнформационнойБазы",
+"name_en": "SetInfoBaseTimeZone",
+"params": [
+{
+"name": "ЧасовойПояс",
+"type": "Строка",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "НачатьПодключениеРасширенияРаботыСКриптографией",
+"name_en": "BeginAttachingCryptoExtension",
+"params": [
+{
+"name": "ОписаниеОповещения",
+"type": "ОписаниеОповещения"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "НачатьУстановкуРасширенияРаботыСКриптографией",
+"name_en": "BeginInstallCryptoExtension",
+"params": [
+{
+"name": "ОписаниеОповещенияОЗавершении",
+"type": "ОписаниеОповещения",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПодключитьРасширениеРаботыСКриптографией",
+"name_en": "AttachCryptoExtension",
+"params": [],
+"return": "Булево"
+},
+{
+"name": "ПодключитьРасширениеРаботыСКриптографиейАсинх",
+"name_en": "AttachCryptoExtensionAsync",
+"params": [],
+"return": "Обещание"
+},
+{
+"name": "УстановитьРасширениеРаботыСКриптографией",
+"name_en": "InstallCryptoExtension",
+"params": [],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьРасширениеРаботыСКриптографиейАсинх",
+"name_en": "InstallCryptoExtensionAsync",
+"params": [],
+"return": "Обещание"
+},
+{
+"name": "ЗапуститьПриложение",
+"name_en": "RunApp",
+"params": [
+{
+"name": "СтрокаКоманды",
+"type": "Строка"
+},
+{
+"name": "ТекущийКаталог",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "ДождатьсяЗавершения",
+"type": "Булево",
+"optional": true,
+"default": "Ложь"
+},
+{
+"name": "КодВозврата",
+"type": "Число",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ЗапуститьПриложениеАсинх",
+"name_en": "RunAppAsync",
+"params": [
+{
+"name": "СтрокаКоманды",
+"type": "Строка"
+},
+{
+"name": "ТекущийКаталог",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "ДождатьсяЗавершения",
+"type": "Булево",
+"optional": true,
+"default": "Ложь"
+}
+],
+"return": "Обещание"
+},
+{
+"name": "КомандаСистемы",
+"name_en": "System",
+"params": [
+{
+"name": "СтрокаКоманды",
+"type": "Строка"
+},
+{
+"name": "ТекущийКаталог",
+"type": "Строка",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "НачатьЗапускПриложения",
+"name_en": "BeginRunningApplication",
+"params": [
+{
+"name": "ОписаниеОповещения",
+"type": "ОписаниеОповещения"
+},
+{
+"name": "СтрокаКоманды",
+"type": "Строка"
+},
+{
+"name": "ТекущийКаталог",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "ДождатьсяЗавершения",
+"type": "Булево",
+"optional": true,
+"default": "Ложь"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "НачатьПодключениеРасширенияПолученияИнформацииОКомпьютере",
+"name_en": "BeginAttachingComputerInformationExtension",
+"params": [
+{
+"name": "ОписаниеОповещенияОЗавершении",
+"type": "ОписаниеОповещения",
+"optional": true
+}
+],
+"return": "Истина"
+},
+{
+"name": "НачатьПолучениеИнформацииОСетевыхАдаптерах",
+"name_en": "BeginGettingNetworkAdaptersInformation",
+"params": [
+{
+"name": "ОписаниеОповещения",
+"type": "ОписаниеОповещения",
+"optional": true
+}
+],
+"return": "Массив"
+},
+{
+"name": "НачатьУстановкуРасширенияПолученияИнформацииОКомпьютере",
+"name_en": "BeginInstallingComputerInformationExtension",
+"params": [
+{
+"name": "ОписаниеОповещенияОЗавершении",
+"type": "ОписаниеОповещения",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПодключитьРасширениеПолученияИнформацииОКомпьютереАсинх",
+"name_en": "AttachComputerInformationExtensionAsync",
+"params": [],
+"return": "Обещание"
+},
+{
+"name": "ПолучитьCOMОбъект",
+"name_en": "GetCOMObject",
+"params": [
+{
+"name": "ИмяФайла",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "ИмяКлассаCOM",
+"type": "Строка",
+"optional": true
+}
+],
+"return": "COMОбъект"
+},
+{
+"name": "ПолучитьИнформациюОСетевыхАдаптерахАсинх",
+"name_en": "GetNetworkAdaptersInformationAsync",
+"params": [],
+"return": "Обещание"
+},
+{
+"name": "ПользователиWindows",
+"name_en": "WindowsUsers",
+"params": [],
+"return": "ТаблицаЗначений"
+},
+{
+"name": "ПользователиОС",
+"name_en": "OSUsers",
+"params": [],
+"return": "ТаблицаЗначений"
+},
+{
+"name": "УстановитьРасширениеПолученияИнформацииОКомпьютереАсинх",
+"name_en": "InstallComputerInformationExtensionAsync",
+"params": [],
+"return": "Обещание"
+},
+{
+"name": "ДанныеФормыВЗначение",
+"name_en": "FormDataToValue",
+"params": [
+{
+"name": "Объект",
+"type": "ДанныеФормыСтруктураСКоллекцией"
+},
+{
+"name": "Тип",
+"type": "Тип"
+}
+],
+"return": "Тип: Произвольный"
+},
+{
+"name": "ЗначениеВДанныеФормы",
+"name_en": "ValueToFormData",
+"params": [
+{
+"name": "Значение",
+"type": "Любое"
+},
+{
+"name": "Объект",
+"type": "ДанныеФормыСтруктураСКоллекцией"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "КопироватьДанныеФормы",
+"name_en": "CopyFormData",
+"params": [
+{
+"name": "Источник",
+"type": "ДанныеФормыСтруктураСКоллекцией"
+},
+{
+"name": "Приемник",
+"type": "ДанныеФормыСтруктураСКоллекцией"
+}
+],
+"return": "Булево"
+},
+{
+"name": "ПолучитьСоответствиеОбъектаИРеквизитаФормы",
+"name_en": "GetObjectAndFormAttributeConformity",
+"params": [
+{
+"name": "Объект",
+"type": "СправочникОбъект."
+}
+],
+"return": "Строка"
+},
+{
+"name": "ПолучитьСоответствиеОбъектаИФормы",
+"name_en": "GetObjectAndFormConformity",
+"params": [
+{
+"name": "Объект",
+"type": "СправочникОбъект."
+}
+],
+"return": "Структура"
+},
+{
+"name": "УстановитьСоответствиеОбъектаИРеквизитаФормы",
+"name_en": "SetObjectAndFormAttributeConformity",
+"params": [
+{
+"name": "Объект",
+"type": "СправочникОбъект."
+},
+{
+"name": "ИмяРеквизита",
+"type": "Строка"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьСоответствиеОбъектаИФормы",
+"name_en": "SetObjectAndFormConformity",
+"params": [
+{
+"name": "Объект",
+"type": "СправочникОбъект."
+},
+{
+"name": "ИдентификаторФормыИИмяРеквизита",
+"type": "Структура"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ЗапроситьРазрешениеПользователя",
+"name_en": "RequestUserPermission",
+"params": [
+{
+"name": "Вызовы",
+"type": "Массив"
+}
+],
+"return": "Булево"
+},
+{
+"name": "ЗапроситьРазрешениеПользователяАсинх",
+"name_en": "RequestUserPermissionAsync",
+"params": [
+{
+"name": "Вызовы",
+"type": "Массив"
+}
+],
+"return": "Обещание"
+},
+{
+"name": "КопироватьФайл",
+"name_en": "CopyFile",
+"params": [
+{
+"name": "ИмяФайлаИсточника",
+"type": "Строка"
+},
+{
+"name": "ИмяФайлаПриемника",
+"type": "Строка"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "КопироватьФайлАсинх",
+"name_en": "CopyFileAsync",
+"params": [
+{
+"name": "ИмяФайлаИсточника",
+"type": "Строка"
+},
+{
+"name": "ИмяФайлаПриемника",
+"type": "Строка"
+}
+],
+"return": "Обещание"
+},
+{
+"name": "НайтиФайлы",
+"name_en": "FindFiles",
+"params": [
+{
+"name": "Путь",
+"type": "Строка"
+},
+{
+"name": "Маска",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "ИскатьВПодкаталогах",
+"type": "Булево",
+"optional": true,
+"default": "Ложь"
+}
+],
+"return": "Массив"
+},
+{
+"name": "НайтиФайлыАсинх",
+"name_en": "FindFilesAsync",
+"params": [
+{
+"name": "Путь",
+"type": "Строка"
+},
+{
+"name": "Маска",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "ИскатьВПодкаталогах",
+"type": "Булево",
+"optional": true,
+"default": "Ложь"
+}
+],
+"return": "Обещание"
+},
+{
+"name": "НачатьЗапросРазрешенияПользователя",
+"name_en": "BeginRequestingUserPermission",
+"params": [
+{
+"name": "ОписаниеОповещения",
+"type": "ОписаниеОповещения"
+},
+{
+"name": "Вызовы",
+"type": "Массив"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "НачатьКопированиеФайла",
+"name_en": "BeginCopyingFile",
+"params": [
+{
+"name": "ОписаниеОповещения",
+"type": "ОписаниеОповещения"
+},
+{
+"name": "ИмяФайлаИсточника",
+"type": "Строка"
+},
+{
+"name": "ИмяФайлаПриемника",
+"type": "Строка"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "НачатьПеремещениеФайла",
+"name_en": "BeginMovingFile",
+"params": [
+{
+"name": "ОписаниеОповещения",
+"type": "ОписаниеОповещения"
+},
+{
+"name": "ИмяФайлаИсточника",
+"type": "Строка"
+},
+{
+"name": "ИмяФайлаПриемника",
+"type": "Строка"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "НачатьПодключениеРасширенияРаботыСФайлами",
+"name_en": "BeginAttachingFileSystemExtension",
+"params": [
+{
+"name": "ОписаниеОповещения",
+"type": "ОписаниеОповещения"
+}
+],
+"return": "Истина"
+},
+{
+"name": "НачатьПоискФайлов",
+"name_en": "BeginFindingFiles",
+"params": [
+{
+"name": "ОписаниеОповещения",
+"type": "ОписаниеОповещения"
+},
+{
+"name": "Путь",
+"type": "Строка"
+},
+{
+"name": "Маска",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "ИскатьВПодкаталогах",
+"type": "Булево",
+"optional": true,
+"default": "Ложь"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "НачатьПолучениеФайлаССервера",
+"name_en": "BeginGetFileFromServer",
+"params": [
+{
+"name": "Адрес",
+"type": "Строка"
+},
+{
+"name": "ИмяФайла",
+"type": "Строка",
+"optional": true,
+"default": "Пустая строка"
+},
+{
+"name": "ПараметрыДиалогаПолученияФайлов",
+"type": "ПараметрыДиалогаПолученияФайлов",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "НачатьПолучениеФайлов",
+"name_en": "BeginGettingFiles",
+"params": [
+{
+"name": "ОписаниеОповещения",
+"type": "ОписаниеОповещения"
+},
+{
+"name": "ПолучаемыеФайлы",
+"type": "Массив"
+},
+{
+"name": "РасположениеФайлов",
+"type": "ДиалогВыбораФайла",
+"optional": true
+},
+{
+"name": "Интерактивно",
+"type": "Булево",
+"optional": true,
+"default": "Истина"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "НачатьПолучениеФайловССервера",
+"name_en": "BeginGetFilesFromServer",
+"params": [
+{
+"name": "ПолучаемыеФайлы",
+"type": "Массив"
+},
+{
+"name": "ПараметрыДиалогаПолученияФайлов",
+"type": "ПараметрыДиалогаПолученияФайлов",
+"optional": true
+},
+{
+"name": "ПараметрыПолученияАрхиваФайлов",
+"type": "ПараметрыПолученияАрхиваФайлов",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "НачатьПомещениеФайла",
+"name_en": "BeginPutFile",
+"params": [
+{
+"name": "ОписаниеОповещенияОЗавершении",
+"type": "ОписаниеОповещения",
+"optional": true
+},
+{
+"name": "Адрес",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "ПомещаемыйФайл",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "Интерактивно",
+"type": "Булево",
+"optional": true,
+"default": "Истина"
+},
+{
+"name": "УникальныйИдентификаторФормы",
+"type": "УникальныйИдентификатор",
+"optional": true
+},
+{
+"name": "ОписаниеОповещенияПередНачаломПомещенияФайла",
+"type": "ОписаниеОповещения",
+"optional": true,
+"default": "Ложь"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "НачатьПомещениеФайлаНаСервер",
+"name_en": "BeginPutFileToServer",
+"params": [
+{
+"name": "ОписаниеОповещенияОЗавершении",
+"type": "ОписаниеОповещения",
+"optional": true
+},
+{
+"name": "ОписаниеОповещенияОХодеВыполнения",
+"type": "ОписаниеОповещения",
+"optional": true,
+"default": "Ложь"
+},
+{
+"name": "ОписаниеОповещенияПередНачалом",
+"type": "ОписаниеОповещения",
+"optional": true,
+"default": "Ложь"
+},
+{
+"name": "Адрес",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "ПутьКФайлу",
+"type": "Строка"
+},
+{
+"name": "УникальныйИдентификаторФормы",
+"type": "УникальныйИдентификатор",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "НачатьПомещениеФайлов",
+"name_en": "BeginPuttingFiles",
+"params": [
+{
+"name": "ОписаниеОповещенияОЗавершении",
+"type": "ОписаниеОповещения"
+},
+{
+"name": "ПомещаемыеФайлы",
+"type": "Массив",
+"optional": true
+},
+{
+"name": "Интерактивно",
+"type": "Булево",
+"optional": true,
+"default": "Истина"
+},
+{
+"name": "УникальныйИдентификаторФормы",
+"type": "УникальныйИдентификатор",
+"optional": true
+},
+{
+"name": "ОписаниеОповещенияПередНачаломПомещенияФайлов",
+"type": "ОписаниеОповещения",
+"optional": true,
+"default": "Ложь"
+},
+{
+"name": "ОписаниеОповещенияОХодеВыполнения",
+"type": "ОписаниеОповещения",
+"optional": true,
+"default": "Ложь"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "НачатьПомещениеФайловНаСервер",
+"name_en": "BeginPutFilesToServer",
+"params": [
+{
+"name": "ОписаниеОповещенияОЗавершении",
+"type": "ОписаниеОповещения",
+"optional": true
+},
+{
+"name": "ОписаниеОповещенияОХодеВыполнения",
+"type": "ОписаниеОповещения",
+"optional": true,
+"default": "Ложь"
+},
+{
+"name": "ОписаниеОповещенияПередНачалом",
+"type": "ОписаниеОповещения",
+"optional": true,
+"default": "Ложь"
+},
+{
+"name": "ОписанияПередаваемыхФайлов",
+"type": "Массив"
+},
+{
+"name": "УникальныйИдентификаторФормы",
+"type": "УникальныйИдентификатор",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "НачатьСозданиеДвоичныхДанныхИзФайла",
+"name_en": "BeginCreateBinaryDataFromFile",
+"params": [
+{
+"name": "ОписаниеОповещения",
+"type": "ОписаниеОповещения"
+},
+{
+"name": "ИмяФайла",
+"type": "Строка"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "НачатьСозданиеКаталога",
+"name_en": "BeginCreatingDirectory",
+"params": [
+{
+"name": "ОписаниеОповещения",
+"type": "ОписаниеОповещения"
+},
+{
+"name": "ИмяКаталога",
+"type": "Строка"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "НачатьУдалениеФайлов",
+"name_en": "BeginDeletingFiles",
+"params": [
+{
+"name": "ОписаниеОповещения",
+"type": "ОписаниеОповещения"
+},
+{
+"name": "Путь",
+"type": "Строка"
+},
+{
+"name": "Маска",
+"type": "",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "НачатьУстановкуРасширенияРаботыСФайлами",
+"name_en": "BeginInstallFileSystemExtension",
+"params": [
+{
+"name": "ОписаниеОповещенияОЗавершении",
+"type": "ОписаниеОповещения",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ОбъединитьФайлы",
+"name_en": "MergeFiles",
+"params": [
+{
+"name": "ИменаЧастей",
+"type": "Массив"
+},
+{
+"name": "ИмяРезультирующегоФайла",
+"type": "Строка"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПереместитьФайл",
+"name_en": "MoveFile",
+"params": [
+{
+"name": "ИмяФайлаИсточника",
+"type": "Строка"
+},
+{
+"name": "ИмяФайлаПриемника",
+"type": "Строка"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПереместитьФайлАсинх",
+"name_en": "MoveFileAsync",
+"params": [
+{
+"name": "ИмяФайлаИсточника",
+"type": "Строка"
+},
+{
+"name": "ИмяФайлаПриемника",
+"type": "Строка"
+}
+],
+"return": "Обещание"
+},
+{
+"name": "ПодключитьРасширениеРаботыСФайлами",
+"name_en": "AttachFileSystemExtension",
+"params": [],
+"return": "Булево"
+},
+{
+"name": "ПодключитьРасширениеРаботыСФайламиАсинх",
+"name_en": "AttachFileSystemExtensionAsync",
+"params": [],
+"return": "Обещание"
+},
+{
+"name": "ПолучитьИзВременногоХранилища",
+"name_en": "GetFromTempStorage",
+"params": [
+{
+"name": "Адрес",
+"type": "Строка"
+}
+],
+"return": "Тип: Произвольный"
+},
+{
+"name": "ПолучитьИмяВременногоФайла",
+"name_en": "GetTempFileName",
+"params": [
+{
+"name": "Расширение",
+"type": "Строка",
+"optional": true
+}
+],
+"return": "Строка"
+},
+{
+"name": "ПолучитьМаскуВсеФайлы",
+"name_en": "GetAllFilesMask",
+"params": [],
+"return": "Строка"
+},
+{
+"name": "ПолучитьМаскуВсеФайлыКлиента",
+"name_en": "GetClientAllFilesMask",
+"params": [],
+"return": "Строка"
+},
+{
+"name": "ПолучитьМаскуВсеФайлыСервера",
+"name_en": "GetServerAllFilesMask",
+"params": [],
+"return": "Строка"
+},
+{
+"name": "ПолучитьРазделительПути",
+"name_en": "GetPathSeparator",
+"params": [],
+"return": "Строка"
+},
+{
+"name": "ПолучитьРазделительПутиКлиента",
+"name_en": "GetClientPathSeparator",
+"params": [],
+"return": "Строка"
+},
+{
+"name": "ПолучитьРазделительПутиСервера",
+"name_en": "GetServerPathSeparator",
+"params": [],
+"return": "Строка"
+},
+{
+"name": "ПолучитьФайл",
+"name_en": "GetFile",
+"params": [
+{
+"name": "Адрес",
+"type": "Строка"
+},
+{
+"name": "ИмяФайла",
+"type": "Строка",
+"optional": true,
+"default": "Пустая строка"
+},
+{
+"name": "Интерактивно",
+"type": "Булево",
+"optional": true,
+"default": "Истина"
+}
+],
+"return": "Булево"
+},
+{
+"name": "ПолучитьФайлССервераАсинх",
+"name_en": "GetFileFromServerAsync",
+"params": [
+{
+"name": "Адрес",
+"type": "Строка"
+},
+{
+"name": "ИмяФайла",
+"type": "Строка",
+"optional": true,
+"default": "Пустая строка"
+},
+{
+"name": "ПараметрыДиалогаПолученияФайлов",
+"type": "ПараметрыДиалогаПолученияФайлов",
+"optional": true
+}
+],
+"return": "Обещание"
+},
+{
+"name": "ПолучитьФайлы",
+"name_en": "GetFiles",
+"params": [
+{
+"name": "ПолучаемыеФайлы",
+"type": "Массив"
+},
+{
+"name": "ПолученныеФайлы",
+"type": "Массив",
+"optional": true
+},
+{
+"name": "РасположениеФайлов",
+"type": "ДиалогВыбораФайла",
+"optional": true
+},
+{
+"name": "Интерактивно",
+"type": "Булево",
+"optional": true,
+"default": "Истина"
+}
+],
+"return": "Булево"
+},
+{
+"name": "ПолучитьФайлыССервераАсинх",
+"name_en": "GetFilesFromServerAsync",
+"params": [
+{
+"name": "ПолучаемыеФайлы",
+"type": "Массив"
+},
+{
+"name": "ПараметрыДиалогаПолученияФайлов",
+"type": "ПараметрыДиалогаПолученияФайлов",
+"optional": true
+},
+{
+"name": "ПараметрыПолученияАрхиваФайлов",
+"type": "ПараметрыПолученияАрхиваФайлов",
+"optional": true
+}
+],
+"return": "Обещание"
+},
+{
+"name": "ПоместитьВоВременноеХранилище",
+"name_en": "PutToTempStorage",
+"params": [
+{
+"name": "Данные",
+"type": "Любое"
+},
+{
+"name": "Адрес",
+"type": "УникальныйИдентификатор",
+"optional": true
+}
+],
+"return": "Строка"
+},
+{
+"name": "ПоместитьФайл",
+"name_en": "PutFile",
+"params": [
+{
+"name": "Адрес",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "НачальноеИмяФайла",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "ВыбранноеИмяФайла",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "Интерактивно",
+"type": "Булево",
+"optional": true,
+"default": "Истина"
+},
+{
+"name": "УникальныйИдентификаторФормы",
+"type": "УникальныйИдентификатор",
+"optional": true
+}
+],
+"return": "Булево"
+},
+{
+"name": "ПоместитьФайлНаСерверАсинх",
+"name_en": "PutFileToServerAsync",
+"params": [
+{
+"name": "ОписаниеОповещенияОХодеВыполнения",
+"type": "ОписаниеОповещения",
+"optional": true,
+"default": "Ложь"
+},
+{
+"name": "ОписаниеОповещенияПередНачалом",
+"type": "ОписаниеОповещения",
+"optional": true,
+"default": "Ложь"
+},
+{
+"name": "Адрес",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "ПутьКФайлу",
+"type": "Строка"
+},
+{
+"name": "УникальныйИдентификаторФормы",
+"type": "УникальныйИдентификатор",
+"optional": true
+}
+],
+"return": "Обещание"
+},
+{
+"name": "ПоместитьФайлы",
+"name_en": "PutFiles",
+"params": [
+{
+"name": "ПомещаемыеФайлы",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "ПомещенныеФайлы",
+"type": "Массив",
+"optional": true
+},
+{
+"name": "НаборПомещаемыхФайлов",
+"type": "ДиалогВыбораФайла",
+"optional": true
+},
+{
+"name": "Интерактивно",
+"type": "Булево",
+"optional": true
+},
+{
+"name": "УникальныйИдентификаторФормы",
+"type": "УникальныйИдентификатор",
+"optional": true
+}
+],
+"return": "Булево"
+},
+{
+"name": "ПоместитьФайлыНаСерверАсинх",
+"name_en": "PutFilesToServerAsync",
+"params": [
+{
+"name": "ОписаниеОповещенияОХодеВыполнения",
+"type": "ОписаниеОповещения",
+"optional": true,
+"default": "Ложь"
+},
+{
+"name": "ОписаниеОповещенияПередНачалом",
+"type": "ОписаниеОповещения",
+"optional": true,
+"default": "Ложь"
+},
+{
+"name": "ОписанияПередаваемыхФайлов",
+"type": "Массив"
+},
+{
+"name": "УникальныйИдентификаторФормы",
+"type": "УникальныйИдентификатор",
+"optional": true
+}
+],
+"return": "Обещание"
+},
+{
+"name": "РазделитьФайл",
+"name_en": "SplitFile",
+"params": [
+{
+"name": "ИмяФайла",
+"type": "Строка"
+},
+{
+"name": "РазмерЧасти",
+"type": "Число"
+},
+{
+"name": "Путь",
+"type": "Строка",
+"optional": true
+}
+],
+"return": "Массив"
+},
+{
+"name": "СоздатьДвоичныеДанныеИзФайлаАсинх",
+"name_en": "CreateBinaryDataFromFileAsync",
+"params": [
+{
+"name": "ИмяФайла",
+"type": "Строка"
+}
+],
+"return": "Обещание"
+},
+{
+"name": "СоздатьКаталог",
+"name_en": "CreateDirectory",
+"params": [
+{
+"name": "ИмяКаталога",
+"type": "Строка"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "СоздатьКаталогАсинх",
+"name_en": "CreateDirectoryAsync",
+"params": [
+{
+"name": "ИмяКаталога",
+"type": "Строка"
+}
+],
+"return": "Обещание"
+},
+{
+"name": "УдалитьИзВременногоХранилища",
+"name_en": "DeleteFromTempStorage",
+"params": [
+{
+"name": "Адрес",
+"type": "Строка"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УдалитьФайлы",
+"name_en": "DeleteFiles",
+"params": [
+{
+"name": "Путь",
+"type": "Строка"
+},
+{
+"name": "Маска",
+"type": "Строка",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "УдалитьФайлыАсинх",
+"name_en": "DeleteFilesAsync",
+"params": [
+{
+"name": "Путь",
+"type": "Строка"
+},
+{
+"name": "Маска",
+"type": "Строка",
+"optional": true
+}
+],
+"return": "Обещание"
+},
+{
+"name": "УстановитьРасширениеРаботыСФайлами",
+"name_en": "InstallFileSystemExtension",
+"params": [],
+"return": "Неопределено"
+},
+{
+"name": "УстановитьРасширениеРаботыСФайламиАсинх",
+"name_en": "InstallFileSystemExtensionAsync",
+"params": [],
+"return": "Обещание"
+},
+{
+"name": "ЭтоАдресВременногоХранилища",
+"name_en": "IsTempStorageURL",
+"params": [
+{
+"name": "Адрес",
+"type": "Строка"
+}
+],
+"return": "Булево"
+},
+{
+"name": "ОбновитьИнтерфейс",
+"name_en": "RefreshInterface",
+"params": [],
+"return": "Неопределено"
+},
+{
+"name": "ПолучитьПараметрыФункциональныхОпцийИнтерфейса",
+"name_en": "GetInterfaceFunctionalOptionParameters",
+"params": [],
+"return": "Структура"
+},
+{
+"name": "ПолучитьФункциональнуюОпцию",
+"name_en": "GetFunctionalOption",
+"params": [
+{
+"name": "Имя",
+"type": "Строка"
+},
+{
+"name": "Параметры",
+"type": "Структура",
+"optional": true
+}
+],
+"return": "Тип: Произвольный"
+},
+{
+"name": "ПолучитьФункциональнуюОпциюИнтерфейса",
+"name_en": "GetInterfaceFunctionalOption",
+"params": [
+{
+"name": "Имя",
+"type": "Строка"
+}
+],
+"return": "Тип: Произвольный"
+},
+{
+"name": "УстановитьПараметрыФункциональныхОпцийИнтерфейса",
+"name_en": "SetInterfaceFunctionalOptionParameters",
+"params": [
+{
+"name": "УстанавливаемыеПараметры",
+"type": "Структура"
+},
+{
+"name": "СбрасываемыеПараметры",
+"type": "Массив",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПолучитьСоставСтандартногоИнтерфейсаOData",
+"name_en": "GetStandardODataInterfaceContent",
+"params": [],
+"return": "Массив"
+},
+{
+"name": "УстановитьСоставСтандартногоИнтерфейсаOData",
+"name_en": "SetStandardODataInterfaceContent",
+"params": [
+{
+"name": "ОбъектыМетаданных",
+"type": "Массив"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ВыполнитьПроверкуПравДоступа",
+"name_en": "VerifyAccessRights",
+"params": [
+{
+"name": "Право",
+"type": "Строка"
+},
+{
+"name": "ОбъектМетаданных",
+"type": "ОбъектМетаданных: ОпределяемыйТип"
+},
+{
+"name": "СтандартныйРеквизитСтандартнаяТабличнаяЧасть",
+"type": "Строка",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ЗаблокироватьРаботуПользователя",
+"name_en": "LockApplication",
+"params": [],
+"return": "Неопределено"
+},
+{
+"name": "ЗавершитьРаботуСистемы",
+"name_en": "Exit",
+"params": [
+{
+"name": "ЗапрашиватьВозможность",
+"type": "Булево",
+"optional": true,
+"default": "Истина"
+},
+{
+"name": "ПерезапуститьПриЗавершении",
+"type": "Булево",
+"optional": true,
+"default": "Ложь"
+},
+{
+"name": "ДополнительныеПараметрыКоманднойСтроки",
+"type": "Строка",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ЗапуститьСистему",
+"name_en": "RunSystem",
+"params": [
+{
+"name": "ДополнительныеПараметрыКоманднойСтроки",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "ДождатьсяЗавершения",
+"type": "Булево",
+"optional": true,
+"default": "Ложь"
+},
+{
+"name": "КодВозврата",
+"type": "Число",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ИмяКомпьютера",
+"name_en": "ComputerName",
+"params": [],
+"return": "Строка"
+},
+{
+"name": "ИмяПользователя",
+"name_en": "UserName",
+"params": [],
+"return": "Строка"
+},
+{
+"name": "КаталогБиблиотекиМобильногоУстройства",
+"name_en": "MobileDeviceLibraryDir",
+"params": [
+{
+"name": "ТипКаталога",
+"type": "ТипКаталогаБиблиотекиМобильногоУстройства"
+}
+],
+"return": "Строка"
+},
+{
+"name": "КаталогБиблиотекиМобильногоУстройстваАсинх",
+"name_en": "MobileDeviceLibraryDirAsync",
+"params": [
+{
+"name": "ТипКаталога",
+"type": "ТипКаталогаБиблиотекиМобильногоУстройства"
+}
+],
+"return": "Обещание"
+},
+{
+"name": "КаталогВременныхФайлов",
+"name_en": "TempFilesDir",
+"params": [],
+"return": "Строка"
+},
+{
+"name": "КаталогВременныхФайловАсинх",
+"name_en": "TempFilesDirAsync",
+"params": [],
+"return": "Обещание"
+},
+{
+"name": "КаталогДокументов",
+"name_en": "DocumentsDir",
+"params": [],
+"return": "Строка"
+},
+{
+"name": "КаталогДокументовАсинх",
+"name_en": "DocumentsDirAsync",
+"params": [],
+"return": "Обещание"
+},
+{
+"name": "КаталогПрограммы",
+"name_en": "BinDir",
+"params": [],
+"return": "Строка"
+},
+{
+"name": "НачалоСтолетияСеанса",
+"name_en": "SessionBeginningOfCentury",
+"params": [],
+"return": "Число"
+},
+{
+"name": "НачатьПолучениеКаталогаБиблиотекиМобильногоУстройства",
+"name_en": "BeginGettingMobileDeviceLibraryDir",
+"params": [
+{
+"name": "ОписаниеОповещения",
+"type": "ОписаниеОповещения"
+},
+{
+"name": "ТипКаталога",
+"type": "ТипКаталогаБиблиотекиМобильногоУстройства"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "НачатьПолучениеКаталогаВременныхФайлов",
+"name_en": "BeginGettingTempFilesDir",
+"params": [
+{
+"name": "ОписаниеОповещения",
+"type": "ОписаниеОповещения"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "НачатьПолучениеКаталогаДокументов",
+"name_en": "BeginGettingDocumentsDir",
+"params": [
+{
+"name": "ОписаниеОповещения",
+"type": "ОписаниеОповещения"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "НачатьПолучениеРабочегоКаталогаДанныхПользователя",
+"name_en": "BeginGettingUserDataWorkDir",
+"params": [
+{
+"name": "ОписаниеОповещения",
+"type": "ОписаниеОповещения"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ОтключитьОбработчикЗапросаНастроекКлиентаЛицензирования",
+"name_en": "DetachLicensingClientParametersRequestHandler",
+"params": [],
+"return": "Неопределено"
+},
+{
+"name": "ОтключитьОбработчикОжидания",
+"name_en": "DetachIdleHandler",
+"params": [
+{
+"name": "ИмяПроцедуры",
+"type": "Строка"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ОтключитьОбработчикОповещения",
+"name_en": "DetachNotificationHandler",
+"params": [
+{
+"name": "ИмяПроцедуры",
+"type": "Строка"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПараметрыДоступа",
+"name_en": "AccessParameters",
+"params": [
+{
+"name": "НаименованиеПрава",
+"type": "Строка"
+},
+{
+"name": "ОбъектМетаданных",
+"type": ""
+},
+{
+"name": "СписокПолей",
+"type": "Строка"
+},
+{
+"name": "Пользователь/Роль",
+"type": "ПользовательИнформационнойБазы",
+"optional": true
+}
+],
+"return": "ПараметрыДоступа"
+},
+{
+"name": "ПодключитьОбработчикЗапросаНастроекКлиентаЛицензирования",
+"name_en": "AttachLicensingClientParametersRequestHandler",
+"params": [
+{
+"name": "ИмяПроцедуры",
+"type": "Строка"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПодключитьОбработчикОжидания",
+"name_en": "AttachIdleHandler",
+"params": [
+{
+"name": "ИмяПроцедуры",
+"type": "Строка"
+},
+{
+"name": "Интервал",
+"type": "Число"
+},
+{
+"name": "Однократно",
+"type": "Булево",
+"optional": true,
+"default": "Ложь"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПодключитьОбработчикОповещения",
+"name_en": "AttachNotificationHandler",
+"params": [
+{
+"name": "ИмяПроцедуры",
+"type": "Строка"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПолноеИмяПользователя",
+"name_en": "UserFullName",
+"params": [],
+"return": "Строка"
+},
+{
+"name": "ПолучитьИнформациюЭкрановКлиента",
+"name_en": "GetClientDisplaysInformation",
+"params": [],
+"return": "ФиксированныйМассив"
+},
+{
+"name": "ПолучитьРегиональныеНастройкиСеанса",
+"name_en": "GetSessionRegionalSettings",
+"params": [],
+"return": "РегиональныеНастройкиСеанса"
+},
+{
+"name": "ПолучитьСкоростьКлиентскогоСоединения",
+"name_en": "GetClientConnectionSpeed",
+"params": [],
+"return": "СкоростьКлиентскогоСоединения"
+},
+{
+"name": "ПолучитьСообщенияПользователю",
+"name_en": "GetUserMessages",
+"params": [
+{
+"name": "УдалятьПолученные",
+"type": "Булево",
+"optional": true,
+"default": "Ложь"
+}
+],
+"return": "ФиксированныйМассив"
+},
+{
+"name": "ПравоДоступа",
+"name_en": "AccessRight",
+"params": [
+{
+"name": "Право",
+"type": "Строка"
+},
+{
+"name": "ОбъектМетаданных",
+"type": "ОбъектМетаданных: ОпределяемыйТип"
+},
+{
+"name": "Пользователь/Роль",
+"type": "ПользовательИнформационнойБазы",
+"optional": true
+},
+{
+"name": "СтандартныйРеквизитСтандартнаяТабличнаяЧасть",
+"type": "Строка",
+"optional": true
+}
+],
+"return": "Булево"
+},
+{
+"name": "ПредставлениеПрава",
+"name_en": "RightPresentation",
+"params": [
+{
+"name": "ИмяПрава",
+"type": "Строка",
+"optional": true
+}
+],
+"return": "Строка"
+},
+{
+"name": "ПредставлениеПриложения",
+"name_en": "ApplicationPresentation",
+"params": [
+{
+"name": "ИмяПриложения",
+"type": "Строка"
+}
+],
+"return": "Строка"
+},
+{
+"name": "ПрекратитьРаботуСистемы",
+"name_en": "Terminate",
+"params": [
+{
+"name": "ПерезапуститьПриЗавершении",
+"type": "Булево",
+"optional": true,
+"default": "Ложь"
+},
+{
+"name": "ДополнительныеПараметрыКоманднойСтроки",
+"type": "Строка",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "РабочийКаталогДанныхПользователя",
+"name_en": "UserDataWorkDir",
+"params": [],
+"return": "Строка"
+},
+{
+"name": "РабочийКаталогДанныхПользователяАсинх",
+"name_en": "UserDataWorkDirAsync",
+"params": [],
+"return": "Обещание"
+},
+{
+"name": "РольДоступна",
+"name_en": "IsInRole",
+"params": [
+{
+"name": "Роль",
+"type": "Строка"
+}
+],
+"return": "Булево"
+},
+{
+"name": "СтрокаСоединенияИнформационнойБазы",
+"name_en": "InfoBaseConnectionString",
+"params": [],
+"return": "Строка"
+},
+{
+"name": "ТекущаяДатаСеанса",
+"name_en": "CurrentSessionDate",
+"params": [],
+"return": "Дата"
+},
+{
+"name": "ТекущийВариантИнтерфейсаКлиентскогоПриложения",
+"name_en": "ClientApplicationInterfaceCurrentVariant",
+"params": [],
+"return": "ВариантИнтерфейсаКлиентскогоПриложения"
+},
+{
+"name": "ТекущийКодЛокализации",
+"name_en": "CurrentLocaleCode",
+"params": [],
+"return": "Строка"
+},
+{
+"name": "ТекущийРежимЗапуска",
+"name_en": "CurrentRunMode",
+"params": [],
+"return": "РежимЗапускаКлиентскогоПриложения"
+},
+{
+"name": "ТекущийСеансТестируется",
+"name_en": "CurrentSessionIsTested",
+"params": [],
+"return": "Булево"
+},
+{
+"name": "ТекущийЯзык",
+"name_en": "CurrentLanguage",
+"params": [],
+"return": "ОбъектМетаданных: Язык"
+},
+{
+"name": "ТекущийЯзыкСистемы",
+"name_en": "CurrentSystemLanguage",
+"params": [],
+"return": "Строка"
+},
+{
+"name": "УстановитьЧасовойПоясСеанса",
+"name_en": "SetSessionTimeZone",
+"params": [
+{
+"name": "ЧасовойПояс",
+"type": "Строка",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ЧасовойПоясСеанса",
+"name_en": "SessionTimeZone",
+"params": [],
+"return": "Строка"
+},
+{
+"name": "ВосстановитьЗначение",
+"name_en": "RestoreValue",
+"params": [
+{
+"name": "Имя",
+"type": "Строка"
+}
+],
+"return": "Тип: Произвольный"
+},
+{
+"name": "ЗначениеВСтрокуВнутр",
+"name_en": "ValueToStringInternal",
+"params": [
+{
+"name": "Значение",
+"type": "Любое"
+}
+],
+"return": "Строка"
+},
+{
+"name": "ЗначениеВФайл",
+"name_en": "ValueToFile",
+"params": [
+{
+"name": "ИмяФайла",
+"type": "Строка"
+},
+{
+"name": "Значение",
+"type": "Любое"
+}
+],
+"return": "Булево"
+},
+{
+"name": "ЗначениеИзСтрокиВнутр",
+"name_en": "ValueFromStringInternal",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+}
+],
+"return": "Тип: Произвольный"
+},
+{
+"name": "ЗначениеИзФайла",
+"name_en": "ValueFromFile",
+"params": [
+{
+"name": "ИмяФайла",
+"type": "Строка"
+}
+],
+"return": "Тип: Произвольный"
+},
+{
+"name": "ОчиститьНастройкиПользователя",
+"name_en": "ClearUserSettings",
+"params": [
+{
+"name": "ПользовательИБ",
+"type": "ПользовательИнформационнойБазы"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "СохранитьЗначение",
+"name_en": "SaveValue",
+"params": [
+{
+"name": "Имя",
+"type": "Строка"
+},
+{
+"name": "Значение",
+"type": "Любое"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "СохранитьНастройкиПользователя",
+"name_en": "SaveUserSettings",
+"params": [],
+"return": "Неопределено"
+},
+{
+"name": "Base64Значение",
+"name_en": "Base64Value",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+}
+],
+"return": "ДвоичныеДанные"
+},
+{
+"name": "Base64Строка",
+"name_en": "Base64String",
+"params": [
+{
+"name": "Значение",
+"type": "ДвоичныеДанные"
+}
+],
+"return": "Строка"
+},
+{
+"name": "ВызватьПаузу",
+"name_en": "CallSleep",
+"params": [
+{
+"name": "Интервал",
+"type": "Число",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ВыполнитьОбработкуЗаданий",
+"name_en": "ProcessJobs",
+"params": [
+{
+"name": "ВремяОбработки",
+"type": "Число",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "Вычислить",
+"name_en": "Eval",
+"params": [
+{
+"name": "Выражение",
+"type": "Строка"
+}
+],
+"return": "Результат вычисления выражения"
+},
+{
+"name": "ДокументЗащищенПаролем",
+"name_en": "DocumentIsPasswordProtected",
+"params": [
+{
+"name": "ИмяФайла",
+"type": "Строка"
+}
+],
+"return": "Булево"
+},
+{
+"name": "ДокументЗащищенПаролемАсинх",
+"name_en": "DocumentIsPasswordProtectedAsync",
+"params": [
+{
+"name": "ИмяФайла",
+"type": "Строка"
+}
+],
+"return": "Обещание"
+},
+{
+"name": "ЗаполнитьЗначенияСвойств",
+"name_en": "FillPropertyValues",
+"params": [
+{
+"name": "Приемник",
+"type": "Любое"
+},
+{
+"name": "Источник",
+"type": "Любое"
+},
+{
+"name": "СписокСвойств",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "ИсключаяСвойства",
+"type": "Строка",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ЗначениеЗаполнено",
+"name_en": "ValueIsFilled",
+"params": [
+{
+"name": "Значение",
+"type": "Любое"
+}
+],
+"return": "Булево"
+},
+{
+"name": "ИнформацияОбОшибке",
+"name_en": "ErrorInfo",
+"params": [],
+"return": "ИнформацияОбОшибке"
+},
+{
+"name": "КодироватьСтроку",
+"name_en": "EncodeString",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+},
+{
+"name": "СпособКодированияСтроки",
+"type": "СпособКодированияСтроки"
+},
+{
+"name": "КодировкаСтроки",
+"type": "Строка",
+"optional": true,
+"default": "UTF8"
+}
+],
+"return": "Строка"
+},
+{
+"name": "Макс",
+"name_en": "Max",
+"params": [
+{
+"name": "Значение1,...,ЗначениеN",
+"type": "Число"
+}
+],
+"return": "Число"
+},
+{
+"name": "МестноеВремя",
+"name_en": "ToLocalTime",
+"params": [
+{
+"name": "УниверсальноеВремя",
+"type": "Дата"
+},
+{
+"name": "ЧасовойПояс",
+"type": "Строка",
+"optional": true,
+"default": "Неопределено"
+}
+],
+"return": "Дата"
+},
+{
+"name": "Мин",
+"name_en": "Min",
+"params": [
+{
+"name": "Значение1,...,ЗначениеN",
+"type": "Число"
+}
+],
+"return": "Число"
+},
+{
+"name": "Найти",
+"name_en": "Find",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+},
+{
+"name": "ПодстрокаПоиска",
+"type": "Строка"
+}
+],
+"return": "Число"
+},
+{
+"name": "НайтиОкноПоНавигационнойСсылке",
+"name_en": "FindWindowByURL",
+"params": [
+{
+"name": "НавигационнаяСcылка",
+"type": "Строка"
+}
+],
+"return": "ОкноКлиентскогоПриложения"
+},
+{
+"name": "ОписаниеОшибки",
+"name_en": "ErrorDescription",
+"params": [],
+"return": "Строка"
+},
+{
+"name": "ПерейтиПоНавигационнойСсылке",
+"name_en": "GotoURL",
+"params": [
+{
+"name": "НавигационнаяСсылка",
+"type": "Строка"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПоддерживаетсяФункциональностьМобильногоПриложения",
+"name_en": "MobileApplicationFunctionalitySupported",
+"params": [
+{
+"name": "ЗапрашиваемаяФункциональностьМобильногоПриложения",
+"type": "ФункциональностьМобильногоПриложения"
+}
+],
+"return": "Булево"
+},
+{
+"name": "ПоказатьВводОценкиПриложения",
+"name_en": "ShowInputAppRate",
+"params": [],
+"return": "Неопределено"
+},
+{
+"name": "ПолучитьВнешнююНавигационнуюСсылку",
+"name_en": "GetExternalURL",
+"params": [
+{
+"name": "БазоваяНавигационнаяСсылка",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "ОтносительнаяНавигационнаяСсылка",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "ДополнительныеПараметрыНавигационнойСсылки",
+"type": "Соответствие",
+"optional": true
+}
+],
+"return": "Строка"
+},
+{
+"name": "ПолучитьДопустимыеКодыЛокализации",
+"name_en": "GetAvailableLocaleCodes",
+"params": [],
+"return": "Массив"
+},
+{
+"name": "ПолучитьДопустимыеЧасовыеПояса",
+"name_en": "GetAvailableTimeZones",
+"params": [],
+"return": "Массив"
+},
+{
+"name": "ПолучитьМакетОформления",
+"name_en": "GetAppearanceTemplate",
+"params": [
+{
+"name": "Оформление",
+"type": "СтандартноеОформление"
+}
+],
+"return": "ТабличныйДокумент"
+},
+{
+"name": "ПолучитьНавигационнуюСсылку",
+"name_en": "GetURL",
+"params": [
+{
+"name": "Объект",
+"type": "Любое"
+},
+{
+"name": "ПредставлениеНавигационнойСсылки",
+"type": "Строка"
+},
+{
+"name": "ВнешниеДанныеНавигационнойСсылки",
+"type": "Структура"
+}
+],
+"return": "Строка"
+},
+{
+"name": "ПолучитьНавигационнуюСсылкуИнформационнойБазы",
+"name_en": "GetInfoBaseURL",
+"params": [],
+"return": "Строка"
+},
+{
+"name": "ПолучитьОкна",
+"name_en": "GetWindows",
+"params": [],
+"return": "ОкнаКлиентскогоПриложения"
+},
+{
+"name": "ПолучитьПредставленияНавигационныхСсылок",
+"name_en": "GetURLsPresentations",
+"params": [
+{
+"name": "МассивСсылок",
+"type": "Массив"
+}
+],
+"return": "Массив"
+},
+{
+"name": "ПолучитьРежимВнешнихРесурсов",
+"name_en": "GetExternalResourcesMode",
+"params": [],
+"return": "Строка"
+},
+{
+"name": "ПолучитьУникальныйИдентификаторСПоддержкойСовместимости",
+"name_en": "GetUUIDWithCompatibilitySupport",
+"params": [
+{
+"name": "Совместимость",
+"type": "Булево"
+},
+{
+"name": "Версия",
+"type": "ВерсияУникальногоИдентификатора"
+},
+{
+"name": "ПространствоИмен",
+"type": "УникальныйИдентификатор",
+"optional": true
+},
+{
+"name": "Имя",
+"type": "Строка",
+"optional": true
+}
+],
+"return": "УникальныйИдентификатор"
+},
+{
+"name": "ПредставлениеКодаЛокализации",
+"name_en": "LocaleCodePresentation",
+"params": [
+{
+"name": "КодЛокализации",
+"type": "Строка"
+}
+],
+"return": "Строка"
+},
+{
+"name": "ПредставлениеЧасовогоПояса",
+"name_en": "TimeZonePresentation",
+"params": [
+{
+"name": "ЧасовойПояс",
+"type": "Строка"
+}
+],
+"return": "Строка"
+},
+{
+"name": "ПроверитьЦиклическиеСсылкиВстроенногоЯзыка",
+"name_en": "CheckScriptCircularRefs",
+"params": [
+{
+"name": "Значение",
+"type": "Любое",
+"optional": true
+},
+{
+"name": "ОписаниеЗначения",
+"type": "Строка",
+"optional": true
+}
+],
+"return": "ТаблицаЗначений"
+},
+{
+"name": "ПродолжитьВызов",
+"name_en": "ProceedWithCall",
+"params": [
+{
+"name": "Значение1,...,ЗначениеN",
+"type": "Любое",
+"optional": true
+}
+],
+"return": "Тип: Произвольный"
+},
+{
+"name": "РаскодироватьСтроку",
+"name_en": "DecodeString",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+},
+{
+"name": "СпособКодированияСтроки",
+"type": "СпособКодированияСтроки"
+},
+{
+"name": "КодировкаСтроки",
+"type": "Строка",
+"optional": true,
+"default": "UTF8"
+}
+],
+"return": "Раскодированная исходная строка"
+},
+{
+"name": "СмещениеЛетнегоВремени",
+"name_en": "DaylightTimeOffset",
+"params": [
+{
+"name": "ЧасовойПояс",
+"type": "Строка",
+"optional": true,
+"default": "Неопределено"
+},
+{
+"name": "УниверсальноеВремя",
+"type": "Дата",
+"optional": true,
+"default": "Неопределено"
+}
+],
+"return": "Число"
+},
+{
+"name": "СмещениеСтандартногоВремени",
+"name_en": "StandardTimeOffset",
+"params": [
+{
+"name": "ЧасовойПояс",
+"type": "Строка",
+"optional": true,
+"default": "Неопределено"
+},
+{
+"name": "УниверсальноеВремя",
+"type": "Дата",
+"optional": true,
+"default": "Неопределено"
+}
+],
+"return": "Число"
+},
+{
+"name": "ТекущаяУниверсальнаяДата",
+"name_en": "CurrentUniversalDate",
+"params": [],
+"return": "Дата"
+},
+{
+"name": "ТекущаяУниверсальнаяДатаВМиллисекундах",
+"name_en": "CurrentUniversalDateInMilliseconds",
+"params": [],
+"return": "Число"
+},
+{
+"name": "УниверсальноеВремя",
+"name_en": "ToUniversalTime",
+"params": [
+{
+"name": "МестноеВремя",
+"type": "Дата"
+},
+{
+"name": "ЧасовойПояс",
+"type": "Строка",
+"optional": true,
+"default": "Неопределено"
+}
+],
+"return": "Дата"
+},
+{
+"name": "ЧасовойПояс",
+"name_en": "TimeZone",
+"params": [],
+"return": "Строка"
+},
+{
+"name": "ВвестиДату",
+"name_en": "InputDate",
+"params": [
+{
+"name": "Дата",
+"type": "Дата"
+},
+{
+"name": "Подсказка",
+"type": "Строка",
+"optional": true,
+"default": "Пустая строка"
+},
+{
+"name": "ЧастьДаты",
+"type": "ЧастиДаты",
+"optional": true,
+"default": "ДатаВремя"
+}
+],
+"return": "Булево"
+},
+{
+"name": "ВвестиДатуАсинх",
+"name_en": "InputDateAsync",
+"params": [
+{
+"name": "Дата",
+"type": "Дата"
+},
+{
+"name": "Подсказка",
+"type": "Строка",
+"optional": true,
+"default": "Пустая строка"
+},
+{
+"name": "ЧастьДаты",
+"type": "ЧастиДаты",
+"optional": true,
+"default": "ДатаВремя"
+}
+],
+"return": "Обещание"
+},
+{
+"name": "ВвестиЗначение",
+"name_en": "InputValue",
+"params": [
+{
+"name": "Значение",
+"type": "Любое"
+},
+{
+"name": "Подсказка",
+"type": "Строка",
+"optional": true,
+"default": "Пустая строка"
+},
+{
+"name": "Тип",
+"type": "Тип",
+"optional": true
+}
+],
+"return": "Булево"
+},
+{
+"name": "ВвестиЗначениеАсинх",
+"name_en": "InputValueAsync",
+"params": [
+{
+"name": "Значение",
+"type": "Любое"
+},
+{
+"name": "Подсказка",
+"type": "Строка",
+"optional": true,
+"default": "Пустая строка"
+},
+{
+"name": "Тип",
+"type": "Тип",
+"optional": true
+}
+],
+"return": "Обещание"
+},
+{
+"name": "ВвестиСтроку",
+"name_en": "InputString",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+},
+{
+"name": "Подсказка",
+"type": "Строка",
+"optional": true,
+"default": "Пустая строка"
+},
+{
+"name": "Длина",
+"type": "Число",
+"optional": true,
+"default": "0"
+},
+{
+"name": "Многострочность",
+"type": "Булево",
+"optional": true,
+"default": "Ложь"
+}
+],
+"return": "Булево"
+},
+{
+"name": "ВвестиСтрокуАсинх",
+"name_en": "InputStringAsync",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+},
+{
+"name": "Подсказка",
+"type": "Строка",
+"optional": true,
+"default": "Пустая строка"
+},
+{
+"name": "Длина",
+"type": "Число",
+"optional": true,
+"default": "0"
+},
+{
+"name": "Многострочность",
+"type": "Булево",
+"optional": true,
+"default": "Ложь"
+}
+],
+"return": "Обещание"
+},
+{
+"name": "ВвестиЧисло",
+"name_en": "InputNumber",
+"params": [
+{
+"name": "Число",
+"type": "Число"
+},
+{
+"name": "Подсказка",
+"type": "Строка",
+"optional": true,
+"default": "Пустая строка"
+},
+{
+"name": "Длина",
+"type": "Число",
+"optional": true,
+"default": "0"
+},
+{
+"name": "Точность",
+"type": "Число",
+"optional": true,
+"default": "0"
+}
+],
+"return": "Булево"
+},
+{
+"name": "ВвестиЧислоАсинх",
+"name_en": "InputNumberAsync",
+"params": [
+{
+"name": "Число",
+"type": "Число"
+},
+{
+"name": "Подсказка",
+"type": "Строка",
+"optional": true,
+"default": "Пустая строка"
+},
+{
+"name": "Длина",
+"type": "Число",
+"optional": true,
+"default": "0"
+},
+{
+"name": "Точность",
+"type": "Число",
+"optional": true,
+"default": "0"
+}
+],
+"return": "Обещание"
+},
+{
+"name": "ПоказатьВводДаты",
+"name_en": "ShowInputDate",
+"params": [
+{
+"name": "ОписаниеОповещенияОЗавершении",
+"type": "ОписаниеОповещения"
+},
+{
+"name": "Дата",
+"type": "Дата",
+"optional": true,
+"default": "Неопределено"
+},
+{
+"name": "Подсказка",
+"type": "Строка",
+"optional": true,
+"default": "Пустая строка"
+},
+{
+"name": "ЧастьДаты",
+"type": "ЧастиДаты",
+"optional": true,
+"default": "ДатаВремя"
+}
+],
+"return": "Истина"
+},
+{
+"name": "ПоказатьВводЗначения",
+"name_en": "ShowInputValue",
+"params": [
+{
+"name": "ОписаниеОповещенияОЗавершении",
+"type": "ОписаниеОповещения"
+},
+{
+"name": "Значение",
+"type": "Любое"
+},
+{
+"name": "Подсказка",
+"type": "Строка",
+"optional": true,
+"default": "Пустая строка"
+},
+{
+"name": "Тип",
+"type": "Тип",
+"optional": true
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПоказатьВводСтроки",
+"name_en": "ShowInputString",
+"params": [
+{
+"name": "ОписаниеОповещенияОЗавершении",
+"type": "ОписаниеОповещения"
+},
+{
+"name": "Строка",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "Подсказка",
+"type": "Строка",
+"optional": true,
+"default": "Пустая строка"
+},
+{
+"name": "Длина",
+"type": "Число",
+"optional": true,
+"default": "0"
+},
+{
+"name": "Многострочность",
+"type": "Булево",
+"optional": true,
+"default": "Ложь"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПоказатьВводЧисла",
+"name_en": "ShowInputNumber",
+"params": [
+{
+"name": "ОписаниеОповещенияОЗавершении",
+"type": "ОписаниеОповещения"
+},
+{
+"name": "Число",
+"type": "Число"
+},
+{
+"name": "Подсказка",
+"type": "Строка",
+"optional": true,
+"default": "Пустая строка"
+},
+{
+"name": "Длина",
+"type": "Число",
+"optional": true,
+"default": "0"
+},
+{
+"name": "Точность",
+"type": "Число",
+"optional": true,
+"default": "0"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПолучитьОбщийМакет",
+"name_en": "GetCommonTemplate",
+"params": [
+{
+"name": "ОбщийМакет",
+"type": "Строка"
+}
+],
+"return": "ТабличныйДокумент"
+},
+{
+"name": "ПолучитьОбщуюФорму",
+"name_en": "GetCommonForm",
+"params": [
+{
+"name": "Форма",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "Владелец",
+"type": "Форма",
+"optional": true
+},
+{
+"name": "КлючУникальности",
+"type": "Любое",
+"optional": true
+}
+],
+"return": "Форма"
+},
+{
+"name": "ПолучитьПолноеИмяПредопределенногоЗначения",
+"name_en": "GetPredefinedValueFullName",
+"params": [
+{
+"name": "ПредопределенноеЗначение",
+"type": "Любое"
+}
+],
+"return": "Строка"
+},
+{
+"name": "ПредопределенноеЗначение",
+"name_en": "PredefinedValue",
+"params": [
+{
+"name": "ИмяПредопределенногоЗначения",
+"type": "Строка"
+}
+],
+"return": "Тип: Ссылка на объект информационной базы"
+},
+{
+"name": "Булево",
+"name_en": "Boolean",
+"params": [
+{
+"name": "Значение",
+"type": "Число"
+}
+],
+"return": "Булево"
+},
+{
+"name": "Дата",
+"name_en": "Date",
+"params": [
+{
+"name": "Значение",
+"type": "Строка"
+}
+],
+"return": "Дата"
+},
+{
+"name": "Строка",
+"name_en": "String",
+"params": [
+{
+"name": "Значение",
+"type": "Любое"
+}
+],
+"return": "Строка"
+},
+{
+"name": "Число",
+"name_en": "Number",
+"params": [
+{
+"name": "Значение",
+"type": "Строка"
+}
+],
+"return": "Число"
+},
+{
+"name": "ЧислоИзДвоичнойСтроки",
+"name_en": "NumberFromBinaryString",
+"params": [
+{
+"name": "ДвоичнаяСтрока",
+"type": "Строка"
+}
+],
+"return": "Число"
+},
+{
+"name": "ЧислоИзШестнадцатеричнойСтроки",
+"name_en": "NumberFromHexString",
+"params": [
+{
+"name": "ШестнадцатеричнаяСтрока",
+"type": "Строка"
+}
+],
+"return": "Число"
+},
+{
+"name": "Год",
+"name_en": "Year",
+"params": [
+{
+"name": "Дата",
+"type": "Дата"
+}
+],
+"return": "Число"
+},
+{
+"name": "День",
+"name_en": "Day",
+"params": [
+{
+"name": "Дата",
+"type": "Дата"
+}
+],
+"return": "Число"
+},
+{
+"name": "ДеньГода",
+"name_en": "DayOfYear",
+"params": [
+{
+"name": "Дата",
+"type": "Дата"
+}
+],
+"return": "Число"
+},
+{
+"name": "ДеньНедели",
+"name_en": "WeekDay",
+"params": [
+{
+"name": "Дата",
+"type": "Дата"
+}
+],
+"return": "Число"
+},
+{
+"name": "ДобавитьМесяц",
+"name_en": "AddMonth",
+"params": [
+{
+"name": "Дата",
+"type": "Дата"
+},
+{
+"name": "ЧислоМесяцев",
+"type": "Число"
+}
+],
+"return": "Дата"
+},
+{
+"name": "КонецГода",
+"name_en": "EndOfYear",
+"params": [
+{
+"name": "Дата",
+"type": "Дата"
+}
+],
+"return": "Дата"
+},
+{
+"name": "КонецДня",
+"name_en": "EndOfDay",
+"params": [
+{
+"name": "Дата",
+"type": "Дата"
+}
+],
+"return": "Дата"
+},
+{
+"name": "КонецКвартала",
+"name_en": "EndOfQuarter",
+"params": [
+{
+"name": "Дата",
+"type": "Дата"
+}
+],
+"return": "Дата"
+},
+{
+"name": "КонецМесяца",
+"name_en": "EndOfMonth",
+"params": [
+{
+"name": "Дата",
+"type": "Дата"
+}
+],
+"return": "Дата"
+},
+{
+"name": "КонецМинуты",
+"name_en": "EndOfMinute",
+"params": [
+{
+"name": "Дата",
+"type": "Дата"
+}
+],
+"return": "Дата"
+},
+{
+"name": "КонецНедели",
+"name_en": "EndOfWeek",
+"params": [
+{
+"name": "Дата",
+"type": "Дата"
+}
+],
+"return": "Дата"
+},
+{
+"name": "КонецЧаса",
+"name_en": "EndOfHour",
+"params": [
+{
+"name": "Дата",
+"type": "Дата"
+}
+],
+"return": "Дата"
+},
+{
+"name": "Месяц",
+"name_en": "Month",
+"params": [
+{
+"name": "Дата",
+"type": "Дата"
+}
+],
+"return": "Число"
+},
+{
+"name": "Минута",
+"name_en": "Minute",
+"params": [
+{
+"name": "Дата",
+"type": "Дата"
+}
+],
+"return": "Число"
+},
+{
+"name": "НачалоГода",
+"name_en": "BegOfYear",
+"params": [
+{
+"name": "Дата",
+"type": "Дата"
+}
+],
+"return": "Дата"
+},
+{
+"name": "НачалоДня",
+"name_en": "BegOfDay",
+"params": [
+{
+"name": "Дата",
+"type": "Дата"
+}
+],
+"return": "Дата"
+},
+{
+"name": "НачалоКвартала",
+"name_en": "BegOfQuarter",
+"params": [
+{
+"name": "Дата",
+"type": "Дата"
+}
+],
+"return": "Дата"
+},
+{
+"name": "НачалоМесяца",
+"name_en": "BegOfMonth",
+"params": [
+{
+"name": "Дата",
+"type": "Дата"
+}
+],
+"return": "Дата"
+},
+{
+"name": "НачалоМинуты",
+"name_en": "BegOfMinute",
+"params": [
+{
+"name": "Дата",
+"type": "Дата"
+}
+],
+"return": "Дата"
+},
+{
+"name": "НачалоНедели",
+"name_en": "BegOfWeek",
+"params": [
+{
+"name": "Дата",
+"type": "Дата"
+}
+],
+"return": "Дата"
+},
+{
+"name": "НачалоЧаса",
+"name_en": "BegOfHour",
+"params": [
+{
+"name": "Дата",
+"type": "Дата"
+}
+],
+"return": "Дата"
+},
+{
+"name": "НеделяГода",
+"name_en": "WeekOfYear",
+"params": [
+{
+"name": "Дата",
+"type": "Дата"
+}
+],
+"return": "Число"
+},
+{
+"name": "Секунда",
+"name_en": "Second",
+"params": [
+{
+"name": "Дата",
+"type": "Дата"
+}
+],
+"return": "Число"
+},
+{
+"name": "ТекущаяДата",
+"name_en": "CurrentDate",
+"params": [],
+"return": "Дата"
+},
+{
+"name": "Час",
+"name_en": "Hour",
+"params": [
+{
+"name": "Дата",
+"type": "Дата"
+}
+],
+"return": "Число"
+},
+{
+"name": "ВРег",
+"name_en": "Upper",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+}
+],
+"return": "Строка"
+},
+{
+"name": "КодСимвола",
+"name_en": "CharCode",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+},
+{
+"name": "НомерСимвола",
+"type": "Число",
+"optional": true,
+"default": "1"
+}
+],
+"return": "Число"
+},
+{
+"name": "Лев",
+"name_en": "Left",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+},
+{
+"name": "ЧислоСимволов",
+"type": "Число"
+}
+],
+"return": "Строка"
+},
+{
+"name": "НРег",
+"name_en": "Lower",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+}
+],
+"return": "Строка"
+},
+{
+"name": "ПолучитьСклоненияСтроки",
+"name_en": "GetStringDeclensions",
+"params": [
+{
+"name": "СклоняемаяСтрока",
+"type": "Строка"
+},
+{
+"name": "ОписаниеСтроки",
+"type": "Строка",
+"optional": true,
+"default": "Пустая строка"
+},
+{
+"name": "ФорматнаяСтрока",
+"type": "Строка",
+"optional": true,
+"default": "Пустая строка"
+}
+],
+"return": "Массив"
+},
+{
+"name": "ПолучитьСклоненияСтрокиПоЧислу",
+"name_en": "GetStringDeclensionsByNumber",
+"params": [
+{
+"name": "СклоняемаяСтрока",
+"type": "Строка"
+},
+{
+"name": "Число",
+"type": "Число"
+},
+{
+"name": "СклоняемыеЕдиницыИзмерения",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "ОписаниеСтроки",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "ФорматнаяСтрока",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "ФорматнаяСтрокаЧисла",
+"type": "Строка",
+"optional": true
+}
+],
+"return": "Массив"
+},
+{
+"name": "Прав",
+"name_en": "Right",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+},
+{
+"name": "ЧислоСимволов",
+"type": "Число"
+}
+],
+"return": "Строка"
+},
+{
+"name": "ПустаяСтрока",
+"name_en": "IsBlankString",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+}
+],
+"return": "Булево"
+},
+{
+"name": "Символ",
+"name_en": "Char",
+"params": [
+{
+"name": "КодСимвола",
+"type": "Число"
+}
+],
+"return": "Строка"
+},
+{
+"name": "СокрЛ",
+"name_en": "TrimL",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+}
+],
+"return": "Строка"
+},
+{
+"name": "СокрЛП",
+"name_en": "TrimAll",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+}
+],
+"return": "Строка"
+},
+{
+"name": "СокрП",
+"name_en": "TrimR",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+}
+],
+"return": "Строка"
+},
+{
+"name": "Сред",
+"name_en": "Mid",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+},
+{
+"name": "НачальныйНомер",
+"type": "Число"
+},
+{
+"name": "ЧислоСимволов",
+"type": "Число",
+"optional": true
+}
+],
+"return": "Строка"
+},
+{
+"name": "СтрДлина",
+"name_en": "StrLen",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+}
+],
+"return": "Число"
+},
+{
+"name": "СтрЗаканчиваетсяНа",
+"name_en": "StrEndsWith",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+},
+{
+"name": "СтрокаПоиска",
+"type": "Строка"
+}
+],
+"return": "Булево"
+},
+{
+"name": "СтрЗаменить",
+"name_en": "StrReplace",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+},
+{
+"name": "ПодстрокаПоиска",
+"type": "Строка"
+},
+{
+"name": "ПодстрокаЗамены",
+"type": "Строка"
+}
+],
+"return": "Строка"
+},
+{
+"name": "СтрЗаменитьПоРегулярномуВыражению",
+"name_en": "StrReplaceByRegularExpression",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+},
+{
+"name": "РегулярноеВыражение",
+"type": "Строка"
+},
+{
+"name": "ПодстрокаЗамены",
+"type": "Строка"
+},
+{
+"name": "ИгнорироватьРегистр",
+"type": "Булево",
+"optional": true,
+"default": "Ложь"
+},
+{
+"name": "МногострочныйПоиск",
+"type": "Булево",
+"optional": true,
+"default": "Ложь"
+}
+],
+"return": "Строка"
+},
+{
+"name": "СтрНайти",
+"name_en": "StrFind",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+},
+{
+"name": "ПодстрокаПоиска",
+"type": "Строка"
+},
+{
+"name": "НаправлениеПоиска",
+"type": "НаправлениеПоиска",
+"optional": true,
+"default": "СНачала"
+},
+{
+"name": "НачальнаяПозиция",
+"type": "Число",
+"optional": true
+},
+{
+"name": "НомерВхождения",
+"type": "Число",
+"optional": true,
+"default": "1"
+}
+],
+"return": "Число"
+},
+{
+"name": "СтрНайтиВсеПоРегулярномуВыражению",
+"name_en": "StrFindAllByRegularExpression",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+},
+{
+"name": "РегулярноеВыражение",
+"type": "Строка"
+},
+{
+"name": "ИгнорироватьРегистр",
+"type": "Булево",
+"optional": true,
+"default": "Ложь"
+},
+{
+"name": "МногострочныйПоиск",
+"type": "Булево",
+"optional": true,
+"default": "Ложь"
+}
+],
+"return": "Массив"
+},
+{
+"name": "СтрНайтиИВыделитьОформлением",
+"name_en": "StrFindAndHighlightByAppearance",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+},
+{
+"name": "Подстрока",
+"type": "Строка"
+}
+],
+"return": "ФорматированнаяСтрока"
+},
+{
+"name": "СтрНайтиПоРегулярномуВыражению",
+"name_en": "StrFindByRegularExpression",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+},
+{
+"name": "РегулярноеВыражение",
+"type": "Строка"
+},
+{
+"name": "НаправлениеПоиска",
+"type": "НаправлениеПоиска",
+"optional": true,
+"default": "СНачала"
+},
+{
+"name": "НачальнаяПозиция",
+"type": "Число",
+"optional": true,
+"default": "1"
+},
+{
+"name": "НомерВхождения",
+"type": "Число",
+"optional": true,
+"default": "1"
+},
+{
+"name": "ИгнорироватьРегистр",
+"type": "Булево",
+"optional": true,
+"default": "Ложь"
+},
+{
+"name": "МногострочныйПоиск",
+"type": "Булево",
+"optional": true,
+"default": "Ложь"
+}
+],
+"return": "РезультатПоискаПоРегулярномуВыражению"
+},
+{
+"name": "СтрНачинаетсяС",
+"name_en": "StrStartsWith",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+},
+{
+"name": "СтрокаПоиска",
+"type": "Строка"
+}
+],
+"return": "Булево"
+},
+{
+"name": "СтрПодобнаПоРегулярномуВыражению",
+"name_en": "StrLikeByRegularExpression",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+},
+{
+"name": "РегулярноеВыражение",
+"type": "Строка"
+},
+{
+"name": "ИгнорироватьРегистр",
+"type": "Булево",
+"optional": true,
+"default": "Ложь"
+},
+{
+"name": "МногострочныйПоиск",
+"type": "Булево",
+"optional": true,
+"default": "Ложь"
+}
+],
+"return": "Булево"
+},
+{
+"name": "СтрПолучитьСтроку",
+"name_en": "StrGetLine",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+},
+{
+"name": "НомерСтроки",
+"type": "Число"
+}
+],
+"return": "Строка"
+},
+{
+"name": "СтрРазделить",
+"name_en": "StrSplit",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+},
+{
+"name": "Разделитель",
+"type": "Строка"
+},
+{
+"name": "ВключатьПустые",
+"type": "Булево",
+"optional": true,
+"default": "Истина"
+}
+],
+"return": "Массив"
+},
+{
+"name": "СтрСоединить",
+"name_en": "StrConcat",
+"params": [
+{
+"name": "Строки",
+"type": "ФиксированныйМассив"
+},
+{
+"name": "Разделитель",
+"type": "Строка",
+"optional": true,
+"default": "Неопределено"
+}
+],
+"return": "Строка"
+},
+{
+"name": "СтрСравнить",
+"name_en": "StrCompare",
+"params": [
+{
+"name": "Строка1",
+"type": "Строка"
+},
+{
+"name": "Строка2",
+"type": "Строка"
+}
+],
+"return": "Число"
+},
+{
+"name": "СтрЧислоВхождений",
+"name_en": "StrOccurrenceCount",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+},
+{
+"name": "ПодстрокаПоиска",
+"type": "Строка"
+}
+],
+"return": "Число"
+},
+{
+"name": "СтрЧислоСтрок",
+"name_en": "StrLineCount",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+}
+],
+"return": "Число"
+},
+{
+"name": "ТРег",
+"name_en": "Title",
+"params": [
+{
+"name": "Строка",
+"type": "Строка"
+}
+],
+"return": "Строка"
+},
+{
+"name": "Тип",
+"name_en": "Type",
+"params": [
+{
+"name": "ИмяТипа",
+"type": "Строка"
+}
+],
+"return": "Тип"
+},
+{
+"name": "ТипЗнч",
+"name_en": "TypeOf",
+"params": [
+{
+"name": "Значение",
+"type": "Любое"
+}
+],
+"return": "Тип"
+},
+{
+"name": "ACos",
+"name_en": "ACos",
+"params": [
+{
+"name": "Число",
+"type": "Число"
+}
+],
+"return": "Число"
+},
+{
+"name": "ASin",
+"name_en": "ASin",
+"params": [
+{
+"name": "Число",
+"type": "Число"
+}
+],
+"return": "Число"
+},
+{
+"name": "ATan",
+"name_en": "ATan",
+"params": [
+{
+"name": "Число",
+"type": "Число"
+}
+],
+"return": "Число"
+},
+{
+"name": "Cos",
+"name_en": "Cos",
+"params": [
+{
+"name": "Угол",
+"type": "Число"
+}
+],
+"return": "Число"
+},
+{
+"name": "Exp",
+"name_en": "Exp",
+"params": [
+{
+"name": "Число",
+"type": "Число"
+}
+],
+"return": "Число"
+},
+{
+"name": "Log",
+"name_en": "Log",
+"params": [
+{
+"name": "Число",
+"type": "Число"
+}
+],
+"return": "Число"
+},
+{
+"name": "Log10",
+"name_en": "Log10",
+"params": [
+{
+"name": "Число",
+"type": "Число"
+}
+],
+"return": "Число"
+},
+{
+"name": "Pow",
+"name_en": "Pow",
+"params": [
+{
+"name": "Основание",
+"type": "Число"
+},
+{
+"name": "Показатель",
+"type": "Число"
+}
+],
+"return": "Число"
+},
+{
+"name": "Sin",
+"name_en": "Sin",
+"params": [
+{
+"name": "Угол",
+"type": "Число"
+}
+],
+"return": "Число"
+},
+{
+"name": "Sqrt",
+"name_en": "Sqrt",
+"params": [
+{
+"name": "Число",
+"type": "Число"
+}
+],
+"return": "Число"
+},
+{
+"name": "Tan",
+"name_en": "Tan",
+"params": [
+{
+"name": "Угол",
+"type": "Число"
+}
+],
+"return": "Число"
+},
+{
+"name": "Окр",
+"name_en": "Round",
+"params": [
+{
+"name": "Число",
+"type": "Число"
+},
+{
+"name": "Разрядность",
+"type": "Число",
+"optional": true,
+"default": "0"
+},
+{
+"name": "РежимОкругления",
+"type": "РежимОкругления",
+"optional": true,
+"default": "Окр15как20"
+}
+],
+"return": "Число"
+},
+{
+"name": "Цел",
+"name_en": "Int",
+"params": [
+{
+"name": "Число",
+"type": "Число"
+}
+],
+"return": "Число"
+},
+{
+"name": "НСтр",
+"name_en": "NStr",
+"params": [
+{
+"name": "ИсходнаяСтрока",
+"type": "Строка"
+},
+{
+"name": "КодЯзыка",
+"type": "Строка",
+"optional": true,
+"default": "Пустая строка"
+}
+],
+"return": "Строка"
+},
+{
+"name": "ПредставлениеПериода",
+"name_en": "PeriodPresentation",
+"params": [
+{
+"name": "ДатаНачалаПериода",
+"type": "Дата"
+},
+{
+"name": "ДатаОкончанияПериода",
+"type": "Дата"
+},
+{
+"name": "ФорматнаяСтрока",
+"type": "Строка",
+"optional": true,
+"default": "Пустая строка"
+}
+],
+"return": "Строка"
+},
+{
+"name": "СтрокаСЧислом",
+"name_en": "StringWithNumber",
+"params": [
+{
+"name": "ИсходнаяСтрока",
+"type": "Строка"
+},
+{
+"name": "Число",
+"type": "Число"
+},
+{
+"name": "ВидЧисловогоЗначения",
+"type": "ВидЧисловогоЗначения"
+},
+{
+"name": "ФорматнаяСтрокаЧисла",
+"type": "Строка",
+"optional": true,
+"default": "Неопределено"
+}
+],
+"return": "Строка"
+},
+{
+"name": "СтрШаблон",
+"name_en": "StrTemplate",
+"params": [
+{
+"name": "Шаблон",
+"type": "Строка"
+},
+{
+"name": "Значение1-Значение10",
+"type": "Любое",
+"optional": true
+}
+],
+"return": "Строка"
+},
+{
+"name": "Формат",
+"name_en": "Format",
+"params": [
+{
+"name": "Значение",
+"type": "Число"
+},
+{
+"name": "ФорматнаяСтрока",
+"type": "Строка",
+"optional": true
+}
+],
+"return": "Строка"
+},
+{
+"name": "ЧислоПрописью",
+"name_en": "NumberInWords",
+"params": [
+{
+"name": "Число",
+"type": "Число"
+},
+{
+"name": "ФорматнаяСтрока",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "ПараметрыПредметаИсчисления",
+"type": "Строка",
+"optional": true,
+"default": "Пустая строка"
+}
+],
+"return": "Строка"
+},
+{
+"name": "ПриЗавершенииРаботыСистемы",
+"name_en": "OnExit",
+"params": [],
+"return": "Неопределено"
+},
+{
+"name": "ПриНачалеРаботыСистемы",
+"name_en": "OnStart",
+"params": [],
+"return": "Неопределено"
+},
+{
+"name": "УстановкаПараметровСеанса",
+"name_en": "SessionParametersSetting",
+"params": [
+{
+"name": "ТребуемыеПараметры",
+"type": "Массив"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ОбработкаВнешнегоСобытия",
+"name_en": "ExternEventProcessing",
+"params": [
+{
+"name": "Источник",
+"type": "Строка"
+},
+{
+"name": "Событие",
+"type": "Строка"
+},
+{
+"name": "Данные",
+"type": "Строка"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПередЗавершениемРаботыСистемы",
+"name_en": "BeforeExit",
+"params": [
+{
+"name": "Отказ",
+"type": "Булево"
+},
+{
+"name": "ТекстПредупреждения",
+"type": "Строка"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПередНачаломРаботыСистемы",
+"name_en": "BeforeStart",
+"params": [
+{
+"name": "Отказ",
+"type": "Булево"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПриЗавершенииРаботыСистемы",
+"name_en": "OnExit",
+"params": [],
+"return": "Неопределено"
+},
+{
+"name": "ПриИзмененииПараметровЭкрана",
+"name_en": "OnChangeDisplaySettings",
+"params": [],
+"return": "Неопределено"
+},
+{
+"name": "ПриНачалеРаботыСистемы",
+"name_en": "OnStart",
+"params": [],
+"return": "Неопределено"
+},
+{
+"name": "АвтоПодборПользователейСистемыВзаимодействия",
+"name_en": "CollaborationSystemUsersAutoComplete",
+"params": [
+{
+"name": "Текст",
+"type": "Строка"
+},
+{
+"name": "ДанныеВыбора",
+"type": "СписокЗначений"
+},
+{
+"name": "НазначениеВыбора",
+"type": "НазначениеВыбораПользователейСистемыВзаимодействия"
+},
+{
+"name": "Форма",
+"type": "ФормаКлиентскогоПриложения"
+},
+{
+"name": "Обсуждение",
+"type": "ИдентификаторОбсужденияСистемыВзаимодействия"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ОбработкаВнешнегоСобытия",
+"name_en": "ExternEventProcessing",
+"params": [
+{
+"name": "Источник",
+"type": "Строка"
+},
+{
+"name": "Событие",
+"type": "Строка"
+},
+{
+"name": "Данные",
+"type": "Строка"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ОбработкаВыбораШаблонаСообщенияСистемыВзаимодействия",
+"name_en": "CollaborationSystemMessageTemplateChoiceProcessing",
+"params": [
+{
+"name": "Обсуждение",
+"type": "ИдентификаторОбсужденияСистемыВзаимодействия"
+},
+{
+"name": "СтандартнаяОбработка",
+"type": "Булево"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ОбработкаОтключенияВнешнейКомпонентыПриОшибке",
+"name_en": "AddInDetachmentOnErrorProcessing",
+"params": [
+{
+"name": "Местоположение",
+"type": "Строка"
+},
+{
+"name": "Имя",
+"type": "Строка"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ОбработкаОтображенияОшибки",
+"name_en": "ErrorDisplayProcessing",
+"params": [
+{
+"name": "ИнформацияОбОшибке",
+"type": "ИнформацияОбОшибке"
+},
+{
+"name": "ТребуетсяЗавершениеСеанса",
+"type": "Булево"
+},
+{
+"name": "СтандартнаяОбработка",
+"type": "Булево"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ОбработкаПереходаПоНавигационнойСсылке",
+"name_en": "NavigationByURLProcessing",
+"params": [
+{
+"name": "ДанныеПереходаПоНавигационнойСсылке",
+"type": ""
+},
+{
+"name": "СтандартнаяОбработка",
+"type": ""
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ОбработкаПолученияФормыВыбораПользователейСистемыВзаимодействия",
+"name_en": "CollaborationSystemUsersChoiceFormGetProcessing",
+"params": [
+{
+"name": "НазначениеВыбора",
+"type": "НазначениеВыбораПользователейСистемыВзаимодействия"
+},
+{
+"name": "Форма",
+"type": "ФормаКлиентскогоПриложения"
+},
+{
+"name": "Обсуждение",
+"type": "ИдентификаторОбсужденияСистемыВзаимодействия"
+},
+{
+"name": "Параметры",
+"type": "Структура"
+},
+{
+"name": "ВыбраннаяФорма",
+"type": "Строка"
+},
+{
+"name": "СтандартнаяОбработка",
+"type": "Булево"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ОбработкаПриглашенияВнешнегоПользователяСистемыВзаимодействия",
+"name_en": "CollaborationSystemExternalUserInvitationProcessing",
+"params": [
+{
+"name": "Обсуждение",
+"type": "ИдентификаторОбсужденияСистемыВзаимодействия"
+},
+{
+"name": "СтандартнаяОбработка",
+"type": "Булево"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ОбработкаФормированияКомандВходящегоЗапросаПоделиться",
+"name_en": "IncomingShareRequestCommandGenerateProcessing",
+"params": [
+{
+"name": "ДанныеЗапросаПоделиться",
+"type": "ДанныеЗапросаПоделиться"
+},
+{
+"name": "Команды",
+"type": "ОписаниеКомандыВходящегоЗапросаПоделиться"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПередЗавершениемРаботыСистемы",
+"name_en": "BeforeExit",
+"params": [
+{
+"name": "Отказ",
+"type": "Булево"
+},
+{
+"name": "ТекстПредупреждения",
+"type": "Строка"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПередНачаломРаботыСистемы",
+"name_en": "BeforeStart",
+"params": [
+{
+"name": "Отказ",
+"type": "Булево"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПослеОбменаДаннымиСОсновнымСервером",
+"name_en": "AfterExchangeDataWithMainServer",
+"params": [
+{
+"name": "ВключеноОповещениеОСинхронизации",
+"type": "Булево"
+},
+{
+"name": "СтандартнаяОбработка",
+"type": "Булево"
+},
+{
+"name": "ДатаОбмена",
+"type": "Дата"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПриВставкеИзБуфераОбмена",
+"name_en": "OnPasteFromClipboard",
+"params": [
+{
+"name": "Значение",
+"type": "Картинка"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПриВыбореДействияРезультатаГлобальногоПоиска",
+"name_en": "OnGlobalSearchResultActionChoice",
+"params": [
+{
+"name": "ЭлементРезультата",
+"type": "ЭлементРезультатаГлобальногоПоиска"
+},
+{
+"name": "Действие",
+"type": "Любое"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПриВыбореДействияСообщенияСистемыВзаимодействия",
+"name_en": "OnCollaborationSystemMessageActionChoice",
+"params": [
+{
+"name": "Сообщение",
+"type": "СообщениеСистемыВзаимодействия"
+},
+{
+"name": "Действие",
+"type": "Любое"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПриВыбореРезультатаГлобальногоПоиска",
+"name_en": "OnGlobalSearchResultChoice",
+"params": [
+{
+"name": "ЭлементРезультата",
+"type": "ЭлементРезультатаГлобальногоПоиска"
+},
+{
+"name": "СтандартнаяОбработка",
+"type": "Булево"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПриГлобальномПоиске",
+"name_en": "OnGlobalSearch",
+"params": [
+{
+"name": "СтрокаПоиска",
+"type": "Строка"
+},
+{
+"name": "ПланПоиска",
+"type": "ПланГлобальногоПоиска"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПриЗавершенииРаботыСистемы",
+"name_en": "OnExit",
+"params": [],
+"return": "Неопределено"
+},
+{
+"name": "ПриЗасыпанииКлиентскогоПриложения",
+"name_en": "OnClientApplicationSuspend",
+"params": [],
+"return": "Неопределено"
+},
+{
+"name": "ПриИзмененииДоступностиОсновногоСервера",
+"name_en": "OnMainServerAvailabilityChange",
+"params": [
+{
+"name": "НачалоСеансаОсновногоСервера",
+"type": "Булево"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПриИзмененииПараметровЭкрана",
+"name_en": "OnChangeDisplaySettings",
+"params": [],
+"return": "Неопределено"
+},
+{
+"name": "ПриНажатииКнопкиПанелиКнопокСообщенияСистемыВзаимодействия",
+"name_en": "OnCollaborationSystemMessageButtonPanelButtonClick",
+"params": [
+{
+"name": "Сообщение",
+"type": "СообщениеСистемыВзаимодействия"
+},
+{
+"name": "Кнопка",
+"type": "КнопкаПанелиКнопокСообщенияСистемыВзаимодействия"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПриНачалеРаботыСистемы",
+"name_en": "OnStart",
+"params": [],
+"return": "Неопределено"
+},
+{
+"name": "ПриПробужденииКлиентскогоПриложения",
+"name_en": "OnClientApplicationResume",
+"params": [],
+"return": "Неопределено"
+},
+{
+"name": "Записать",
+"name_en": "Write",
+"params": [
+{
+"name": "ПараметрыЗаписи",
+"type": "Структура",
+"optional": true
+}
+],
+"return": "Булево"
+},
+{
+"name": "ПолучитьНавигационнуюСсылкуЗаписи",
+"name_en": "GetRecordURL",
+"params": [
+{
+"name": "ПредставлениеНавигационнойСсылки",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "ВнешниеДанныеНавигационнойСсылки",
+"type": "Структура",
+"optional": true
+}
+],
+"return": "Строка"
+},
+{
+"name": "Прочитать",
+"name_en": "Read",
+"params": [],
+"return": "Неопределено"
+},
+{
+"name": "ПередЗаписью",
+"name_en": "BeforeWrite",
+"params": [
+{
+"name": "Отказ",
+"type": "Булево"
+},
+{
+"name": "ПараметрыЗаписи",
+"type": "Структура"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПередЗаписьюНаСервере",
+"name_en": "BeforeWriteAtServer",
+"params": [
+{
+"name": "Отказ",
+"type": "Булево"
+},
+{
+"name": "ТекущийОбъект",
+"type": "РегистрСведенийМенеджерЗаписи.&lt;Имя регистра сведений&gt;"
+},
+{
+"name": "ПараметрыЗаписи",
+"type": "Структура"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПослеЗаписи",
+"name_en": "AfterWrite",
+"params": [
+{
+"name": "ПараметрыЗаписи",
+"type": "Структура"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПослеЗаписиНаСервере",
+"name_en": "AfterWriteAtServer",
+"params": [
+{
+"name": "ТекущийОбъект",
+"type": "РегистрСведенийМенеджерЗаписи.&lt;Имя регистра сведений&gt;"
+},
+{
+"name": "ПараметрыЗаписи",
+"type": "Структура"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПриЗаписиНаСервере",
+"name_en": "OnWriteAtServer",
+"params": [
+{
+"name": "Отказ",
+"type": "Булево"
+},
+{
+"name": "ТекущийОбъект",
+"type": "РегистрСведенийМенеджерЗаписи.&lt;Имя регистра сведений&gt;"
+},
+{
+"name": "ПараметрыЗаписи",
+"type": "Структура"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПриЧтенииНаСервере",
+"name_en": "OnReadAtServer",
+"params": [
+{
+"name": "ТекущийОбъект",
+"type": "РегистрСведенийМенеджерЗаписи.&lt;Имя регистра сведений&gt;"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "Записать",
+"name_en": "Write",
+"params": [],
+"return": "Булево"
+},
+{
+"name": "ПолучитьНавигационнуюСсылкуОбъекта",
+"name_en": "GetObjectURL",
+"params": [
+{
+"name": "ПредставлениеНавигационнойСсылки",
+"type": "Строка",
+"optional": true
+},
+{
+"name": "ВнешниеДанныеНавигационнойСсылки",
+"type": "Структура",
+"optional": true
+}
+],
+"return": "Строка"
+},
+{
+"name": "Прочитать",
+"name_en": "Read",
+"params": [],
+"return": "Неопределено"
+},
+{
+"name": "ВыборЗначения",
+"name_en": "ValueChoice",
+"params": [
+{
+"name": "СтандартнаяОбработка",
+"type": "Булево"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПередЗаписью",
+"name_en": "BeforeWrite",
+"params": [
+{
+"name": "Отказ",
+"type": "Булево"
+},
+{
+"name": "ПараметрыЗаписи",
+"type": "Структура"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПередЗаписьюНаСервере",
+"name_en": "BeforeWriteAtServer",
+"params": [
+{
+"name": "Отказ",
+"type": "Булево"
+},
+{
+"name": "ТекущийОбъект",
+"type": "СправочникОбъект.&lt;Имя справочника&gt;"
+},
+{
+"name": "ПараметрыЗаписи",
+"type": "Структура"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПослеЗаписи",
+"name_en": "AfterWrite",
+"params": [
+{
+"name": "ПараметрыЗаписи",
+"type": "Структура"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПослеЗаписиНаСервере",
+"name_en": "AfterWriteAtServer",
+"params": [
+{
+"name": "ТекущийОбъект",
+"type": "СправочникОбъект.&lt;Имя справочника&gt;"
+},
+{
+"name": "ПараметрыЗаписи",
+"type": "Структура"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПриЗаписиНаСервере",
+"name_en": "OnWriteAtServer",
+"params": [
+{
+"name": "Отказ",
+"type": "Булево"
+},
+{
+"name": "ТекущийОбъект",
+"type": "СправочникОбъект.&lt;Имя справочника&gt;"
+},
+{
+"name": "ПараметрыЗаписи",
+"type": "Структура"
+}
+],
+"return": "Неопределено"
+},
+{
+"name": "ПриЧтенииНаСервере",
+"name_en": "OnReadAtServer",
+"params": [
+{
+"name": "ТекущийОбъект",
+"type": "СправочникОбъект.&lt;Имя справочника&gt;"
+}
+],
+"return": "Неопределено"
+}
+]
 }

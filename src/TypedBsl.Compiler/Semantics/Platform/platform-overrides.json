@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "functions": {
+    "Макс": {
+      "name_en": "Max",
+      "params": [{ "name": "Значение", "type": "Число", "variadic": true }],
+      "return": "Число"
+    },
+    "Мин": {
+      "name_en": "Min",
+      "params": [{ "name": "Значение", "type": "Число", "variadic": true }],
+      "return": "Число"
+    },
+    "СтрШаблон": {
+      "name_en": "StrTemplate",
+      "params": [
+        { "name": "Шаблон", "type": "Строка" },
+        { "name": "Параметр", "type": "Любое", "variadic": true }
+      ],
+      "return": "Строка"
+    },
+    "Дата": {
+      "name_en": "Date",
+      "params": [
+        { "name": "Год", "type": "Число | Строка" },
+        { "name": "Месяц", "type": "Число", "optional": true },
+        { "name": "День", "type": "Число", "optional": true },
+        { "name": "Час", "type": "Число", "optional": true },
+        { "name": "Минута", "type": "Число", "optional": true },
+        { "name": "Секунда", "type": "Число", "optional": true }
+      ],
+      "return": "Дата"
+    },
+    "Сообщить": {
+      "name_en": "Message",
+      "params": [
+        { "name": "ТекстСообщения", "type": "Любое" },
+        { "name": "Статус", "type": "СтатусСообщения", "optional": true, "default": "Обычное" }
+      ],
+      "return": "Неопределено"
+    }
+  },
+  "types": {
+    "Соответствие": {
+      "methods": {
+        "Получить": {
+          "name_en": "Get",
+          "params": [{ "name": "Ключ", "type": "Любое" }],
+          "return": "Любое"
+        }
+      }
+    }
+  }
+}

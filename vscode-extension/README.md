@@ -8,6 +8,26 @@ Language Server публикуется **self-contained** (`.NET Runtime` не �
 Бинарники лежат в `bin/<target>/`, где `<target>` — платформа VS Code
 (`win32-x64`, `linux-x64`, `darwin-x64`, `darwin-arm64`).
 
+## Локальная разработка (отладка)
+
+Для запуска F5 достаточно собрать сервер под свою платформу (self-contained,
+в `bin/<target>/`):
+
+```bash
+# Windows
+dotnet publish ../src/TypedBsl.LanguageServer -c Debug -r win-x64 --self-contained true -p:PublishSingleFile=true -o bin/win32-x64
+# Linux
+dotnet publish ../src/TypedBsl.LanguageServer -c Debug -r linux-x64 --self-contained true -p:PublishSingleFile=true -o bin/linux-x64
+# macOS
+dotnet publish ../src/TypedBsl.LanguageServer -c Debug -r osx-arm64 --self-contained true -p:PublishSingleFile=true -o bin/darwin-arm64
+
+npm ci
+npm run compile
+```
+
+`-r <rid>` и `--self-contained` обязательны: `extension.ts` запускает бинарник
+`bin/<target>/TypedBsl.LanguageServer[.exe]`, а не `dotnet bin/...dll`.
+
 ## Сборка расширения
 
 Один `.vsix` на платформу (через `--target` + кастомный `.vscodeignore`,

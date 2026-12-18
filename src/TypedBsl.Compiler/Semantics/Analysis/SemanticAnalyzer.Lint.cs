@@ -23,6 +23,7 @@ public sealed partial class SemanticAnalyzer
     //   3. Missing return             — объявлен ': Тип', но нет 'Возврат'.
     //   4. Break/Continue outside loop — 'Прервать'/'Продолжить' вне цикла.
     //   5. Unreachable code            — код после терминатора в том же блоке.
+    //   6. Missing return value       — Функция без 'Возврат X' (вернёт 'Неопределено').
 
     /// <summary>Правила корректности на уровне функции. Вызывается из CheckFunction
     /// после проверки тела — <paramref name="returnType"/> уже резолвнут.</summary>
@@ -31,6 +32,7 @@ public sealed partial class SemanticAnalyzer
         CheckUnusedTypeParams(f);
         CheckMissingReturnAnnotation(f);
         CheckMissingReturn(f, returnType);
+        CheckMissingReturnValue(f);
         CheckFlowRules(f.Body);
     }
 
@@ -94,6 +96,24 @@ public sealed partial class SemanticAnalyzer
             "В 1С она вернёт 'Неопределено'.");
     }
 
+    /// <summary>
+    /// 6. <c>Функция</c> без явной аннотации, в теле которой нет ни одного
+    /// <c>Возврат X</c> со значением (только <c>Возврат;</c> или вовсе ничего).
+    /// В 1С такая функция «провалится» в конец и вернёт <c>Неопределено</c>,
+    /// при этом выведенный тип возврата остаётся <c>Unknown</c> (см. P4-24).
+    /// Severity: Warning (code smell, не soundness). Аннотированные функции
+    /// покрывает правило 3 + семантика <see cref="CheckReturn"/>.
+    /// </summary>
+    private void CheckMissingReturnValue(FuncDeclAst f)
+    {
+        if (!f.IsFunction || f.ReturnType is not null) return;
+        if (ContainsReturn(f.Body, requireValue: true)) return;
+
+        Warn(f.Span,
+            "Функция не возвращает значение (нет 'Возврат X'). В 1С она вернёт " +
+            "'Неопределено'. Добавьте 'Возврат X' или объявите как 'Процедуру'.");
+    }
+
     // ───────────── helpers ─────────────
 
     /// <summary>Встречается ли type-var <paramref name="name"/> в аннотации типа.</summary>
@@ -109,24 +129,24 @@ public sealed partial class SemanticAnalyzer
         _ => false,
     };
 
-    private static bool ContainsReturn(BlockStmtAst body)
+    private static bool ContainsReturn(BlockStmtAst body, bool requireValue = false)
     {
         foreach (var stmt in body.Statements)
-            if (ContainsReturn(stmt)) return true;
+            if (ContainsReturn(stmt, requireValue)) return true;
         return false;
     }
 
-    private static bool ContainsReturn(StmtAst stmt) => stmt switch
+    private static bool ContainsReturn(StmtAst stmt, bool requireValue = false) => stmt switch
     {
-        ReturnStmtAst => true,
-        IfStmtAst i => ContainsReturn(i.ThenBody)
-                       || i.ElseIfs.Any(e => ContainsReturn(e.Body))
-                       || (i.ElseBody is not null && ContainsReturn(i.ElseBody)),
-        WhileStmtAst w => ContainsReturn(w.Body),
-        ForStmtAst f => ContainsReturn(f.Body),
-        ForEachStmtAst fe => ContainsReturn(fe.Body),
-        TryStmtAst t => ContainsReturn(t.TryBody) || ContainsReturn(t.ExceptBody),
-        LabelStmtAst l => l.Inner is not null && ContainsReturn(l.Inner),
+        ReturnStmtAst r => !requireValue || r.Value is not null,
+        IfStmtAst i => ContainsReturn(i.ThenBody, requireValue)
+                       || i.ElseIfs.Any(e => ContainsReturn(e.Body, requireValue))
+                       || (i.ElseBody is not null && ContainsReturn(i.ElseBody, requireValue)),
+        WhileStmtAst w => ContainsReturn(w.Body, requireValue),
+        ForStmtAst f => ContainsReturn(f.Body, requireValue),
+        ForEachStmtAst fe => ContainsReturn(fe.Body, requireValue),
+        TryStmtAst t => ContainsReturn(t.TryBody, requireValue) || ContainsReturn(t.ExceptBody, requireValue),
+        LabelStmtAst l => l.Inner is not null && ContainsReturn(l.Inner, requireValue),
         _ => false,
     };
 

@@ -55,6 +55,14 @@ public sealed partial class SemanticAnalyzer
     private readonly Dictionary<string, List<SourceSpan>> _arrayVariableSpans =
         new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Типы возвращаемых значений, собранные для вывода типа Функции без явной
+    /// аннотации возврата. <c>null</c> — не собираем (аннотация задана, либо это
+    /// Процедура). После анализа `CheckBlock` union этих типов становится типом
+    /// возврата функции (см. <see cref="ApplyInferredReturnType"/>).
+    /// </summary>
+    private List<Type>? _inferredReturnTypes;
+
     private Scope _moduleScope = new();
 
     private static readonly HashSet<string> StructPlatformMethods = new(StringComparer.OrdinalIgnoreCase)
@@ -295,14 +303,47 @@ public sealed partial class SemanticAnalyzer
         var typeVars = new HashSet<string>(f.GenericParamsOrEmpty, StringComparer.Ordinal);
         var typeVarBounds = ResolveGenericBounds(f);
 
+        var hasExplicitReturn = f.IsFunction && f.ReturnType is not null;
         var returnType = f.IsFunction
-            ? ResolveTypeRef(f.ReturnType, _moduleScope, typeVars, typeVarBounds)
+            ? (hasExplicitReturn
+                ? ResolveTypeRef(f.ReturnType, _moduleScope, typeVars, typeVarBounds)
+                : Type.Unknown)   // выведем из `Возврат` ниже
             : Type.Undefined;
+
+        // Собираем типы `Возврат` только для Функций без явной аннотации.
+        _inferredReturnTypes = (f.IsFunction && !hasExplicitReturn)
+            ? new List<Type>()
+            : null;
 
         CheckBlock(f.Body, scope, returnType);
         FinalizeArrayElementHints();
 
+        if (f.IsFunction && !hasExplicitReturn)
+            ApplyInferredReturnType(f);
+
         if (_lint) CheckFunctionLint(f, returnType);
+    }
+
+    /// <summary>
+    /// Вывод типа возврата Функции без явной аннотации: union типов всех
+    /// <c>Возврат X</c>. Обновляет тип функции в <see cref="_moduleScope"/>,
+    /// чтобы вызовы (<c>Б = А()</c>) видели выведенный тип. Если нет ни одного
+    /// <c>Возврат X</c> — тип остаётся <see cref="Type.Unknown"/>.
+    /// </summary>
+    private void ApplyInferredReturnType(FuncDeclAst f)
+    {
+        var known = _inferredReturnTypes?
+            .Where(t => t is not UnknownType)
+            .ToList();
+        if (known is null || known.Count == 0) return;
+
+        var inferred = UnionType.Normalize(known);
+        if (inferred is UnknownType) return;
+
+        var sym = _moduleScope.Lookup(f.Name);
+        if (sym?.Type is FunctionType existing)
+            _moduleScope.Shadow(f.Name,
+                new FunctionType(existing.Parameters, inferred), SymbolKind.Function);
     }
 
     /// <summary>
@@ -635,6 +676,8 @@ public sealed partial class SemanticAnalyzer
             return;
         }
         var actual = TypeOf(r.Value, scope, returnType);
+        if (_inferredReturnTypes is not null)
+            _inferredReturnTypes.Add(actual);
         if (!IsCompatible(returnType, actual))
             TypeErrorOrWarn(r.Value.Span,
                 $"Return type mismatch: expected '{returnType}', got '{actual}'");

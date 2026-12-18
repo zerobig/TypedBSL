@@ -284,4 +284,51 @@ public class TypeInferenceTests
         // СтрДлина(s) → Unknown (платформенная), Unknown > 0 → Boolean — ок
         Assert.Empty(diags);
     }
+
+    [Fact]
+    public void Return_Type_Inferred_From_Returned_Variable()
+    {
+        // Функция без явной аннотации: тип возврата выводится из `Возврат в`.
+        var diags = Analyze("""
+        Функция А()
+            в = 1;
+            Возврат в;
+        КонецФункции
+
+        Б: Строка = А();
+        """);
+        Assert.Contains(diags, d => d.Severity == DiagnosticSeverity.Error);
+    }
+
+    [Fact]
+    public void Return_Type_Inferred_Union()
+    {
+        var diags = Analyze("""
+        Функция А(Флаг: Булево)
+            Если Флаг Тогда
+                Возврат 1;
+            Иначе
+                Возврат "s";
+            КонецЕсли;
+        КонецФункции
+
+        Б: Булево = А(Истина);
+        """);
+        Assert.Contains(diags, d => d.Severity == DiagnosticSeverity.Error);
+    }
+
+    [Fact]
+    public void Return_Type_Inferred_Matches_Number()
+    {
+        var diags = Analyze("""
+        Функция А()
+            в = 1;
+            Возврат в;
+        КонецФункции
+
+        Б: Число = А();
+        """);
+        Assert.Empty(diags);
+    }
+
 }

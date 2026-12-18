@@ -113,6 +113,54 @@ public class LintRulesTests
         Assert.Empty(diags);
     }
 
+    // ───────────── Правило 6: Функция без 'Возврат X' ─────────────
+
+    [Fact]
+    public void Function_Without_Return_Value_Is_Warning()
+    {
+        var diags = Analyze("""
+        Функция А(В: Число)
+        КонецФункции
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Message.Contains("не возвращает значение"));
+    }
+
+    [Fact]
+    public void Function_With_Bare_Return_Is_Warning()
+    {
+        var diags = Analyze("""
+        Функция А(В: Число)
+            Возврат;
+        КонецФункции
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Message.Contains("не возвращает значение"));
+    }
+
+    [Fact]
+    public void Function_With_Return_Value_No_Missing_Return_Value_Warning()
+    {
+        var diags = Analyze("""
+        Функция А(В: Число)
+            Возврат В;
+        КонецФункции
+        """);
+        Assert.DoesNotContain(diags, d => d.Message.Contains("не возвращает значение"));
+    }
+
+    [Fact]
+    public void Procedure_Without_Return_Value_No_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П(В: Число)
+        КонецПроцедуры
+        """);
+        Assert.DoesNotContain(diags, d => d.Message.Contains("не возвращает значение"));
+    }
+
     // ───────────── Правило 4: Прервать/Продолжить вне цикла ─────────────
 
     [Fact]

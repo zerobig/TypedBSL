@@ -166,10 +166,16 @@
 | P4-10 | **Валидация `platform-functions.json` в CI** | Тест на каждое `return`/`params`. |
 | P4-11 | **Список зарезервированных слов в README** | `Raise`, `Function`, `If`, … |
 | P4-12 | **Multiline-строки в отдельный lexer mode** | Устранит ограничение union-через-перенос. |
-| P4-14 | **Линтер-правила** | ✅ Каркас `SemanticAnalyzer.Lint.cs` + 5 правил (unused type param → Warning, function без return type → Warning, declared return без `Возврат` → Error, `Прервать`/`Продолжить` вне цикла → Error, недостижимый код → Warning). `--lint` в single-file и project-режиме. Осталось: unused local/param (нужен collector идентификаторов), `--lint` в LSP. |
+| P4-14 | **Линтер-правила** | ✅ Каркас `SemanticAnalyzer.Lint.cs` + 6 правил (unused type param → Warning, function без return type → Warning, declared return без `Возврат` → Error, function без `Возврат X` → Warning, `Прервать`/`Продолжить` вне цикла → Error, недостижимый код → Warning). `--lint` в single-file и project-режиме. Осталось: unused local/param (нужен collector идентификаторов), `--lint` в LSP. |
 | P4-14a | **Lint: эскалация missing-return-annotation в strict** | Миграция к модели «strict = Error, без = Warning» вместо `--lint`: в `CheckMissingReturnAnnotation` заменить `Warn(...)` → `TypeErrorOrWarn(...)`. Затем обновить фикстуры, где `Функция` без `: Тип` (codegen-тесты + `Assert.Empty(diags)`-тесты), и поправить тест `Function_Without_Return_Annotation_Is_Warning_Even_In_Strict`. Разовый breaking change — делать отдельно, осознанно. |
+| P4-14b | **Lint: «не все ветки возвращают»** | `CheckMissingReturn`/`CheckMissingReturnValue` находят любой `Возврат` (рекурсивно по веткам), но не проверяют, что все пути `Если`/`Выбор` завершаются `Возврат`. Функция с `Возврат` только в одной ветке типизируется, но может упасть в конец и вернуть `Неопределено`. Нужен полноценный control-flow. Связано с P4-24d. |
 | P4-22 | **LSP: API OmniSharp 0.19.x + union-типы** | Чеклист в `docs/lsp-api.md`. |
 | P4-23 | **tmLanguage: Unicode word boundaries** | `\b` в Oniguruma — только ASCII. |
+| P4-24 | ✅ **Вывод типа возврата функции без аннотации** | `Функция А() … Возврат в; КонецФункции` → тип возврата = union типов всех `Возврат X` (`ApplyInferredReturnType` в `SemanticAnalyzer`). Обновляет тип в `_moduleScope`, поэтому вызовы (`Б = А()`) видят выведенный тип. Ограничения — P4-24a…d. |
+| P4-24a | **Вывод типа возврата: cross-module** | `ApplyInferredReturnType` обновляет только локальный `_moduleScope`; exported функция без аннотации из другого модуля резолвится через `ProjectSymbolTable.Build` → `Unknown`. Нужен вывод в `ProjectSymbolTable` (fixpoint по модулям — по образцу P1-3). |
+| P4-24b | **Вывод типа возврата: forward reference / self-recursive** | `Б()` вызывает `А()`, объявленную ниже → `Б` видит `А: Unknown` (single-pass). Двухпроходный/fixpoint вывод (как P1-3), включая саморекурсивные функции без аннотации. |
+| P4-24c | **Вывод типа возврата: голый `Возврат;`** | `Возврат;` (без значения) не попадает в union. В 1С возвращает `Неопределено` — включать его как `Неопределено` в union (`Возврат 1` + `Возврат;` → `Число \| Неопределено`). |
+| P4-24d | **Вывод типа возврата: неполный control-flow** | `Если Условие Тогда Возврат 1; КонецЕсли;` — вывод даёт `Число`, но функция может упасть в конец и вернуть `Неопределено`. Анализ «все ветки возвращают»; если не все — добавлять `Неопределено` в union. Связано с P4-14b. |
 
 ## P5 — инструменты и производительность
 
@@ -178,6 +184,7 @@
 | P5-2 | **Source map** (TBSL ↔ BSL ↔ runtime) | По образцу TS. |
 | P5-3 | **DAP** (debug adapter поверх 1С) | VS Code ↔ DAP ↔ 1С. |
 | P5-4 | **VS Code extension** | TextMate grammar для `.tbsl` + DAP клиент. |
+| P5-4a | **VS Code extension: шаблон `tasks.json` + скрипт self-contained сборки LS** | Локальный `.vscode/` в `.gitignore` → preLaunchTask для отладки (self-contained publish `-r <RID> --self-contained -p:PublishSingleFile=true`) нельзя закоммитить. Вынести шаблон `.vscode.example/tasks.json`/`launch.json` в репозиторий и/или `scripts/build-ls.{ps1,sh}` под Windows/Linux/macOS. См. `vscode-extension/README.md` → «Локальная разработка (отладка)». |
 | P5-5 | **Semantic tokens в playground** | Устраняет неоднозначность `Число` (тип vs функция). |
 | P5-6 | **Incremental reparse** | Для 1000+ модулей. |
 | P5-7 | **Инкрементальный `ProjectSymbolTable`** | Пересобирать только transitive closure по `#Использовать`. |

@@ -12,8 +12,8 @@ public sealed record IfStmtAst(
     IReadOnlyList<(ExprAst Condition, BlockStmtAst Body)> ElseIfs,
     BlockStmtAst? ElseBody) : StmtAst(Span);
 public sealed record WhileStmtAst(SourceSpan Span, ExprAst Condition, BlockStmtAst Body) : StmtAst(Span);
-public sealed record ForStmtAst(SourceSpan Span, string Variable, ExprAst From, ExprAst To, BlockStmtAst Body) : StmtAst(Span);
-public sealed record ForEachStmtAst(SourceSpan Span, string Variable, ExprAst In, BlockStmtAst Body) : StmtAst(Span);
+public sealed record ForStmtAst(SourceSpan Span, string Variable, SourceSpan VariableSpan, ExprAst From, ExprAst To, BlockStmtAst Body) : StmtAst(Span);
+public sealed record ForEachStmtAst(SourceSpan Span, string Variable, SourceSpan VariableSpan, ExprAst In, BlockStmtAst Body) : StmtAst(Span);
 public sealed record TryStmtAst(SourceSpan Span, BlockStmtAst TryBody, BlockStmtAst ExceptBody) : StmtAst(Span);
 public sealed record ReturnStmtAst(SourceSpan Span, ExprAst? Value) : StmtAst(Span);
 public sealed record ContinueStmtAst(SourceSpan Span) : StmtAst(Span);

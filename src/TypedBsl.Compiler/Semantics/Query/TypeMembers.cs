@@ -34,6 +34,11 @@ public static class TypeMembers
         TableType tt => TableMembers(tt),
         StructType st => st.Fields.Select(kv =>
             new MemberInfo(kv.Key, kv.Value, MemberKind.Field)),
+        KeyAndValueType kv => new[]
+        {
+            new MemberInfo("Ключ", kv.Key, MemberKind.Field),
+            new MemberInfo("Значение", kv.Value, MemberKind.Field),
+        },
         ArrayType => PlatformMembersOf("Массив"),
         MapType => PlatformMembersOf("Соответствие"),
         NamedType nt when PlatformTypeFactory.IsPlatformRefType(nt.QualifiedName) =>

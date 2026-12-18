@@ -376,6 +376,68 @@ public class QueryTests
     }
 
     [Fact]
+    public void Type_At_ForEach_Header_Variable()
+    {
+        // Переменная цикла в заголовке `Для Каждого б Из а` — не AST-узел,
+        // тип хранится по VariableSpan (P4-18).
+        var p = MakeProvider("""
+        Функция F()
+            а: Массив<Число> = Новый Массив;
+            Для Каждого б Из а Цикл
+            КонецЦикла;
+        КонецФункции
+        """);
+        // б в заголовке — line 3, col 16.
+        Assert.Equal("Number", p.GetTypeAtPosition(3, 16)!.ToString());
+    }
+
+    [Fact]
+    public void Type_At_For_Header_Variable()
+    {
+        var p = MakeProvider("""
+        Функция F()
+            Для I = 1 По 10 Цикл
+            КонецЦикла;
+        КонецФункции
+        """);
+        // I в заголовке `Для I = 1 По 10` — line 2, col 8.
+        Assert.Equal("Number", p.GetTypeAtPosition(2, 8)!.ToString());
+    }
+
+    [Fact]
+    public void Type_At_ForEach_Header_Variable_Over_Map_Is_KeyAndValue()
+    {
+        var p = MakeProvider("""
+        Функция Тест(): Соответствие<Строка, Число>
+            б: Соответствие<Строка, Число> = Новый Соответствие;
+            Для Каждого в Из б Цикл
+            КонецЦикла;
+            Возврат б;
+        КонецФункции
+        """);
+        // в в заголовке `Для Каждого в Из б` — line 3, col 16.
+        // Тип — КлючИЗначение (не Структура), согласно справке 1С.
+        Assert.Equal("КлючИЗначение{Ключ: String, Значение: Number}",
+            p.GetTypeAtPosition(3, 16)!.ToString());
+    }
+
+    [Fact]
+    public void Type_At_ForEach_Header_Variable_Over_Struct_Literal()
+    {
+        // Структура тоже итерируется в КлючИЗначение: Ключ — Строка,
+        // Значение — union по полям.
+        var p = MakeProvider("""
+        Функция Тест()
+            с = {а: 1, б: "x"};
+            Для Каждого в Из с Цикл
+            КонецЦикла;
+        КонецФункции
+        """);
+        Assert.Equal("КлючИЗначение{Ключ: String, Значение: Number | String}",
+            p.GetTypeAtPosition(3, 16)!.ToString());
+    }
+
+    [Fact]
     public void Diagnostics_Propagated()
     {
         // strict: true → Error (в non-strict — Warning).

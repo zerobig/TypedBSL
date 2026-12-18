@@ -81,8 +81,13 @@ public sealed class TypeInfoProvider
         // для лямбд давало (?) => ? вместо (Employee) => Boolean.
         var node = AstQuery.NodeAtPosition(_module, line, col)
                 ?? AstQuery.NodeAtPosition(_module, line, col - 1);
-        if (node is null) return null;
-        return _analyzer.TryGetType(node.Span);
+        if (node is not null && _analyzer.TryGetType(node.Span) is { } nodeType)
+            return nodeType;
+
+        // Переменная цикла (Для Каждого X Из / Для X = A По B) — не AST-узел:
+        // тип хранится по VariableSpan (P4-18).
+        var loopVarSpan = AstQuery.LoopVariableSpanAtPosition(_module, line, col);
+        return loopVarSpan is { } lvs ? _analyzer.TryGetType(lvs) : null;
     }
 
     /// <summary>

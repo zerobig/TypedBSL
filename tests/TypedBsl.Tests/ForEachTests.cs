@@ -247,4 +247,52 @@ public class ForEachTests
         """);
         Assert.DoesNotContain(diags, d => d.Message.Contains("не является коллекцией"));
     }
+
+    [Fact]
+    public void ForEach_Over_Annotated_Array_Variable_Infers_Element()
+    {
+        // `а: Массив<Число> = Новый Массив` → переменная цикла `б: Число`,
+        // поэтому `S: Строка = б` — ошибка.
+        var diags = Analyze("""
+        Процедура Тест()
+            а: Массив<Число> = Новый Массив;
+            Для Каждого б Из а Цикл
+                S: Строка = б;
+            КонецЦикла;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error &&
+            d.Message.Contains("Cannot assign"));
+    }
+
+    [Fact]
+    public void ForEach_Over_Struct_Variable_Key_Is_String()
+    {
+        // Структура итерируется в КлючИЗначение: Пара.Ключ — Строка.
+        var diags = Analyze("""
+        Процедура Тест()
+            с = {а: 1, б: "x"};
+            Для Каждого Пара Из с Цикл
+                K: Строка = Пара.Ключ;
+            КонецЦикла;
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void ForEach_Over_Struct_Variable_Value_Is_Union()
+    {
+        // Значение — union по полям: Число | Строка.
+        var diags = Analyze("""
+        Процедура Тест()
+            с = {а: 1, б: "x"};
+            Для Каждого Пара Из с Цикл
+                V: Число | Строка = Пара.Значение;
+            КонецЦикла;
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
 }

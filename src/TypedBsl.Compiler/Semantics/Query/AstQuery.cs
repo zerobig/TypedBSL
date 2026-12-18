@@ -210,6 +210,29 @@ public static class AstQuery
     };
 
     /// <summary>
+    /// Span переменной цикла (<c>Для X = ...</c> / <c>Для Каждого X Из ...</c>),
+    /// содержащий (line, col). Переменная цикла — не AST-узел (это <c>string</c>),
+    /// поэтому hover находит её тип отдельно через <c>VariableSpan</c> (P4-18).
+    /// <c>null</c> — позиция не на переменной цикла.
+    /// </summary>
+    public static SourceSpan? LoopVariableSpanAtPosition(ModuleAst module, int line, int col)
+        => FindLoopVariable(module, line, col);
+
+    private static SourceSpan? FindLoopVariable(AstNode node, int line, int col)
+    {
+        if (node is ForStmtAst f && SpanContains(f.VariableSpan, line, col))
+            return f.VariableSpan;
+        if (node is ForEachStmtAst fe && SpanContains(fe.VariableSpan, line, col))
+            return fe.VariableSpan;
+        foreach (var child in ChildrenOf(node))
+        {
+            var span = FindLoopVariable(child, line, col);
+            if (span is not null) return span;
+        }
+        return null;
+    }
+
+    /// <summary>
     /// Самый глубокий <see cref="CallExprAst"/>, содержащий (line, col).
     /// Для signature help: cursor может быть после <c>(</c> или <c>,</c> — это
     /// не узел AST, <see cref="NodeAtPosition"/> вернёт null или не-CallExpr.

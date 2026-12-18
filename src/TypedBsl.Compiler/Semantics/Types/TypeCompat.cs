@@ -92,6 +92,10 @@ public static class TypeCompat
         if (target is MapType && value is NamedType vmtn && vmtn.QualifiedName == "Соответствие")
             return true;
 
+        // КлючИЗначение — ковариантность по Ключ и Значение.
+        if (target is KeyAndValueType tkv && value is KeyAndValueType vkv)
+            return IsCompatible(tkv.Key, vkv.Key) && IsCompatible(tkv.Value, vkv.Value);
+
         // ───────────── Record ─────────────
 
         if (target is RecordType rt && value is RecordType rv)

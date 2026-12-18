@@ -61,6 +61,9 @@ public static class TypeUnifier
             MapType mt => new MapType(
                 Substitute(mt.Key, subst),
                 Substitute(mt.Value, subst)),
+            KeyAndValueType kv => new KeyAndValueType(
+                Substitute(kv.Key, subst),
+                Substitute(kv.Value, subst)),
             FunctionType ft => new FunctionType(
                 ft.Parameters.Select(p => Substitute(p, subst)).ToArray(),
                 Substitute(ft.Return, subst)),
@@ -80,6 +83,7 @@ public static class TypeUnifier
         TypeVarType => true,
         ArrayType at => HasTypeVars(at.Element),
         MapType mt => HasTypeVars(mt.Key) || HasTypeVars(mt.Value),
+        KeyAndValueType kv => HasTypeVars(kv.Key) || HasTypeVars(kv.Value),
         FunctionType ft => ft.Parameters.Any(HasTypeVars) || HasTypeVars(ft.Return),
         StructType st => st.Fields.Values.Any(HasTypeVars),
         UnionType ut => ut.Alternatives.Any(HasTypeVars),

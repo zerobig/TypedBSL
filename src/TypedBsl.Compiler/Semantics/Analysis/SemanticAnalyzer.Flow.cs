@@ -308,20 +308,36 @@ public sealed partial class SemanticAnalyzer
 
     /// <summary>
     /// Тип элемента итерации: для <c>Массив&lt;T&gt;</c> — <c>T</c>,
-    /// для <c>Соответствие&lt;K, V&gt;</c> — <c>StructType{Ключ: K, Значение: V}</c>.
-    /// Для типов без параметров (<c>NamedType("Массив")</c>, <c>NamedType("Соответствие")</c>)
-    /// и неподдерживаемых контейнеров — <c>Unknown</c>.
+    /// для <c>Соответствие&lt;K, V&gt;</c> — <c>КлючИЗначение{Ключ: K, Значение: V}</c>,
+    /// для <c>Структура</c> — <c>КлючИЗначение{Ключ: Строка, Значение: ...}</c>.
+    /// Непараметризованные <c>Структура</c>/<c>Соответствие</c> — тоже
+    /// <c>КлючИЗначение</c> (с Unknown-полями). Прочие контейнеры — <c>Unknown</c>.
     /// </summary>
     private static Type ElementTypeOf(Type collectionType) => collectionType switch
     {
         ArrayType at => at.Element,
         MapType mt => mt.ElementType,
+        // Структура → КлючИЗначение{Ключ: Строка, Значение: union(values)}.
+        StructType st => new KeyAndValueType(Type.String, StructValueType(st)),
+        // Непараметризованные контейнеры итерируются в КлючИЗначение.
+        NamedType { QualifiedName: "Структура" } => new KeyAndValueType(Type.String, Type.Unknown),
+        NamedType { QualifiedName: "Соответствие" } => new KeyAndValueType(Type.Unknown, Type.Unknown),
         // P2-12b: табличная часть → тип строки.
         TableType tt => tt.RowType,
         // P2-11: Справочники.X iterable → СправочникСсылка.X.
         PlatformType pt when PlatformTypeFactory.ElementTypeOfManager(pt.Name) is { } elem => elem,
         _ => Type.Unknown,
     };
+
+    /// <summary>Тип значения <see cref="StructType"/> при итерации: union по полям,
+    /// либо <c>Unknown</c>, если есть неизвестные поля или значения.</summary>
+    private static Type StructValueType(StructType st)
+    {
+        if (st.HasUnknownFields) return Type.Unknown;
+        var values = st.Fields.Values.ToList();
+        if (values.Count == 0 || values.Any(v => v is UnknownType)) return Type.Unknown;
+        return UnionType.Normalize(values);
+    }
 
     /// <summary>
     /// P4-17: гарантированно ли тип НЕ итерируем. Используется для диагностики

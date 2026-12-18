@@ -400,7 +400,7 @@ internal sealed class InlineStructDesugarer
                             new MemberAccessExprAst(sf.Span, keyId, "Ключ"),
                             new MemberAccessExprAst(sf.Span, keyId, "Значение"),
                         }));
-                var loop = new ForEachStmtAst(sf.Span, keyVar, sf.Value,
+                var loop = new ForEachStmtAst(sf.Span, keyVar, SourceSpan.None, sf.Value,
                     new BlockStmtAst(sf.Span, new[] { (StmtAst)setCall }));
                 prologue.Add(loop);
             }

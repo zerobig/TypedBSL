@@ -415,7 +415,7 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
         var to = exprs.Length > 1 ? Visit(exprs[1]) as ExprAst : null;
         var body = Visit(context.codeBlock()) as BlockStmtAst;
         if (from is null || to is null || body is null) return null;
-        return new ForStmtAst(SpanOf(context), varName, from, to, body);
+        return new ForStmtAst(SpanOf(context), varName, SpanOf(context.IDENTIFIER().Symbol), from, to, body);
     }
 
     public override AstNode? VisitForEachStatement(BSLParser.ForEachStatementContext context)
@@ -424,7 +424,7 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
         var inn = Visit(context.expression()) as ExprAst;
         var body = Visit(context.codeBlock()) as BlockStmtAst;
         if (inn is null || body is null) return null;
-        return new ForEachStmtAst(SpanOf(context), varName, inn, body);
+        return new ForEachStmtAst(SpanOf(context), varName, SpanOf(context.IDENTIFIER().Symbol), inn, body);
     }
 
     public override AstNode? VisitTryStatement(BSLParser.TryStatementContext context)

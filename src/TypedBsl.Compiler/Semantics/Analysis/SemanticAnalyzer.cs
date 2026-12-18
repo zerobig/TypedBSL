@@ -447,6 +447,7 @@ public sealed partial class SemanticAnalyzer
                 // через NarrowScope, как у `Для Каждого` (C#-стиль, см. limitations.md).
                 var forScope = new NarrowScope(scope);
                 forScope.Shadow(fs.Variable, Type.Number, SymbolKind.Variable);
+                _typeTable[fs.VariableSpan] = Type.Number;   // hover на переменной цикла
                 CheckBlock(fs.Body, forScope, returnType);
                 break;
             case ForEachStmtAst fe:
@@ -464,6 +465,7 @@ public sealed partial class SemanticAnalyzer
                     var elemType = ElementTypeOf(inType);
                     var iterScope = new NarrowScope(scope);
                     iterScope.Shadow(fe.Variable, elemType, SymbolKind.Variable);
+                    _typeTable[fe.VariableSpan] = elemType;   // hover на переменной цикла
                     CheckBlock(fe.Body, iterScope, returnType);
                     break;
                 }

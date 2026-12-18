@@ -7,7 +7,8 @@ namespace TypedBsl.Compiler.Semantics.Types;
 /// любого типа (Строка, Число, Дата, ссылка), не только строкой.
 ///
 /// <see cref="ElementType"/> — тип элемента при итерации
-/// <c>Для Каждого Пара Из M</c>: <c>StructType{Ключ: K, Значение: V}</c>.
+/// <c>Для Каждого Пара Из M</c>: <see cref="KeyAndValueType"/> (1С-тип
+/// <c>КлючИЗначение</c> с полями <c>Ключ</c> и <c>Значение</c>).
 /// Это совпадает с runtime-формой 1С: элемент `Соответствие` при обходе
 /// — `КлючИЗначение` с полями `Ключ` и `Значение`.
 ///
@@ -19,13 +20,8 @@ public sealed record MapType(Type Key, Type Value) : Type
     public override string ToString() => $"Соответствие<{Key}, {Value}>";
 
     /// <summary>
-    /// Тип элемента итерации: <c>{Ключ: K, Значение: V}</c>.
+    /// Тип элемента итерации: <c>КлючИЗначение{Ключ: K, Значение: V}</c>.
     /// Используется в <c>Для Каждого</c> для декларации переменной цикла.
     /// </summary>
-    public StructType ElementType => new(
-        new Dictionary<string, Type>(StringComparer.Ordinal)
-        {
-            ["Ключ"] = Key,
-            ["Значение"] = Value,
-        });
+    public KeyAndValueType ElementType => new(Key, Value);
 }

@@ -384,7 +384,7 @@ internal sealed class InlineArrayDesugarer
                 new(span, "__source", null, null, ByVal: false),
             },
             Array.Empty<VarDeclAst>(), ReturnType: null,
-            Body: new BlockStmtAst(span, new[] { (StmtAst)new ForEachStmtAst(span, elVar, source, loopBody) }),
+            Body: new BlockStmtAst(span, new[] { (StmtAst)new ForEachStmtAst(span, elVar, SourceSpan.None, source, loopBody) }),
             IsFunction: false, IsExport: false, IsAsync: false,
             CompilerDirectives: Array.Empty<string>(), Context: ctx);
     }

@@ -206,6 +206,16 @@ public sealed partial class SemanticAnalyzer
             return Type.Unknown;
         }
 
+        if (target is KeyAndValueType kv)
+        {
+            if (m.Member.Equals("Ключ", StringComparison.OrdinalIgnoreCase)) return kv.Key;
+            if (m.Member.Equals("Значение", StringComparison.OrdinalIgnoreCase)) return kv.Value;
+            var msg = $"Тип 'КлючИЗначение' не имеет поля '{m.Member}'.";
+            if (_strict) Error(MemberSpan(m), msg);
+            else Warn(MemberSpan(m), msg + " (non-strict: use --strict to fail on this)");
+            return Type.Unknown;
+        }
+
         if (target is not StructType st)
             return Type.Unknown;
 

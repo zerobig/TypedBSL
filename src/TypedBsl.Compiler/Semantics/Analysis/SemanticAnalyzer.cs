@@ -444,6 +444,10 @@ public sealed partial class SemanticAnalyzer
                     //     для *новых* переменных через NarrowScope.TryDeclare → parent;
                     //     для X — shadowing, отличается от 1С, см. limitations.md)
                     var inType = TypeOf(fe.In, scope);
+                    if (IsDefinitelyNotIterable(inType))
+                        Error(fe.In.Span,
+                            $"Тип '{inType}' не является коллекцией — 'Для Каждого' " +
+                            "требует итерируемый тип (Массив, Соответствие, Структура и т.п.)");
                     var elemType = ElementTypeOf(inType);
                     var iterScope = new NarrowScope(scope);
                     iterScope.Shadow(fe.Variable, elemType, SymbolKind.Variable);

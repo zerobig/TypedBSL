@@ -310,8 +310,7 @@ public sealed partial class SemanticAnalyzer
     /// Тип элемента итерации: для <c>Массив&lt;T&gt;</c> — <c>T</c>,
     /// для <c>Соответствие&lt;K, V&gt;</c> — <c>StructType{Ключ: K, Значение: V}</c>.
     /// Для типов без параметров (<c>NamedType("Массив")</c>, <c>NamedType("Соответствие")</c>)
-    /// и неподдерживаемых контейнеров — <c>Unknown</c> (без диагностики:
-    /// валидация «итерируемости» — отдельная задача).
+    /// и неподдерживаемых контейнеров — <c>Unknown</c>.
     /// </summary>
     private static Type ElementTypeOf(Type collectionType) => collectionType switch
     {
@@ -323,6 +322,32 @@ public sealed partial class SemanticAnalyzer
         PlatformType pt when PlatformTypeFactory.ElementTypeOfManager(pt.Name) is { } elem => elem,
         _ => Type.Unknown,
     };
+
+    /// <summary>
+    /// P4-17: гарантированно ли тип НЕ итерируем. Используется для диагностики
+    /// <c>Для Каждого X Из 5</c> — в 1С это runtime-ошибка. <c>true</c> — только
+    /// для типов, про которые точно известно, что они скалярные (не коллекция):
+    /// примитивы, Records, функции и платформенные ссылки/объекты. Для неизвестных
+    /// типов (<c>Unknown</c>, <c>TypeVar</c>, <c>NamedType</c>, union) — <c>false</c>
+    /// (permissive: не выдаём ложных ошибок).
+    /// </summary>
+    private static bool IsDefinitelyNotIterable(Type t) => t switch
+    {
+        PrimitiveType or RecordType or FunctionType => true,
+        PlatformType pt => IsNonIterablePlatformRef(pt.Name),
+        _ => false,
+    };
+
+    /// <summary>Ссылка/объект/ключ записи — одиночный объект, не итерируется.</summary>
+    private static bool IsNonIterablePlatformRef(string name)
+    {
+        var dot = name.IndexOf('.');
+        if (dot <= 0) return false;
+        var prefix = name[..dot];
+        return prefix.EndsWith("Ссылка", StringComparison.OrdinalIgnoreCase)
+            || prefix.EndsWith("Объект", StringComparison.OrdinalIgnoreCase)
+            || prefix.EndsWith("КлючЗаписи", StringComparison.OrdinalIgnoreCase);
+    }
 
     private Type TypeOfUnary(UnaryExprAst u, Scope scope)
     {

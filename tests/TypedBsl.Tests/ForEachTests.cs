@@ -186,4 +186,65 @@ public class ForEachTests
         Assert.True(r.Success, string.Join("; ", r.Diagnostics));
         Assert.Contains("__typedbsl_foreach_0(Числа)", r.Code);
     }
+
+    // ───────────── P4-17: валидация итерируемости (Для Каждого ... Из) ─────────────
+
+    [Fact]
+    public void ForEach_Over_Number_Is_Error()
+    {
+        var diags = Analyze("""
+        Процедура Тест()
+            Для Каждого X Из 5 Цикл
+                Сообщить(X);
+            КонецЦикла;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error &&
+            d.Message.Contains("не является коллекцией"));
+    }
+
+    [Fact]
+    public void ForEach_Over_String_Is_Error()
+    {
+        var diags = Analyze("""
+        Процедура Тест()
+            Для Каждого X Из "abc" Цикл
+                Сообщить(X);
+            КонецЦикла;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error &&
+            d.Message.Contains("не является коллекцией"));
+    }
+
+    [Fact]
+    public void ForEach_Over_Platform_Ref_Is_Error()
+    {
+        var diags = Analyze("""
+        Процедура Тест(Ссылка: СправочникСсылка.Номенклатура)
+            Для Каждого X Из Ссылка Цикл
+                Сообщить(X);
+            КонецЦикла;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error &&
+            d.Message.Contains("не является коллекцией"));
+    }
+
+    [Fact]
+    public void ForEach_Over_Array_Is_Ok()
+    {
+        var diags = Analyze("""
+        Процедура Тест()
+            Числа = [1, 2, 3];
+            Для Каждого X Из Числа Цикл
+                Сообщить(X);
+            КонецЦикла;
+        КонецПроцедуры
+        """);
+        Assert.DoesNotContain(diags, d => d.Message.Contains("не является коллекцией"));
+    }
 }

@@ -430,7 +430,11 @@ public sealed partial class SemanticAnalyzer
             case ForStmtAst fs:
                 TypeOf(fs.From, scope);
                 TypeOf(fs.To, scope);
-                CheckBlock(fs.Body, scope, returnType);
+                // Переменная цикла `Для X = A По B` — счётчик (Число). Shadowing
+                // через NarrowScope, как у `Для Каждого` (C#-стиль, см. limitations.md).
+                var forScope = new NarrowScope(scope);
+                forScope.Shadow(fs.Variable, Type.Number, SymbolKind.Variable);
+                CheckBlock(fs.Body, forScope, returnType);
                 break;
             case ForEachStmtAst fe:
                 {

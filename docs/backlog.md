@@ -149,7 +149,7 @@
 | P4-19 | **Унификация visitor'ов обхода AST** | `CheckStmt` (эмитит диагностики) и `Walk*ToPosition` (LSP) — параллельные visitor'ы с почти идентичной структурой. Общий visitor с `visitChildren` + callback. |
 | P4-17 | **Валидация итерируемости в `Для Каждого`** | `Для Каждого X Из 5` → `X: Unknown` без диагностики (в 1С — runtime error). Ловить на compile time по списку iterable-типов. |
 | P4-18 | **Span widening (пункт 3)** | `SpanOf(accessProperty)` = только `.Member`, `SpanOf(accessIndex)` = только `[i]`, без base. Фикс — `SpanOf(baseContext)` при `MemberAccess`/`IndexAccess`. |
-| P4-20 | **Переменная цикла `Для X = A По B`** | В `CheckStmt` case `ForStmtAst` переменная не декларируется → `X: Unknown`. Фикс — `scope.TryDeclare(X, Type.Number, Variable)`. Проверить тесты. |
+| P4-20 | ✅ **Переменная цикла `Для X = A По B`** | В `CheckStmt` case `ForStmtAst` переменная не декларировалась → `X: Unknown`. Фикс: shadowing через `NarrowScope.Shadow(X, Type.Number, Variable)` — как у `Для Каждого` (C#-стиль). |
 | P4-21c | **Diagnostics silent на incomplete** | `P.`, `F(`, `"` без `"` — не публиковать parse-error; debounce 300ms + эвристика «неполная последняя строка». |
 | P4-21d | **Dummy для остальных incomplete** | `F(`, `Выбор` без веток, `"` без `"` — по жалобам. |
 | P4-21a | **Tolerant AstBuilder при `Success=false`** | Hover/folding на `P.` без dummy. |

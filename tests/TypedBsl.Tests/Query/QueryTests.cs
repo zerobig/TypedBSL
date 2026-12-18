@@ -438,6 +438,26 @@ public class QueryTests
     }
 
     [Fact]
+    public void Array_Element_Type_Is_Consistent_Across_Lines()
+    {
+        // P4-9: тип элемента массива — единый финальный union во всех строках,
+        // где используется переменная (а не инкрементальный).
+        var p = MakeProvider("""
+        Функция Тест()
+            е = Новый Массив;
+            е.Добавить("1");
+            е.Добавить(2);
+            ж = е.Получить(0);
+        КонецФункции
+        """);
+        const string expected = "Массив<String | Number>";
+        Assert.Equal(expected, p.GetTypeAtPosition(2, 4)!.ToString());  // е = Новый Массив
+        Assert.Equal(expected, p.GetTypeAtPosition(3, 4)!.ToString());  // е.Добавить("1")
+        Assert.Equal(expected, p.GetTypeAtPosition(4, 4)!.ToString());  // е.Добавить(2)
+        Assert.Equal(expected, p.GetTypeAtPosition(5, 8)!.ToString());  // е.Получить(0)
+    }
+
+    [Fact]
     public void Diagnostics_Propagated()
     {
         // strict: true → Error (в non-strict — Warning).

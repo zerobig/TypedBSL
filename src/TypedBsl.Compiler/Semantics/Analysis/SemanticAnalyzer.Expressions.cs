@@ -67,11 +67,41 @@ public sealed partial class SemanticAnalyzer
     private Type ResolveIdentifierType(IdentifierExprAst id, Scope scope)
     {
         var t = scope.Lookup(id.Name)?.Type ?? Type.Unknown;
-        if (t is NamedType { QualifiedName: "Массив" }
-            && _arrayElementHints.TryGetValue(id.Name, out var elem)
-            && elem is not UnknownType)
-            return Type.Array(elem);
+        if (t is NamedType { QualifiedName: "Массив" })
+        {
+            RecordArrayVariableSpan(id.Name, id.Span);
+            if (_arrayElementHints.TryGetValue(id.Name, out var elem) && elem is not UnknownType)
+                return Type.Array(elem);
+        }
         return t;
+    }
+
+    /// <summary>P4-9: запоминает span вхождения нетипизированного массива
+    /// для пост-обработки (см. <see cref="FinalizeArrayElementHints"/>).</summary>
+    private void RecordArrayVariableSpan(string name, SourceSpan span)
+    {
+        if (_arrayVariableSpans.TryGetValue(name, out var list))
+            list.Add(span);
+        else
+            _arrayVariableSpans[name] = new List<SourceSpan> { span };
+    }
+
+    /// <summary>
+    /// P4-9: после анализа тела функции пропатчивает <c>_typeTable</c> для всех
+    /// вхождений нетипизированного массива финальным типом <c>Массив&lt;T&gt;</c>.
+    /// Без этого hover показывал бы промежуточный тип (зависящий от того, сколько
+    /// <c>Добавить</c> уже обработано), а не единый финальный union.
+    /// </summary>
+    private void FinalizeArrayElementHints()
+    {
+        foreach (var (name, spans) in _arrayVariableSpans)
+        {
+            if (!_arrayElementHints.TryGetValue(name, out var elem) || elem is UnknownType)
+                continue;
+            var finalType = Type.Array(elem);
+            foreach (var span in spans)
+                _typeTable[span] = finalType;
+        }
     }
 
     /// <summary>P4-9: является ли метод мутатором массива (меняет состав элементов).</summary>

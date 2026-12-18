@@ -46,6 +46,15 @@ public sealed partial class SemanticAnalyzer
     private readonly Dictionary<string, Type> _arrayElementHints =
         new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// P4-9: span'ы всех вхождений нетипизированного массива (переменной
+    /// <c>NamedType("Массив")</c>) — чтобы после анализа пропатчить
+    /// <c>_typeTable</c> финальным типом элемента (консистентный hover
+    /// во всех строках, где используется переменная).
+    /// </summary>
+    private readonly Dictionary<string, List<SourceSpan>> _arrayVariableSpans =
+        new(StringComparer.OrdinalIgnoreCase);
+
     private Scope _moduleScope = new();
 
     private static readonly HashSet<string> StructPlatformMethods = new(StringComparer.OrdinalIgnoreCase)
@@ -80,7 +89,11 @@ public sealed partial class SemanticAnalyzer
         CollectModuleDeclarations(module);
         foreach (var f in module.Declarations) CheckFunction(f);
         _arrayElementHints.Clear();
+        _arrayVariableSpans.Clear();
+
         CheckBlock(module.TopLevelStatements, _moduleScope, Type.Undefined);
+        FinalizeArrayElementHints();
+
         SortScopeList();
         return _diagnostics.ToArray();
     }
@@ -275,6 +288,8 @@ public sealed partial class SemanticAnalyzer
     private void CheckFunction(FuncDeclAst f)
     {
         _arrayElementHints.Clear();
+        _arrayVariableSpans.Clear();
+
         var scope = BuildFunctionScope(f, emitDiagnostics: true);
         _scopeList.Add((f.Span, scope));
         var typeVars = new HashSet<string>(f.GenericParamsOrEmpty, StringComparer.Ordinal);
@@ -285,6 +300,8 @@ public sealed partial class SemanticAnalyzer
             : Type.Undefined;
 
         CheckBlock(f.Body, scope, returnType);
+        FinalizeArrayElementHints();
+
         if (_lint) CheckFunctionLint(f, returnType);
     }
 
@@ -524,6 +541,9 @@ public sealed partial class SemanticAnalyzer
         {
             scope.TryDeclare(id.Name, valueType, SymbolKind.Variable);
             _typeTable[id.Span] = valueType;  // hover на `Запрос` в `Запрос = Новый Запрос`
+            if (valueType is NamedType { QualifiedName: "Массив" })
+                RecordArrayVariableSpan(id.Name, id.Span);
+
             return;
         }
 

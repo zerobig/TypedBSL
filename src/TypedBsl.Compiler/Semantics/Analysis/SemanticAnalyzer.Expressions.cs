@@ -31,7 +31,7 @@ public sealed partial class SemanticAnalyzer
         => expr switch
         {
             LiteralExprAst lit => LiteralType(lit),
-            IdentifierExprAst id => scope.Lookup(id.Name)?.Type ?? Type.Unknown,
+            IdentifierExprAst id => ResolveIdentifierType(id, scope),
             MemberAccessExprAst m => TypeOfMemberAccess(m, scope),
             IndexAccessExprAst ix => TypeOfIndex(ix, scope),
             CallExprAst c => TypeOfCall(c, scope),
@@ -58,6 +58,55 @@ public sealed partial class SemanticAnalyzer
             LiteralKind.Null => Type.Null,
             _ => Type.Unknown,
         };
+
+    /// <summary>
+    /// Тип переменной; для нетипизированного массива — выведенный тип элемента
+    /// из <see cref="_arrayElementHints"/> (P4-9: <c>Arr = Новый Массив; Arr.Добавить(X)</c>
+    /// → <c>Arr: Массив&lt;T&gt;</c>).
+    /// </summary>
+    private Type ResolveIdentifierType(IdentifierExprAst id, Scope scope)
+    {
+        var t = scope.Lookup(id.Name)?.Type ?? Type.Unknown;
+        if (t is NamedType { QualifiedName: "Массив" }
+            && _arrayElementHints.TryGetValue(id.Name, out var elem)
+            && elem is not UnknownType)
+            return Type.Array(elem);
+        return t;
+    }
+
+    /// <summary>P4-9: является ли метод мутатором массива (меняет состав элементов).</summary>
+    private static bool IsArrayMutator(string member)
+        => member is "Добавить" or "Вставить" or "Установить";
+
+    /// <summary>
+    /// P4-9: регистрирует тип элемента для нетипизированного массива по вызову
+    /// мутатора <c>X.Добавить(v)</c> / <c>X.Вставить(i, v)</c> / <c>X.Установить(i, v)</c>,
+    /// где <c>X: NamedType("Массив")</c>. Тип элемента — union по всем вызовам
+    /// (sound over-approximation, не зависит от control flow).
+    /// </summary>
+    private void RecordArrayElementHint(CallExprAst c, Scope scope)
+    {
+        if (c.Target is not MemberAccessExprAst m) return;
+        if (m.Target is not IdentifierExprAst id) return;
+
+        var varType = scope.Lookup(id.Name)?.Type;
+        if (varType is not NamedType { QualifiedName: "Массив" }) return;
+
+        var elementArg = m.Member switch
+        {
+            "Добавить" => c.Arguments.Count > 0 ? c.Arguments[0] : null,
+            "Вставить" or "Установить" => c.Arguments.Count > 1 ? c.Arguments[1] : null,
+            _ => null,
+        };
+        if (elementArg is null) return;
+
+        var elementType = TypeOf(elementArg, scope);
+        if (elementType is UnknownType) return;
+
+        _arrayElementHints[id.Name] = _arrayElementHints.TryGetValue(id.Name, out var existing)
+            ? UnionType.Normalize(new[] { existing, elementType })
+            : elementType;
+    }
 
     // ───────────── Member access ─────────────
 
@@ -278,6 +327,18 @@ public sealed partial class SemanticAnalyzer
         if (c.Target is MemberAccessExprAst m)
         {
             var objType = TypeOf(m.Target, scope);
+
+            // P4-9: мутаторы массива (Добавить/Вставить/Установить) работают с
+            // «открытым» типом — берём исходный NamedType("Массив"), а не выведенный
+            // ArrayType. Иначе второй Добавить с другим типом элемента дал бы false
+            // error: `Arr.Добавить(5); Arr.Добавить("s")` → union Массив<Число | Строка>.
+            if (IsArrayMutator(m.Member)
+                && objType is ArrayType
+                && m.Target is IdentifierExprAst idTarget
+                && scope.Lookup(idTarget.Name)?.Type is NamedType rawArray)
+            {
+                objType = rawArray;
+            }
 
             // P2-11: NamedType("СправочникСсылка.X") → RecordType.
             if (objType is NamedType pnt && PlatformTypeFactory.IsPlatformRefType(pnt.QualifiedName))

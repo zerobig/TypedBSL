@@ -36,6 +36,16 @@ public sealed partial class SemanticAnalyzer
 
     public CrossModuleRecordUsage CrossModuleRecords => _crossModuleRecords;
 
+    /// <summary>
+    /// P4-9: выведенный тип элемента для нетипизированных массивов.
+    /// <c>Arr = Новый Массив; Arr.Добавить(X)</c> → <c>Arr: Массив&lt;T&gt;</c>.
+    /// Ключ — имя переменной. Тип элемента — union по всем вызовам-мутаторам
+    /// (sound over-approximation, не зависит от control flow). Сбрасывается
+    /// в начале каждого <see cref="CheckFunction"/> и перед top-level кодом.
+    /// </summary>
+    private readonly Dictionary<string, Type> _arrayElementHints =
+        new(StringComparer.OrdinalIgnoreCase);
+
     private Scope _moduleScope = new();
 
     private static readonly HashSet<string> StructPlatformMethods = new(StringComparer.OrdinalIgnoreCase)
@@ -69,6 +79,7 @@ public sealed partial class SemanticAnalyzer
         _moduleScope = new Scope();
         CollectModuleDeclarations(module);
         foreach (var f in module.Declarations) CheckFunction(f);
+        _arrayElementHints.Clear();
         CheckBlock(module.TopLevelStatements, _moduleScope, Type.Undefined);
         SortScopeList();
         return _diagnostics.ToArray();
@@ -263,6 +274,7 @@ public sealed partial class SemanticAnalyzer
 
     private void CheckFunction(FuncDeclAst f)
     {
+        _arrayElementHints.Clear();
         var scope = BuildFunctionScope(f, emitDiagnostics: true);
         _scopeList.Add((f.Span, scope));
         var typeVars = new HashSet<string>(f.GenericParamsOrEmpty, StringComparer.Ordinal);
@@ -377,6 +389,7 @@ public sealed partial class SemanticAnalyzer
                 break;
             case CallStmtAst c:
                 TypeOf(c.Call, scope);
+                RecordArrayElementHint(c.Call, scope);
                 break;
             case IfStmtAst i:
                 {

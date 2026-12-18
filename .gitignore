@@ -17,6 +17,7 @@
 [Pp]ackages/
 *.nupkg
 *.snupkg
+*.vsix
 project.lock.json
 project.fragment.lock.json
 artifacts/

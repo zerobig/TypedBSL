@@ -89,8 +89,74 @@ jobs:
           path: ./typedbsl-${{ env.RELEASE_TAG }}-${{ matrix.rid }}.${{ matrix.archive }}
           if-no-files-found: error
           
+  build-vscode-extension:
+    needs: validate
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: vscode-extension/package-lock.json
+
+      - name: Publish Language Server (self-contained, all platforms)
+        run: |
+          set -euo pipefail
+          dotnet publish src/TypedBsl.LanguageServer/TypedBsl.LanguageServer.csproj -c Release -r win-x64   --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=false -p:DebugType=None -o vscode-extension/bin/win32-x64
+          dotnet publish src/TypedBsl.LanguageServer/TypedBsl.LanguageServer.csproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=false -p:DebugType=None -o vscode-extension/bin/linux-x64
+          dotnet publish src/TypedBsl.LanguageServer/TypedBsl.LanguageServer.csproj -c Release -r osx-x64   --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=false -p:DebugType=None -o vscode-extension/bin/darwin-x64
+          dotnet publish src/TypedBsl.LanguageServer/TypedBsl.LanguageServer.csproj -c Release -r osx-arm64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=false -p:DebugType=None -o vscode-extension/bin/darwin-arm64
+
+      - name: Install extension dependencies
+        working-directory: vscode-extension
+        run: npm ci
+
+      - name: Compile extension
+        working-directory: vscode-extension
+        run: npm run compile
+
+      - name: Sync extension version
+        working-directory: vscode-extension
+        run: npm version "${RELEASE_TAG#v}" --no-git-tag-version
+
+      - name: Package VSIX per platform
+        working-directory: vscode-extension
+        run: |
+          set -euo pipefail
+          targets="win32-x64 linux-x64 darwin-x64 darwin-arm64"
+          case "$RELEASE_TAG" in
+            *beta*|*alpha*) PRE="--pre-release" ;;
+            *) PRE="" ;;
+          esac
+          for target in $targets; do
+            {
+              cat .vscodeignore
+              echo ".vscodeignore.*"
+              for other in $targets; do
+                [ "$other" = "$target" ] || echo "bin/$other/**"
+              done
+            } > ".vscodeignore.$target"
+            npx --yes @vscode/vsce package --target "$target" $PRE \
+              --ignoreFile ".vscodeignore.$target" \
+              --out "typedbsl-${RELEASE_TAG}-$target.vsix"
+          done
+
+      - name: Upload VSIX
+        uses: actions/upload-artifact@v4
+        with:
+          name: typedbsl-vscode-extension
+          path: vscode-extension/typedbsl-${{ env.RELEASE_TAG }}-*.vsix
+          if-no-files-found: error
+
   create-release:
-    needs: [build-cli]
+    needs: [build-cli, build-vscode-extension]
     runs-on: ubuntu-latest
 
     steps:

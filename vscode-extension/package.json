@@ -2,19 +2,26 @@
   "name": "typedbsl",
   "displayName": "TypedBSL",
   "description": "TypedBSL language support: hover, completion, diagnostics",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "publisher": "typedbsl",
   "engines": {
     "vscode": "^1.75.0"
   },
-  "categories": ["Programming Languages"],
+  "categories": [
+    "Programming Languages"
+  ],
   "main": "./out/extension.js",
   "contributes": {
     "languages": [
       {
         "id": "typedbsl",
-        "aliases": ["TypedBSL", "typedbsl"],
-        "extensions": [".tbsl"],
+        "aliases": [
+          "TypedBSL",
+          "typedbsl"
+        ],
+        "extensions": [
+          ".tbsl"
+        ],
         "configuration": "./language-configuration.json"
       }
     ],

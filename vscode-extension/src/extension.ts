@@ -9,15 +9,33 @@ import {
 
 let client: LanguageClient | undefined;
 
-export function activate(context: vscode.ExtensionContext): void {
-    // DLL собирается dotnet publish -o bin (framework-dependent).
-    // Требует .NET 8 Runtime на машине (см. README).
-    const serverDll = context.asAbsolutePath(
-        path.join('bin', 'TypedBsl.LanguageServer.dll'));
+/// Целевая платформа vsce (совпадает с папками в bin/ и --target в vsce package).
+function platformTarget(): string {
+    switch (process.platform) {
+        case 'win32':
+            return 'win32-x64';
+        case 'linux':
+            return 'linux-x64';
+        case 'darwin':
+            return process.arch === 'arm64' ? 'darwin-arm64' : 'darwin-x64';
+        default:
+            throw new Error(`Unsupported platform: ${process.platform}`);
+    }
+}
 
+/// Путь к self-contained бинарнику language server'а.
+function serverBinary(context: vscode.ExtensionContext): string {
+    const name = process.platform === 'win32'
+        ? 'TypedBsl.LanguageServer.exe'
+        : 'TypedBsl.LanguageServer';
+    return context.asAbsolutePath(path.join('bin', platformTarget(), name));
+}
+
+export function activate(context: vscode.ExtensionContext): void {
+    // Self-contained сервер: бинарник лежит в bin/<rid>/, .NET Runtime не требуется.
     const serverOptions: ServerOptions = {
-        command: 'dotnet',
-        args: [serverDll],
+        command: serverBinary(context),
+        args: [],
         transport: TransportKind.stdio,
         options: { cwd: context.extensionPath },
     };

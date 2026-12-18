@@ -39,8 +39,8 @@ public static class TypeMembers
             new MemberInfo("Ключ", kv.Key, MemberKind.Field),
             new MemberInfo("Значение", kv.Value, MemberKind.Field),
         },
-        ArrayType => PlatformMembersOf("Массив"),
-        MapType => PlatformMembersOf("Соответствие"),
+        ArrayType at => PlatformMembersOf("Массив", at),
+        MapType mt => PlatformMembersOf("Соответствие", mt),
         NamedType nt when PlatformTypeFactory.IsPlatformRefType(nt.QualifiedName) =>
             PlatformTypeFactory.ResolvePlatformType(nt.QualifiedName) is { } prt
                 ? PlatformTypeMembers(prt)
@@ -103,11 +103,13 @@ public static class TypeMembers
     private static string ParamName(IReadOnlyList<string>? names, int i)
         => names is not null && i < names.Count ? names[i] : $"a{i}";
 
-    private static IEnumerable<MemberInfo> PlatformMembersOf(string typeName)
+    private static IEnumerable<MemberInfo> PlatformMembersOf(string typeName, Type? containerType = null)
     {
         if (!PlatformTypeRegistry.TryGet(typeName, out var pt)) yield break;
         foreach (var (name, method) in pt.Methods)
             yield return new MemberInfo(name, method.Type, MemberKind.Method,
-                Signature: method.Signature);
+                Signature: containerType is null
+                    ? method.Signature
+                    : PlatformTypeRegistry.SubstitutePlaceholders(method.Signature, containerType));
     }
 }

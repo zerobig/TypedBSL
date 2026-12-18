@@ -44,6 +44,38 @@ public class SignatureHelpTests
     }
 
     [Fact]
+    public async Task Signature_On_Array_Add_Substitutes_Element_Type()
+    {
+        var h = new LspTestHarness();
+        h.Open("""
+        Функция F(A: Массив<Число>)
+            A.Добавить()
+        КонецФункции
+        """);
+        var sig = await h.SignatureHelpAtAsync(1, 14);
+        var signature = sig!.Signatures!.First();
+        Assert.Contains("Число", signature.Label);
+        Assert.DoesNotContain("$Element", signature.Label);
+    }
+
+    [Fact]
+    public async Task Signature_On_Map_Insert_Substitutes_Key_Value()
+    {
+        var h = new LspTestHarness();
+        h.Open("""
+        Функция F(M: Соответствие<Строка, Число>)
+            M.Вставить()
+        КонецФункции
+        """);
+        var sig = await h.SignatureHelpAtAsync(1, 14);
+        var signature = sig!.Signatures!.First();
+        Assert.Contains("Строка", signature.Label);
+        Assert.Contains("Число", signature.Label);
+        Assert.DoesNotContain("$Key", signature.Label);
+        Assert.DoesNotContain("$Value", signature.Label);
+    }
+
+    [Fact]
     public async Task ActiveParameter_First_Arg()
     {
         var h = new LspTestHarness();

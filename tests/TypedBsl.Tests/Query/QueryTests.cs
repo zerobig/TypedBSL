@@ -458,6 +458,20 @@ public class QueryTests
     }
 
     [Fact]
+    public void Signature_Substitutes_Array_Element_Placeholder()
+    {
+        var p = MakeProvider("""
+        Функция Тест()
+            а: Массив<Число> = Новый Массив;
+            а.Добавить(5);
+        КонецФункции
+        """);
+        var sig = p.GetSignatureHelpAtPosition(3, 14);
+        Assert.NotNull(sig);
+        Assert.Equal("Добавить(Значение: Число = Неопределено): Неопределено", sig!.Signature);
+    }
+
+    [Fact]
     public void Diagnostics_Propagated()
     {
         // strict: true → Error (в non-strict — Warning).

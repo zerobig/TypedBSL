@@ -150,7 +150,7 @@ public sealed class TypeInfoProvider
                 && NormalizePlatformName(objType) is { } pn
                 && PlatformTypeRegistry.TryGet(pn, out var pt)
                 && pt.Methods.TryGetValue(m.Member, out var pm))
-                return pm.Signature;
+                return PlatformTypeRegistry.SubstitutePlaceholders(pm.Signature, objType);
         }
 
         return null;
@@ -346,9 +346,13 @@ public sealed class TypeInfoProvider
                 && pt.Methods.TryGetValue(m.Member, out var pm))
             {
                 var ps = pm.Params
-                    .Select(p => new SignatureParameterInfo(p.Name, p.TypeName, p.IsOptional, p.Default))
+                    .Select(p => new SignatureParameterInfo(
+                        p.Name, PlatformTypeRegistry.SubstitutePlaceholders(p.TypeName, objType),
+                        p.IsOptional, p.Default))
                     .ToList();
-                return new SignatureHelpData(pm.Signature, ps, ClampActive(activeParam, ps.Count));
+                return new SignatureHelpData(
+                    PlatformTypeRegistry.SubstitutePlaceholders(pm.Signature, objType),
+                    ps, ClampActive(activeParam, ps.Count));
             }
         }
 

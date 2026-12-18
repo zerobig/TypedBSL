@@ -97,6 +97,57 @@ public static class PlatformTypeRegistry
             _ => TypeConversion.FromName(typeName),
         };
 
+    // ───────────── Подстановка плейсхолдеров контейнера для LSP-отображения ─────────────
+
+    /// <summary>
+    /// Плейсхолдеры generic-методов контейнера (<c>$Element</c>, <c>$Key</c>,
+    /// <c>$Value</c>) → фактические типы из <paramref name="containerType"/>.
+    /// Для не-контейнеров — пустой словарь.
+    /// </summary>
+    public static Dictionary<string, Type> GetContainerSubstitutions(Type containerType)
+        => containerType switch
+        {
+            ArrayType at => new Dictionary<string, Type>(StringComparer.Ordinal)
+            {
+                ["$Element"] = at.Element,
+            },
+            MapType mt => new Dictionary<string, Type>(StringComparer.Ordinal)
+            {
+                ["$Key"] = mt.Key,
+                ["$Value"] = mt.Value,
+            },
+            _ => new Dictionary<string, Type>(StringComparer.Ordinal),
+        };
+
+    /// <summary>
+    /// Подставляет плейсхолдеры контейнера в строку (сигнатуру или имя типа).
+    /// Используется для LSP-подсказок: <c>Добавить(Значение: $Element)</c> →
+    /// <c>Добавить(Значение: Число)</c>.
+    /// </summary>
+    public static string SubstitutePlaceholders(string text, Type containerType)
+    {
+        foreach (var (placeholder, type) in GetContainerSubstitutions(containerType))
+            text = text.Replace(placeholder, TypeDisplayName(type));
+        return text;
+    }
+
+    /// <summary>
+    /// Русское имя типа для подписи. В отличие от <see cref="Type.ToString"/>
+    /// (который для примитивов даёт английское «Number»/«String») возвращает
+    /// «Число»/«Строка» — как в исходных данных платформы.
+    /// </summary>
+    public static string TypeDisplayName(Type t) => t switch
+    {
+        PrimitiveType { Kind: PrimitiveKind.Number } => "Число",
+        PrimitiveType { Kind: PrimitiveKind.String } => "Строка",
+        PrimitiveType { Kind: PrimitiveKind.Boolean } => "Булево",
+        PrimitiveType { Kind: PrimitiveKind.Date } => "Дата",
+        PrimitiveType { Kind: PrimitiveKind.Undefined } => "Неопределено",
+        PrimitiveType { Kind: PrimitiveKind.Null } => "Null",
+        UnknownType => "Любое",
+        _ => t.ToString(),
+    };
+
     private static string BuildSignature(
         string name, IReadOnlyList<PlatformParameter> ps, string returnTypeName)
     {

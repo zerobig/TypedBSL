@@ -885,4 +885,6 @@ public class QueryTests
         Assert.Single(ranges);
         Assert.Equal(1, ranges[0].StartLine);
     }
+
+
 }

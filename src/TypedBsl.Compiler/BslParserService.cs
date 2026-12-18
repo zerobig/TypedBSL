@@ -1,4 +1,5 @@
 ﻿using Antlr4.Runtime;
+using Antlr4.Runtime.Tree;
 using TypedBsl.Compiler.Semantics.Analysis;
 
 namespace TypedBsl.Compiler;
@@ -28,8 +29,111 @@ public sealed class BslParserService
         var tree = parser.file();
         var treeText = tree.ToStringTree(parser.RuleNames);
 
+        // Отдельная диагностика `;`. Грамматика (из 1c-syntax) толерантна к `;`:
+        // голый `;` — пустой statement, `;` после оператора опционален. Поэтому
+        // «лишний»/«пропущенный» `;` ловим пост-проверкой parse-дерева, не трогая
+        // грамматику.
+        listener.Errors.AddRange(ValidateSemicolons(tree));
+
         return new ParseResult(tree, tokens, treeText, listener.Errors);
     }
+
+    // ───────────── Пост-проверка `;` (разделитель, а не терминатор) ─────────────
+
+    private static IEnumerable<ParseError> ValidateSemicolons(BSLParser.FileContext tree)
+    {
+        var errors = new List<ParseError>();
+        Walk(tree, errors);
+        return errors;
+    }
+
+    private static void Walk(IParseTree node, List<ParseError> errors)
+    {
+        if (node is BSLParser.CodeBlockContext cb)
+            CheckCodeBlock(cb, errors);
+        for (int i = 0; i < node.ChildCount; i++)
+            Walk(node.GetChild(i), errors);
+    }
+
+    private static void CheckCodeBlock(BSLParser.CodeBlockContext cb, List<ParseError> errors)
+    {
+        var children = cb.children;
+        if (children is null) return;
+
+        // Собираем контент-операторы (не preprocessor, не голый `;`) в порядке
+        // следования, отмечая наличие `;`. `letStatement` не потребляет `;` —
+        // его терминатор приходит отдельным голым `;`.
+        var content = new List<(BSLParser.StatementContext Stmt, bool HasSemicolon)>();
+        BSLParser.StatementContext? pendingLet = null;
+
+        foreach (var child in children)
+        {
+            if (child is not BSLParser.StatementContext st)
+                continue;
+
+            if (st.preprocessor() is not null)
+                continue;
+
+            // Узел-ошибка (incomplete) — ни `;`, ни контента: пропускаем,
+            // о нём уже сообщил ANTLR.
+            if (!IsBareSemicolon(st) && !HasContent(st))
+                continue;
+
+            if (IsBareSemicolon(st))
+            {
+                if (pendingLet is not null)
+                {
+                    content.Add((pendingLet, true));   // `;` после letStatement — валиден
+                    pendingLet = null;
+                }
+                else
+                {
+                    var tok = st.SEMICOLON()!;
+                    errors.Add(new ParseError(tok.Symbol.Line, tok.Symbol.Column,
+                        "Лишний символ ';' (пустой оператор)"));
+                }
+                continue;
+            }
+
+            if (pendingLet is not null)
+            {
+                content.Add((pendingLet, false));   // letStatement без `;` — «пропущен»
+                pendingLet = null;
+            }
+
+            if (st.letStatement() is not null)
+                pendingLet = st;
+            else
+                content.Add((st, st.SEMICOLON() is not null));
+        }
+
+        if (pendingLet is not null)
+            content.Add((pendingLet, false));
+
+        // Все контент-операторы, кроме последнего, должны завершаться `;`.
+        for (int i = 0; i < content.Count - 1; i++)
+        {
+            if (!content[i].HasSemicolon)
+            {
+                var stop = content[i].Stmt.Stop;
+                errors.Add(new ParseError(
+                    stop.Line,
+                    stop.Column + (stop.Text?.Length ?? 0),
+                    "Пропущен символ ';' между операторами"));
+            }
+        }
+    }
+
+    private static bool HasContent(BSLParser.StatementContext st)
+        => st.letStatement() is not null
+           || st.label() is not null
+           || st.assignment() is not null
+           || st.callStatement() is not null
+           || st.waitStatement() is not null
+           || st.compoundStatement() is not null;
+
+    private static bool IsBareSemicolon(BSLParser.StatementContext st)
+        => st.SEMICOLON() is not null && !HasContent(st);
 
     private sealed class CollectingErrorListener : BaseErrorListener
     {

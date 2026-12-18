@@ -73,4 +73,52 @@ public class ParserServiceTests
         var result = new BslParserService().Parse(source);
         Assert.True(result.Success, string.Join("; ", result.Errors));
     }
+
+    // ───────────── Строгая `;`-семантика (разделитель, а не терминатор) ─────────────
+
+    [Fact]
+    public void Semicolon_After_Function_Header_Is_Error()
+    {
+        var result = new BslParserService().Parse("""
+        Функция Г();
+            А = 1;
+        КонецФункции
+        """);
+        Assert.False(result.Success);
+    }
+
+    [Fact]
+    public void Missing_Semicolon_Between_Statements_Is_Error()
+    {
+        var result = new BslParserService().Parse("""
+        Функция Г()
+            А = 1
+            Б = 2;
+        КонецФункции
+        """);
+        Assert.False(result.Success);
+    }
+
+    [Fact]
+    public void Semicolon_After_EndFunction_Is_Error()
+    {
+        var result = new BslParserService().Parse("""
+        Функция Г()
+            А = 1;
+        КонецФункции;
+        """);
+        Assert.False(result.Success);
+    }
+
+    [Fact]
+    public void Last_Statement_Without_Semicolon_Is_Ok()
+    {
+        var result = new BslParserService().Parse("""
+        Функция Г()
+            А = 1;
+            Б = 2
+        КонецФункции
+        """);
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+    }
 }

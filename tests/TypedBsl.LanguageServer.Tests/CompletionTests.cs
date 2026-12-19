@@ -85,6 +85,28 @@ public class CompletionTests
         Assert.Contains("УстановитьПараметр", labels);
     }
 
+    [Fact]
+    public async Task Completion_After_TableZna_Columns_Chain_Returns_Collection_Methods()
+    {
+        // Regression: `ТаблицаЗначений.Колонки.` — свойство платформенного типа
+        // (`platform-types.json` → `properties`) резолвится в
+        // КоллекцияКолонокТаблицыЗначений, и после точки появляются её методы.
+        var h = new LspTestHarness();
+        h.Open("""
+        Процедура Тест()
+            ТаблицаЗначений = Новый ТаблицаЗначений;
+            ТаблицаЗначений.Колонки.
+        КонецПроцедуры
+        """);
+        // `    ТаблицаЗначений.Колонки.` — 28 символов; cursor после точки (0-based col 28).
+        var list = await h.CompletionAtAsync(2, 28);
+        var labels = Labels(list);
+        Assert.Contains("Добавить", labels);
+        Assert.Contains("Получить", labels);
+        Assert.Contains("Найти", labels);
+        Assert.DoesNotContain(labels, l => l.Contains('<'));
+    }
+
     // ───────────── Root completion (P2-11a) ─────────────
 
     [Fact]

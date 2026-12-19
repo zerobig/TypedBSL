@@ -114,7 +114,13 @@ public static class TypeMembers
 
         // Свойства платформенного типа (Запрос.Текст, Запрос.Параметры, ...) — из
         // platform-types.json (`properties`). Раньше показывались только методы.
+        // Wildcard-ключи (`<Имя поля>`, `<Имя ключа>`, `<Имя колонки>`) — шаблоны
+        // «произвольное имя», а не члены: в completion их не показываем
+        // (так же фильтрует PlatformTypeFactory.SpecializeProperties).
         foreach (var (name, rawType) in pt.Properties)
+        {
+            if (name.Length == 0 || name.Contains('<')) continue;
             yield return new MemberInfo(name, TypeConversion.FromName(rawType), MemberKind.Property);
+        }
     }
 }

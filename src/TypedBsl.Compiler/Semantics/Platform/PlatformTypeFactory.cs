@@ -227,7 +227,9 @@ public static class PlatformTypeFactory
                 retName += " | Неопределено";
 
             var retType = ResolveSpecializedType(retName);
-            var fnType = new FunctionType(ps.Select(p => p.Type).ToArray(), retType);
+            var fnType = new FunctionType(
+                ps.Select(p => p.Type).ToArray(), retType,
+                PlatformParameters.CountTrailingOptional(ps));
             methods[shortName] = fnType;
             methodInfo[shortName] = new PlatformMethod(
                 shortName, method.NameEn, fnType, ps, retName, retType,

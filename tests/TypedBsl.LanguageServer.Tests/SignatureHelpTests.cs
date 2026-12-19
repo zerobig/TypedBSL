@@ -44,6 +44,27 @@ public class SignatureHelpTests
     }
 
     [Fact]
+    public async Task Signature_On_Method_Of_Platform_Property_Chain_Shows_Params()
+    {
+        // `ТЗ.Колонки` → КоллекцияКолонокТаблицыЗначений (свойство из
+        // platform-types.json), поэтому сигнатура `Добавить` резолвится.
+        var h = new LspTestHarness();
+        h.Open("""
+        Процедура Тест()
+            ТЗ = Новый ТаблицаЗначений;
+            ТЗ.Колонки.Добавить()
+        КонецПроцедуры
+        """);
+        // `    ТЗ.Колонки.Добавить()` — cursor после `(` (0-based col 24).
+        var sig = await h.SignatureHelpAtAsync(2, 24);
+        Assert.NotNull(sig);
+        var signature = sig!.Signatures?.First();
+        Assert.NotNull(signature);
+        Assert.Contains("Добавить", signature!.Label);
+        Assert.Contains("Строка", signature.Label);
+    }
+
+    [Fact]
     public async Task Signature_On_Array_Add_Substitutes_Element_Type()
     {
         var h = new LspTestHarness();

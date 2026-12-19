@@ -49,7 +49,9 @@ public static class PlatformFunctionRegistry
         {
             var ps = fn.Params.Select(ParseParam).ToArray();
             var returnType = TypeConversion.FromName(fn.Return);
-            var fnType = new FunctionType(ps.Select(p => p.Type).ToArray(), returnType);
+            var fnType = new FunctionType(
+                ps.Select(p => p.Type).ToArray(), returnType,
+                PlatformParameters.CountTrailingOptional(ps));
             var variadic = ps.Length > 0 && ps[^1].IsVariadic;
             var sig = BuildSignature(fn.Name, ps, fn.Return);
 
@@ -116,7 +118,9 @@ public static class PlatformFunctionRegistry
         {
             var ps = entry.Params.Select(ParseParam).ToArray();
             var returnType = TypeConversion.FromName(entry.Return);
-            var fnType = new FunctionType(ps.Select(p => p.Type).ToArray(), returnType);
+            var fnType = new FunctionType(
+                ps.Select(p => p.Type).ToArray(), returnType,
+                PlatformParameters.CountTrailingOptional(ps));
             var variadic = ps.Length > 0 && ps[^1].IsVariadic;
             var sig = BuildSignature(name, ps, entry.Return);
             result[name] = new PlatformFunction(

@@ -55,7 +55,9 @@ public static class PlatformTypeRegistry
             {
                 var ps = m.Params.Select(ParseParam).ToArray();
                 var returnType = ResolveTypeName(m.Return);
-                var fnType = new FunctionType(ps.Select(p => p.Type).ToArray(), returnType);
+                var fnType = new FunctionType(
+                    ps.Select(p => p.Type).ToArray(), returnType,
+                    PlatformParameters.CountTrailingOptional(ps));
                 var sig = BuildSignature(m.Name, ps, m.Return);
                 methods[m.Name] = new PlatformMethod(
                     m.Name, m.NameEn, fnType, ps, m.Return, returnType, sig);
@@ -204,7 +206,9 @@ public static class PlatformTypeRegistry
             {
                 var ps = m.Params.Select(ParseParam).ToArray();
                 var returnType = ResolveTypeName(m.Return);
-                var fnType = new FunctionType(ps.Select(p => p.Type).ToArray(), returnType);
+                var fnType = new FunctionType(
+                    ps.Select(p => p.Type).ToArray(), returnType,
+                    PlatformParameters.CountTrailingOptional(ps));
                 var sig = BuildSignature(methodName, ps, m.Return);
                 newMethods[methodName] = new PlatformMethod(
                     methodName, m.NameEn, fnType, ps, m.Return, returnType, sig);

@@ -66,7 +66,8 @@ public static class TypeUnifier
                 Substitute(kv.Value, subst)),
             FunctionType ft => new FunctionType(
                 ft.Parameters.Select(p => Substitute(p, subst)).ToArray(),
-                Substitute(ft.Return, subst)),
+                Substitute(ft.Return, subst),
+                ft.OptionalCount),
             StructType st => new StructType(
                 st.Fields.ToDictionary(
                     kv => kv.Key,

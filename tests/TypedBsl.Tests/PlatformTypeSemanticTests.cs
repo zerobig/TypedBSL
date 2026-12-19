@@ -108,7 +108,96 @@ public class PlatformTypeSemanticTests
         Assert.Empty(diags);
     }
 
+    [Fact]
+    public void Table_Columns_Property_Returns_ColumnCollection()
+    {
+        // Свойство платформенного типа (platform-types.json → `properties`):
+        // ТЗ.Колонки → КоллекцияКолонокТаблицыЗначений. Раньше было Unknown
+        // (свойства искались только у PlatformType/ref-типов, а не у NamedType).
+        var diags = Analyze("""
+        Процедура Тест()
+            ТЗ = Новый ТаблицаЗначений;
+            Колонки: КоллекцияКолонокТаблицыЗначений = ТЗ.Колонки;
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Table_Columns_Chain_Add_Returns_Column()
+    {
+        // Цепочка свойство → метод → свойство: ТЗ.Колонки.Добавить("Цена").Имя
+        var diags = Analyze("""
+        Процедура Тест()
+            ТЗ = Новый ТаблицаЗначений;
+            Колонка: КолонкаТаблицыЗначений = ТЗ.Колонки.Добавить("Цена");
+            Имя: Строка = Колонка.Имя;
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Table_Columns_Add_With_Skipped_Optional_Arg_Is_Ok()
+    {
+        // Пропуск optional-параметра через запятую (`Добавить("Цена", , "Цена", 10)`)
+        // раньше давал ложную ошибку «Параметр 2 не может быть пропущен»:
+        // у платформенных методов FunctionType.OptionalCount был 0.
+        var diags = Analyze("""
+        Процедура Тест()
+            ТЗ = Новый ТаблицаЗначений;
+            ТЗ.Колонки.Добавить("Цена", , "Цена", 10);
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Platform_Function_With_Skipped_Optional_Arg_Is_Ok()
+    {
+        // Формат(Значение, ФорматнаяСтрока = ...) — пропуск ФорматнойСтроки.
+        var diags = Analyze("""
+        Процедура Тест()
+            С = Формат(5, , "ЧГ=0");
+            Сообщить(С);
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
     // ───────────── Негатив ─────────────
+
+    [Fact]
+    public void Platform_Method_Skipped_Required_Arg_Is_Still_Error()
+    {
+        // УстановитьПараметр(Имя: Строка, Значение: Любое) — оба обязательны.
+        var diags = Analyze("""
+        Процедура Тест()
+            Запрос = Новый Запрос;
+            Запрос.УстановитьПараметр(, 1);
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error &&
+            d.Message.Contains("не может быть пропущен"));
+    }
+
+
+    [Fact]
+    public void Table_Columns_Property_Type_Mismatch_Is_Error()
+    {
+        // Свойство резолвится в реальный тип (а не Unknown) — несовместимое
+        // присваивание должно ловиться.
+        var diags = Analyze("""
+        Процедура Тест()
+            ТЗ = Новый ТаблицаЗначений;
+            N: Число = ТЗ.Колонки;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error &&
+            d.Message.Contains("КоллекцияКолонокТаблицыЗначений"));
+    }
 
     [Fact]
     public void Array_Insert_Wrong_Arg_Type_Is_Error()

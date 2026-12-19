@@ -544,6 +544,67 @@ public class QueryTests
     }
 
     [Fact]
+    public void Members_Of_Platform_Type_Skips_Wildcard_Properties()
+    {
+        // `<Имя поля>` в platform-types.json (ВыборкаИзРезультатаЗапроса) — шаблон
+        // «произвольное имя поля», а не член типа: в completion не показываем.
+        var members = TypeMembers.MembersOf(
+            new NamedType("ВыборкаИзРезультатаЗапроса")).ToList();
+        Assert.Contains(members, m => m.Name == "Следующий");
+        Assert.DoesNotContain(members, m => m.Name.Contains('<') || m.Name.Contains('>'));
+    }
+
+    [Fact]
+    public void Members_Of_Columns_Collection_Includes_Add()
+    {
+        // Тип, в который резолвится свойство `ТЗ.Колонки`.
+        var members = TypeMembers.MembersOf(
+            new NamedType("КоллекцияКолонокТаблицыЗначений")).ToList();
+        Assert.Contains(members, m => m.Name == "Добавить" && m.Kind == MemberKind.Method);
+        Assert.Contains(members, m => m.Name == "Получить" && m.Kind == MemberKind.Method);
+        Assert.DoesNotContain(members, m => m.Name.Contains('<'));
+    }
+
+    [Fact]
+    public void Type_At_Platform_Property_Is_Resolved()
+    {
+        // `ТЗ.Колонки` — свойство платформенного типа из platform-types.json
+        // (`properties`). До фикса — `?` (Unknown), из-за чего completion
+        // после `ТЗ.Колонки.` был пуст.
+        var p = MakeProvider("""
+        Процедура Тест()
+            ТЗ = Новый ТаблицаЗначений;
+            Х = ТЗ.Колонки;
+        КонецПроцедуры
+        """);
+        // Line 3 = "    Х = ТЗ.Колонки;" → `Колонки` начинается на col 11 (0-based).
+        var t = p.GetTypeAtPosition(3, 11);
+        Assert.NotNull(t);
+        Assert.Equal("КоллекцияКолонокТаблицыЗначений", t!.ToString());
+    }
+
+    [Fact]
+    public void Member_Completions_After_Platform_Property_Chain()
+    {
+        // Regression: `ТаблицаЗначений.Колонки.` — cursor после trailing dot.
+        // AST терпим к incomplete (P4-21a), поэтому parse.Success не проверяем.
+        var source = """
+        Процедура Тест()
+            ТаблицаЗначений = Новый ТаблицаЗначений;
+            ТаблицаЗначений.Колонки.
+        КонецПроцедуры
+        """;
+        var parse = new BslParserService().Parse(source);
+        var module = new AstBuilder().Build(parse.Tree);
+        var p = new TypeInfoProvider(module);
+        // Line 3 = "    ТаблицаЗначений.Колонки." — 28 символов, cursor после точки.
+        var members = p.GetMemberCompletionsAtPosition(3, 28);
+        Assert.Contains(members, m => m.Name == "Добавить");
+        Assert.Contains(members, m => m.Name == "Получить");
+        Assert.DoesNotContain(members, m => m.Name.Contains('<'));
+    }
+
+    [Fact]
     public void Members_Of_Union_Is_Empty()
     {
         var ut = new UnionType(new[] { Type.Number, Type.String });

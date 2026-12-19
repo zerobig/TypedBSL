@@ -236,6 +236,19 @@ public sealed partial class SemanticAnalyzer
             return Type.Unknown;
         }
 
+        // Платформенные типы без параметров (Запрос, ТаблицаЗначений, Массив, Структура,
+        // КоллекцияКолонокТаблицыЗначений, ...) в системе типов — NamedType/контейнер, а не
+        // PlatformType. Их свойства берём из реестра (platform-types.json → `properties`),
+        // как это уже сделано для методов в TypeOfCall. Без этого `ТЗ.Колонки` давало
+        // Unknown → пустой completion после `ТЗ.Колонки.` и псевдо-unknown в strict-проверках.
+        var platformName = NormalizeForPlatformLookup(target);
+        if (platformName is not null
+            && PlatformTypeRegistry.TryGet(platformName, out var ptInfo)
+            && ptInfo.Properties.TryGetValue(m.Member, out var propertyTypeName))
+        {
+            return TypeConversion.FromName(propertyTypeName);
+        }
+
         if (target is KeyAndValueType kv)
         {
             if (m.Member.Equals("Ключ", StringComparison.OrdinalIgnoreCase)) return kv.Key;

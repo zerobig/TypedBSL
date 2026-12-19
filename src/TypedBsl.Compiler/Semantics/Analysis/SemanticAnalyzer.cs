@@ -360,10 +360,33 @@ public sealed partial class SemanticAnalyzer
         ParamAst p, Scope scope, IReadOnlySet<string>? typeVars, IReadOnlyDictionary<string, Type>? typeVarBounds)
     {
         if (p.Type is not null)
-            return ResolveTypeRef(p.Type, scope, typeVars, typeVarBounds);
+        {
+            var declared = ResolveTypeRef(p.Type, scope, typeVars, typeVarBounds);
+            CheckParamDefaultValue(p, declared, scope);
+            return declared;
+        }
         if (p.DefaultValue is not null)
             return TypeOf(p.DefaultValue, scope);
         return Type.Unknown;
+    }
+
+    /// <summary>
+    /// Проверяет совместимость значения по умолчанию с аннотированным типом
+    /// параметра (<c>Знач В: Строка = 1</c> → ошибка). Unknown с любой стороны —
+    /// permissive (тип не выведен — не за что цепляться).
+    /// </summary>
+    private void CheckParamDefaultValue(ParamAst p, Type declared, Scope scope)
+    {
+        var dv = p.DefaultValue;
+        if (dv is null) return;
+        var dvType = TypeOf(dv, scope);
+        if (dvType is UnknownType || declared is UnknownType) return;
+        if (IsCompatible(declared, dvType)) return;
+
+        var msg = $"Значение по умолчанию '{dvType}' несовместимо с типом параметра '{declared}'.";
+        // Дедуп: параметр резолвится дважды (CollectModuleDeclarations + BuildFunctionScope).
+        if (!_diagnostics.Any(d => d.Span == dv.Span && d.Message == msg))
+            TypeErrorOrWarn(dv.Span, msg);
     }
 
     private Scope BuildFunctionScope(FuncDeclAst f, bool emitDiagnostics = false)

@@ -369,12 +369,24 @@ public class TypeInferenceTests
     }
 
     [Fact]
-    public void Param_Explicit_Type_Wins_Over_DefaultValue()
+    public void Param_DefaultValue_Incompatible_Is_Error()
     {
-        // Явная аннотация Строка выигрывает над default 1 (Число): В — Строка,
-        // Возврат Строка в Строка — без ошибки.
+        // Значение по умолчанию 1 (Число) несовместимо с аннотацией Строка.
         var diags = Analyze("""
         Функция А(Знач В: Строка = 1): Строка
+            Возврат В;
+        КонецФункции
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error &&
+            d.Message.Contains("несовместимо с типом параметра"));
+    }
+
+    [Fact]
+    public void Param_DefaultValue_Compatible_NoError()
+    {
+        var diags = Analyze("""
+        Функция А(Знач В: Число = 1): Число
             Возврат В;
         КонецФункции
         """);

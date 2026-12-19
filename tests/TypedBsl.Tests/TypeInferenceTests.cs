@@ -393,4 +393,39 @@ public class TypeInferenceTests
         Assert.Empty(diags);
     }
 
+
+    // ───────────── Пропуск параметра (trailing comma) ─────────────
+
+    [Fact]
+    public void Param_Skipped_NonOptional_Is_Error()
+    {
+        var diags = Analyze("""
+        Функция А(В: Число, С: Число = 2): Число
+            Возврат В + С;
+        КонецФункции
+
+        Функция F(): Число
+            Возврат А(, 1);
+        КонецФункции
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error &&
+            d.Message.Contains("не может быть пропущен"));
+    }
+
+    [Fact]
+    public void Param_Skipped_Optional_NoError()
+    {
+        var diags = Analyze("""
+        Функция А(В: Число, С: Число = 2): Число
+            Возврат В + С;
+        КонецФункции
+
+        Функция F(): Число
+            Возврат А(1, );
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+    }
+
 }

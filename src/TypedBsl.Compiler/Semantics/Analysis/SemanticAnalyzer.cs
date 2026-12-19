@@ -285,7 +285,7 @@ public sealed partial class SemanticAnalyzer
             var returnType = f.IsFunction
                 ? ResolveTypeRef(f.ReturnType, _moduleScope, typeVars, typeVarBounds)
                 : Type.Undefined;
-            var ft = new FunctionType(paramTypes, returnType);
+            var ft = new FunctionType(paramTypes, returnType, CountOptionalParams(f));
             if (!_moduleScope.TryDeclare(f.Name, ft, SymbolKind.Function))
                 Error(f.Span, $"Duplicate function '{f.Name}'");
         }
@@ -368,6 +368,18 @@ public sealed partial class SemanticAnalyzer
         if (p.DefaultValue is not null)
             return TypeOf(p.DefaultValue, scope);
         return Type.Unknown;
+    }
+
+    /// <summary>Число хвостовых параметров со значением по умолчанию (optional).</summary>
+    private static int CountOptionalParams(FuncDeclAst f)
+    {
+        var count = 0;
+        for (var i = f.Params.Count - 1; i >= 0; i--)
+        {
+            if (f.Params[i].DefaultValue is null) break;
+            count++;
+        }
+        return count;
     }
 
     /// <summary>

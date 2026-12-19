@@ -541,4 +541,37 @@ public class CrossModuleRecordsTests
             .Run(ast, isStrict: true, project: ctx).Diagnostics;
         Assert.DoesNotContain(diags, d => d.Message.Contains("is not a function"));
     }
+
+    [Fact]
+    public void ResolveCrossModuleSignature_Returns_FunctionType_And_Names()
+    {
+        var ctx = MakeProject(new[]
+        {
+            ("A", """
+            Функция Сложить(А: Число, Б: Число): Число Экспорт
+                Возврат А + Б;
+            КонецФункции
+            """, Array.Empty<string>()),
+            ("B", "Процедура П() КонецПроцедуры", Array.Empty<string>()),
+        });
+
+        var analyzer = new SemanticAnalyzer(strict: true, projectContext: ctx);
+        var sig = analyzer.ResolveCrossModuleSignature("A", "Сложить");
+        Assert.NotNull(sig);
+        Assert.Equal(2, sig!.Value.Type.Parameters.Count);
+        Assert.Equal(new[] { "А", "Б" }, sig.Value.ParamNames!);
+    }
+
+    [Fact]
+    public void ResolveCrossModuleSignature_NotExported_ReturnsNull()
+    {
+        var ctx = MakeProject(new[]
+        {
+            ("A", "Функция Скрытая(): Число Возврат 0; КонецФункции", Array.Empty<string>()),
+            ("B", "Процедура П() КонецПроцедуры", Array.Empty<string>()),
+        });
+
+        var analyzer = new SemanticAnalyzer(strict: true, projectContext: ctx);
+        Assert.Null(analyzer.ResolveCrossModuleSignature("A", "Скрытая"));
+    }
 }

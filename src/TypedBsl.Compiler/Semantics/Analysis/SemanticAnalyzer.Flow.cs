@@ -1010,6 +1010,29 @@ public sealed partial class SemanticAnalyzer
         return CheckFunctionCallArgs(ft, c.Arguments, scope, c.Span);
     }
 
+    /// <summary>
+    /// Сигнатура cross-module функции: тип + имена параметров (из объявления).
+    /// <c>null</c> — не экспортирована/не найдена. Используется LSP для
+    /// signature help (<c>Модуль.Функция(...)</c>).
+    /// </summary>
+    public (FunctionType Type, IReadOnlyList<string>? ParamNames)? ResolveCrossModuleSignature(
+        string moduleName, string funcName)
+    {
+        if (_projectContext?.Symbols is null) return null;
+        if (!_projectContext.Symbols.IsExported(moduleName, funcName)) return null;
+        if (_projectContext.Symbols.ResolveQualified(moduleName, funcName) is not FunctionType ft)
+            return null;
+
+        IReadOnlyList<string>? names = null;
+        if (_projectContext.ByName.TryGetValue(moduleName, out var m))
+        {
+            var decl = m.Ast.Declarations.FirstOrDefault(
+                f => f.Name.Equals(funcName, StringComparison.OrdinalIgnoreCase));
+            names = decl?.Params.Select(p => p.Name).ToList();
+        }
+        return (ft, names);
+    }
+
     private void Error(SourceSpan span, string message)
         => _diagnostics.Add(new Diagnostic(span, message, DiagnosticSeverity.Error));
 

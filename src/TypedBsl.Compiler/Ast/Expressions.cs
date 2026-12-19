@@ -5,7 +5,11 @@ public sealed record LiteralExprAst(SourceSpan Span, object? Value, LiteralKind 
 public sealed record IdentifierExprAst(SourceSpan Span, string Name) : ExprAst(Span);
 public sealed record MemberAccessExprAst(SourceSpan Span, ExprAst Target, string Member) : ExprAst(Span);
 public sealed record IndexAccessExprAst(SourceSpan Span, ExprAst Target, ExprAst Index) : ExprAst(Span);
-public sealed record CallExprAst(SourceSpan Span, ExprAst Target, IReadOnlyList<ExprAst?> Arguments) : ExprAst(Span);
+public sealed record CallExprAst(
+    SourceSpan Span,
+    ExprAst Target,
+    IReadOnlyList<ExprAst?> Arguments,
+    IReadOnlyList<SourceSpan>? ArgumentSeparators = null) : ExprAst(Span);
 public sealed record BinaryExprAst(SourceSpan Span, ExprAst Left, BinaryOp Op, ExprAst Right) : ExprAst(Span);
 public sealed record UnaryExprAst(SourceSpan Span, UnaryOp Op, ExprAst Operand) : ExprAst(Span);
 public sealed record TernaryExprAst(SourceSpan Span, ExprAst Condition, ExprAst Then, ExprAst Else) : ExprAst(Span);

@@ -295,6 +295,48 @@ public sealed class TypeInfoProvider
             return new SignatureHelpData(fn.Signature, ps, ClampActive(activeParam, ps.Count));
         }
 
+        // Локальная функция (пользовательская)
+        if (call.Target is IdentifierExprAst localId && scope is not null)
+        {
+            var sym = scope.Lookup(localId.Name);
+            if (sym?.Type is FunctionType localFn)
+            {
+                var decl = _module.Declarations.FirstOrDefault(
+                    f => f.Name.Equals(localId.Name, StringComparison.OrdinalIgnoreCase));
+                var paramNames = decl?.Params.Select(p => p.Name).ToList();
+                var defaults = decl?.Params.Select(p => p.DefaultValue).ToList();
+                var (sig, ranges) = BuildSignatureWithRanges(localId.Name, localFn, paramNames, defaults);
+                var ps = localFn.Parameters
+                    .Select((p, i) =>
+                    {
+                        var def = defaults is not null && i < defaults.Count ? defaults[i] : null;
+                        return new SignatureParameterInfo(
+                            ParamName(paramNames, i), TypeDisplayName(p),
+                            def is not null, DefaultText(def),
+                            ranges[i].Start, ranges[i].End);
+                    })
+                    .ToList();
+                return new SignatureHelpData(sig, ps, ClampActive(activeParam, ps.Count));
+            }
+        }
+
+        // Cross-module: Модуль.Функция(...)
+        if (call.Target is MemberAccessExprAst cm && cm.Target is IdentifierExprAst modId)
+        {
+            var sig = _analyzer.ResolveCrossModuleSignature(modId.Name, cm.Member);
+            if (sig is { } s)
+            {
+                var (label, ranges) = BuildSignatureWithRanges(
+                    $"{modId.Name}.{cm.Member}", s.Type, s.ParamNames);
+                var ps = s.Type.Parameters
+                    .Select((p, i) => new SignatureParameterInfo(
+                        ParamName(s.ParamNames, i), TypeDisplayName(p), false, null,
+                        ranges[i].Start, ranges[i].End))
+                    .ToList();
+                return new SignatureHelpData(label, ps, ClampActive(activeParam, ps.Count));
+            }
+        }
+
         // Метод obj.М(...)
         if (call.Target is MemberAccessExprAst m && scope is not null)
         {
@@ -309,11 +351,12 @@ public sealed class TypeInfoProvider
                 if (method is not null)
                 {
                     var paramNames = rt.GetMethodParamNames(m.Member);
+                    var (sig, ranges) = BuildSignatureWithRanges(m.Member, method, paramNames);
                     var ps = method.Parameters
                         .Select((p, i) => new SignatureParameterInfo(
-                            ParamName(paramNames, i), p.ToString(), false, null))
+                            ParamName(paramNames, i), TypeDisplayName(p), false, null,
+                            ranges[i].Start, ranges[i].End))
                         .ToList();
-                    var sig = BuildRecordSignature(m.Member, method, paramNames);
                     return new SignatureHelpData(sig, ps, ClampActive(activeParam, ps.Count));
                 }
             }
@@ -331,11 +374,12 @@ public sealed class TypeInfoProvider
                 var method = platform.GetMethod(m.Member);
                 if (method is not null)
                 {
+                    var (sig, ranges) = BuildSignatureWithRanges(m.Member, method);
                     var ps = method.Parameters
                         .Select((p, i) => new SignatureParameterInfo(
-                            $"a{i}", p.ToString(), false, null))
+                            $"a{i}", TypeDisplayName(p), false, null,
+                            ranges[i].Start, ranges[i].End))
                         .ToList();
-                    var sig = BuildRecordSignature(m.Member, method);
                     return new SignatureHelpData(sig, ps, ClampActive(activeParam, ps.Count));
                 }
             }
@@ -361,28 +405,150 @@ public sealed class TypeInfoProvider
 
     private static int CountArgumentsBefore(CallExprAst call, int line, int col)
     {
-        var count = 0;
+        // Точный подсчёт по позициям запятых: число запятых до курсора = индекс
+        // активного параметра. Работает и с пропусками (`X(а,,,г)`), где
+        // null-аргументы не имеют собственного span.
+        var separators = call.ArgumentSeparators;
+        if (separators is not null)
+        {
+            var count = 0;
+            foreach (var sep in separators)
+            {
+                if (sep.EndLine < line || (sep.EndLine == line && sep.EndColumn <= col))
+                    count++;
+                else
+                    break;
+            }
+            return count;
+        }
+
+        // Fallback: подсчёт по span аргументов (без учёта пропусков).
+        var c = 0;
         foreach (var arg in call.Arguments)
         {
             if (arg is null) continue;
             if (arg.Span.EndLine < line
                 || (arg.Span.EndLine == line && arg.Span.EndColumn < col))
-                count++;
+                c++;
             else
                 break;
         }
-        return count;
+        return c;
     }
 
     private static int ClampActive(int active, int total)
         => total == 0 ? 0 : Math.Min(active, total - 1);
 
-    private static string BuildRecordSignature(
-        string name, FunctionType ft, IReadOnlyList<string>? paramNames = null)
+    /// <summary>Текст значения по умолчанию для подсказки параметра.</summary>
+    private static string? DefaultText(ExprAst? e) => e switch
     {
-        var parts = ft.Parameters
-            .Select((p, i) => $"{ParamName(paramNames, i)}: {p}");
-        return $"{name}({string.Join(", ", parts)}): {ft.Return}";
+        LiteralExprAst { Kind: LiteralKind.Undefined } => "Неопределено",
+        LiteralExprAst { Kind: LiteralKind.Null } => "Null",
+        LiteralExprAst { Kind: LiteralKind.Boolean, Value: bool b } => b ? "Истина" : "Ложь",
+        LiteralExprAst { Value: not null } lit => lit.Value.ToString(),
+        _ => null,
+    };
+
+    /// <summary>Сколько альтернатив union показывать в подсказке до сворачивания.</summary>
+    private const int MaxShownUnionAlternatives = 4;
+
+    /// <summary>Максимальная длина имени типа до обрезки в подсказке.</summary>
+    private const int MaxTypeNameLength = 40;
+
+    /// <summary>
+    /// Русское отображаемое имя типа для подсказки. Длинный union сворачивается
+    /// в «первые N | … (+K)» (по аналогии с сокращением типов в IDE C#/TS),
+    /// чтобы подсказка оставалась читаемой.
+    /// </summary>
+    private static string TypeDisplayName(Type t)
+    {
+        switch (t)
+        {
+            case PrimitiveType { Kind: PrimitiveKind.Number }: return "Число";
+            case PrimitiveType { Kind: PrimitiveKind.String }: return "Строка";
+            case PrimitiveType { Kind: PrimitiveKind.Boolean }: return "Булево";
+            case PrimitiveType { Kind: PrimitiveKind.Date }: return "Дата";
+            case PrimitiveType { Kind: PrimitiveKind.Undefined }: return "Неопределено";
+            case PrimitiveType { Kind: PrimitiveKind.Null }: return "Null";
+            case ArrayType at: return $"Массив<{TypeDisplayName(at.Element)}>";
+            case MapType mt: return $"Соответствие<{TypeDisplayName(mt.Key)}, {TypeDisplayName(mt.Value)}>";
+            case RecordType rt: return rt.Name;
+            case StructType: return "Структура";
+            case PlatformType pt: return pt.Name;
+            case UnionType u: return FormatUnion(u);
+            default:
+                return t.ToString();
+        }
+    }
+
+    /// <summary>
+    /// Компактное отображение union: общий префикс NamedType/PlatformType-альтернатив
+    /// (<c>СправочникСсылка</c>) выносится за скобки, длинные имена обрезаются.
+    /// </summary>
+    private static string FormatUnion(UnionType u)
+    {
+        var alts = u.Alternatives;
+
+        // Полные имена альтернатив (NamedType → QualifiedName, PlatformType → Name).
+        var fullNames = alts.Select(a => a switch
+        {
+            NamedType nt => nt.QualifiedName,
+            PlatformType pt => pt.Name,
+            _ => null,
+        }).ToList();
+
+        string? prefix = null;
+        if (alts.Count > 2 && fullNames.All(n => n is not null))
+        {
+            var first = fullNames[0]!;
+            var dot = first.LastIndexOf('.');
+            if (dot > 0 && fullNames.All(n => n!.Length > dot
+                && n[..dot].Equals(first[..dot], StringComparison.OrdinalIgnoreCase)))
+            {
+                prefix = first[..dot];
+            }
+        }
+
+        var shown = Math.Min(alts.Count, MaxShownUnionAlternatives - 1);
+        var parts = alts.Take(shown).Select((a, i) =>
+        {
+            var name = prefix is not null && fullNames[i] is { } fn
+                ? fn[(prefix.Length + 1)..]
+                : TypeDisplayName(a);
+            return Truncate(name);
+        });
+
+        var joined = string.Join(" | ", parts);
+        if (alts.Count > shown)
+            joined += $" | … (+{alts.Count - shown})";
+
+        return prefix is null ? joined : $"{prefix}.<{joined}>";
+    }
+
+    /// <summary>Обрезает длинное имя типа до <see cref="MaxTypeNameLength"/> символов.</summary>
+    private static string Truncate(string name)
+        => name.Length <= MaxTypeNameLength
+            ? name
+            : name[..(MaxTypeNameLength - 1)] + "…";
+
+    private static (string Signature, List<(int Start, int End)> Ranges) BuildSignatureWithRanges(
+        string name, FunctionType ft, IReadOnlyList<string>? paramNames = null,
+        IReadOnlyList<ExprAst?>? defaults = null)
+    {
+        var sb = new StringBuilder();
+        sb.Append(name).Append('(');
+        var ranges = new List<(int Start, int End)>();
+        for (var i = 0; i < ft.Parameters.Count; i++)
+        {
+            if (i > 0) sb.Append(", ");
+            var start = sb.Length;
+            sb.Append(ParamName(paramNames, i)).Append(": ").Append(TypeDisplayName(ft.Parameters[i]));
+            if (defaults is not null && i < defaults.Count && defaults[i] is { } dv)
+                sb.Append(" = ").Append(DefaultText(dv));
+            ranges.Add((start, sb.Length));
+        }
+        sb.Append("): ").Append(TypeDisplayName(ft.Return));
+        return (sb.ToString(), ranges);
     }
 
     private static string ParamName(IReadOnlyList<string>? names, int i)

@@ -5,7 +5,9 @@ public sealed record SignatureParameterInfo(
     string Name,
     string TypeName,
     bool IsOptional,
-    string? Default);
+    string? Default,
+    int Start = -1,
+    int End = -1);
 
 /// <summary>
 /// Данные для LSP <c>textDocument/signatureHelp</c>.

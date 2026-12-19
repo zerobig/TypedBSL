@@ -68,6 +68,10 @@ public sealed class SignatureHelpHandler : SignatureHelpHandlerBase
         var ps = d.Parameters
             .Select(p =>
             {
+                // Range [Start, End) в Signature — подсветка активного параметра.
+                if (p.Start >= 0)
+                    return new LspParameterInformation { Label = (p.Start, p.End) };
+
                 var s = $"{p.Name}: {p.TypeName}";
                 if (p.IsOptional)
                     s += " = " + (p.Default ?? "Неопределено");

@@ -349,8 +349,8 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
             var methodName = ac.methodCall().methodName().GetText();
             var member = new MemberAccessExprAst(
                 SpanOf(current.Span, ac), current, methodName);
-            var args = ExtractCallArgs(ac.methodCall().doCall());
-            current = new CallExprAst(SpanOf(current.Span, ac), member, args);
+            var (args, seps) = ExtractCallArgs(ac.methodCall().doCall());
+            current = new CallExprAst(SpanOf(current.Span, ac), member, args, seps);
         }
         // incompleteAccess — parse-error case, пропускаем
 
@@ -453,8 +453,8 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
         if (context.expression() is { } e) value = Visit(e) as ExprAst;
         else if (context.doCall() is { } dc)
         {
-            var args = ExtractCallArgs(dc);
-            value = new CallExprAst(SpanOf(dc), new IdentifierExprAst(SpanOf(dc), ""), args);
+            var (args, seps) = ExtractCallArgs(dc);
+            value = new CallExprAst(SpanOf(dc), new IdentifierExprAst(SpanOf(dc), ""), args, seps);
         }
         return new RaiseStmtAst(SpanOf(context), value);
     }
@@ -675,8 +675,8 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
                 var methodName = ac.methodCall().methodName().GetText();
                 var member = new MemberAccessExprAst(
                     SpanOf(current.Span, ac), current, methodName);
-                var args = ExtractCallArgs(ac.methodCall().doCall());
-                current = new CallExprAst(SpanOf(current.Span, ac), member, args);
+                var (args, seps) = ExtractCallArgs(ac.methodCall().doCall());
+                current = new CallExprAst(SpanOf(current.Span, ac), member, args, seps);
             }
             // incompleteAccess: пропускаем (обычно это уже ошибка парсинга)
         }
@@ -687,8 +687,8 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
     {
         var span = SpanOf(context);
         var name = context.methodName().GetText();
-        var args = ExtractCallArgs(context.doCall());
-        return new CallExprAst(span, new IdentifierExprAst(span, name), args);
+        var (args, seps) = ExtractCallArgs(context.doCall());
+        return new CallExprAst(span, new IdentifierExprAst(span, name), args, seps);
     }
 
     public override AstNode? VisitNewExpression(BSLParser.NewExpressionContext context)
@@ -702,12 +702,12 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
             typeName = new QualifiedName(new[] { tn.GetText() });
         else if (context.doCall() is { } dc0)
         {
-            args = ExtractCallArgs(dc0);
+            (args, _) = ExtractCallArgs(dc0);
             if (args.Count > 0 && args[0] is LiteralExprAst lit && lit.Kind == LiteralKind.String)
                 typeExpr = lit;
         }
         if (context.doCall() is { } dc && args.Count == 0)
-            args = ExtractCallArgs(dc);
+            (args, _) = ExtractCallArgs(dc);
 
         return new NewExprAst(span, typeName, typeExpr, args);
     }
@@ -1007,9 +1007,12 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
 
     // ───────────── helpers ─────────────
 
-    private IReadOnlyList<ExprAst?> ExtractCallArgs(BSLParser.DoCallContext? call)
+    private (IReadOnlyList<ExprAst?> Args, IReadOnlyList<SourceSpan> Separators) ExtractCallArgs(
+        BSLParser.DoCallContext? call)
     {
-        if (call?.callParamList() is null) return Array.Empty<ExprAst?>();
+        if (call?.callParamList() is null)
+            return (Array.Empty<ExprAst?>(), Array.Empty<SourceSpan>());
+
         var result = new List<ExprAst?>();
         foreach (var p in call.callParamList().callParam())
             result.Add(p.expression() is { } e ? Visit(e) as ExprAst : null);
@@ -1023,7 +1026,12 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
         // пусть семантика или кодогенератор ругаются.
         while (result.Count > 0 && result[^1] is null)
             result.RemoveAt(result.Count - 1);
-        return result;
+
+        // Позиции запятых — для точного подсчёта активного параметра при пропусках.
+        var separators = call.callParamList().COMMA()
+            .Select(c => SpanOf(c.Symbol))
+            .ToList();
+        return (result, separators);
     }
 
     private static BinaryOp MapOperation(BSLParser.OperationContext op)

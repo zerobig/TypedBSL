@@ -631,7 +631,14 @@ public sealed partial class SemanticAnalyzer
             for (int i = 0; i < args.Count; i++)
             {
                 var arg = args[i];
-                if (arg is null) continue;
+                if (arg is null)
+                {
+                    // Пропущенный аргумент: допустим только для optional-параметров.
+                    if (i < ft.Parameters.Count - ft.OptionalCount)
+                        Error(callSpan,
+                            $"Параметр {i + 1} не может быть пропущен — нет значения по умолчанию.");
+                    continue;
+                }
 
                 Type argExpected;
                 if (i < ft.Parameters.Count)
@@ -663,7 +670,13 @@ public sealed partial class SemanticAnalyzer
         for (int i = 0; i < args.Count; i++)
         {
             var arg = args[i];
-            if (arg is null) continue;
+            if (arg is null)
+            {
+                if (i < ft.Parameters.Count - ft.OptionalCount)
+                    Error(callSpan,
+                        $"Параметр {i + 1} не может быть пропущен — нет значения по умолчанию.");
+                continue;
+            }
 
             Type argPattern;
             if (i < ft.Parameters.Count)

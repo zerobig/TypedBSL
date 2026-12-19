@@ -80,6 +80,18 @@ public sealed class ProjectSymbolTable
             _ => BslType.Unknown,
         };
 
+    /// <summary>Число хвостовых параметров со значением по умолчанию (optional).</summary>
+    private static int CountOptionalParams(FuncDeclAst f)
+    {
+        var count = 0;
+        for (var i = f.Params.Count - 1; i >= 0; i--)
+        {
+            if (f.Params[i].DefaultValue is null) break;
+            count++;
+        }
+        return count;
+    }
+
     // ───────────── build ─────────────
 
     public static ProjectSymbolTable Build(ProjectContext context)
@@ -325,7 +337,7 @@ public sealed class ProjectSymbolTable
                         : BslType.Undefined;
                 }
 
-                moduleSyms[f.Name] = new FunctionType(paramTypes, returnType);
+                moduleSyms[f.Name] = new FunctionType(paramTypes, returnType, CountOptionalParams(f));
                 exp.Add(f.Name);
             }
 

@@ -23,7 +23,8 @@ public sealed record PrimitiveType(PrimitiveKind Kind) : Type
     public override string ToString() => Kind.ToString();
 }
 
-public sealed record FunctionType(IReadOnlyList<Type> Parameters, Type Return) : Type
+public sealed record FunctionType(
+    IReadOnlyList<Type> Parameters, Type Return, int OptionalCount = 0) : Type
 {
     public override string ToString()
         => $"({string.Join(", ", Parameters)}) => {Return}";

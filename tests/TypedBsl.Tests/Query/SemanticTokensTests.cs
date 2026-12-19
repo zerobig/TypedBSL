@@ -1,0 +1,122 @@
+﻿using TypedBsl.Compiler;
+using TypedBsl.Compiler.Ast;
+using TypedBsl.Compiler.Semantics.Query;
+using Xunit;
+
+/// <summary>Тесты semantic tokens (P5-5): контекстно-зависимая подсветка.</summary>
+public class SemanticTokensTests
+{
+    private static IReadOnlyList<SemanticTokenSpan> Tokens(string source)
+    {
+        var parse = new BslParserService().Parse(source);
+        Assert.True(parse.Success, string.Join("; ", parse.Errors));
+        var module = new AstBuilder().Build(parse.Tree);
+        return new TypeInfoProvider(module).GetSemanticTokens();
+    }
+
+    private static SemanticTokenSpan? At(IReadOnlyList<SemanticTokenSpan> tokens, int line0, int char0)
+        => tokens.FirstOrDefault(t => t.Line == line0 && t.StartChar == char0);
+
+    [Fact]
+    public void Type_In_Annotation_Is_Type_Token()
+    {
+        var tokens = Tokens("""
+        Функция А(П: Число)
+            Возврат П;
+        КонецФункции
+        """);
+
+        // line 0 (первая строка): "Функция А(П: Число)"
+        //   Число — col 13 (0-based) → type
+        var t = At(tokens, 0, 13);
+        Assert.NotNull(t);
+        Assert.Equal(SemanticTokens.Type, t!.TokenType);
+        Assert.Equal("Число".Length, t.Length);
+    }
+
+    [Fact]
+    public void Function_And_Param_Names_Are_Classified()
+    {
+        var tokens = Tokens("""
+        Функция А(П: Число)
+            Возврат П;
+        КонецФункции
+        """);
+
+        // "Функция А(...)" — А на col 8 → function
+        var fn = At(tokens, 0, 8);
+        Assert.NotNull(fn);
+        Assert.Equal(SemanticTokens.Function, fn!.TokenType);
+
+        // П на col 10 → parameter
+        var prm = At(tokens, 0, 10);
+        Assert.NotNull(prm);
+        Assert.Equal(SemanticTokens.Parameter, prm!.TokenType);
+    }
+
+    [Fact]
+    public void New_Type_And_Variable_Are_Distinguished()
+    {
+        var tokens = Tokens("""
+        Функция А()
+            Запрос = Новый Запрос;
+        КонецФункции
+        """);
+
+        // line 1: "    Запрос = Новый Запрос;"
+        //   Запрос (переменная) на col 4 → variable
+        var variable = At(tokens, 1, 4);
+        Assert.NotNull(variable);
+        Assert.Equal(SemanticTokens.Variable, variable!.TokenType);
+
+        //   Запрос (тип после `Новый`) на col 19 → type
+        var type = At(tokens, 1, 19);
+        Assert.NotNull(type);
+        Assert.Equal(SemanticTokens.Type, type!.TokenType);
+    }
+
+    [Fact]
+    public void Member_Access_Is_Property_Token()
+    {
+        var tokens = Tokens("""
+        Функция А(З: Запрос)
+            З.Текст = "x";
+        КонецФункции
+        """);
+
+        // line 1: "    З.Текст = "x";"
+        //   З на col 4 → parameter
+        var target = At(tokens, 1, 4);
+        Assert.NotNull(target);
+        Assert.Equal(SemanticTokens.Parameter, target!.TokenType);
+
+        //   Текст на col 6 → property
+        var member = At(tokens, 1, 6);
+        Assert.NotNull(member);
+        Assert.Equal(SemanticTokens.Property, member!.TokenType);
+    }
+
+    [Fact]
+    public void Record_Name_Is_Struct_Token()
+    {
+        var tokens = Tokens("""
+        Record Point(X: Число, Y: Число);
+
+        Функция А()
+            П = Новый Point(1, 2);
+        КонецФункции
+        """);
+
+        // line 0: "Record Point(X: Число, Y: Число);"
+        //   Point на col 7 → struct
+        var record = At(tokens, 0, 7);
+        Assert.NotNull(record);
+        Assert.Equal(SemanticTokens.Struct, record!.TokenType);
+
+        // line 3: "    П = Новый Point(1, 2);"
+        //   Point на col 14 → type (NewExprAst)
+        var type = At(tokens, 3, 14);
+        Assert.NotNull(type);
+        Assert.Equal(SemanticTokens.Type, type!.TokenType);
+    }
+}

@@ -99,14 +99,16 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
         var name = context.var_name().GetText();
         var type = context.typeExpr() is { } te ? Visit(te) as TypeRef : null;
         var isExport = context.EXPORT_KEYWORD() is not null;
-        return new VarDeclAst(SpanOf(context), name, type, isExport);
+        return new VarDeclAst(SpanOf(context), name, type, isExport,
+            NameSpan: SpanOf(context.var_name()));
     }
 
     public override AstNode? VisitSubVarDeclaration(BSLParser.SubVarDeclarationContext context)
     {
         var name = context.var_name().GetText();
         var type = context.typeExpr() is { } te ? Visit(te) as TypeRef : null;
-        return new VarDeclAst(SpanOf(context), name, type, IsExport: false);
+        return new VarDeclAst(SpanOf(context), name, type, IsExport: false,
+            NameSpan: SpanOf(context.var_name()));
     }
 
     public override AstNode? VisitParam(BSLParser.ParamContext context)
@@ -115,7 +117,8 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
         var type = context.typeExpr() is { } te ? Visit(te) as TypeRef : null;
         var dflt = context.defaultValue()?.constValue() is { } cv ? Visit(cv) as ExprAst : null;
         var byVal = context.VAL_KEYWORD() is not null;
-        return new ParamAst(SpanOf(context), name, type, dflt, byVal);
+        return new ParamAst(SpanOf(context), name, type, dflt, byVal,
+            NameSpan: SpanOf(context.IDENTIFIER().Symbol));
     }
 
     public override AstNode? VisitProcedure(BSLParser.ProcedureContext context)
@@ -142,7 +145,8 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
         return new RecordDeclAst(
             span, name, fields,
             Methods: methods.Count > 0 ? methods : null,
-            IsExport: isExport);
+            IsExport: isExport,
+            NameSpan: SpanOf(context.IDENTIFIER().Symbol));
     }
 
     private FuncDeclAst BuildFuncDecl(
@@ -168,7 +172,9 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
                 (spanCtx.Stop?.Column ?? keywordToken.Column)
                     + (spanCtx.Stop?.Text?.Length ?? 0));
 
-        var name = (proc?.subName() ?? func?.subName())!.GetText();
+        var nameCtx = proc?.subName() ?? func?.subName();
+        var name = nameCtx!.GetText();
+        var nameSpan = SpanOf(nameCtx);
         var paramList = proc?.paramList() ?? func?.paramList();
         var parameters = paramList is not null ? CollectParams(paramList) : Array.Empty<ParamAst>();
         var returnType = func?.typeExpr() is { } rt ? Visit(rt) as TypeRef : null;
@@ -238,7 +244,8 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
             Context: context,
             GenericParams: genericParams.Count > 0 ? genericParams : null,
             Preprocessors: preprocessors.Count > 0 ? preprocessors : null,
-            GenericParamBounds: genericBounds.Count > 0 ? genericBounds : null);
+            GenericParamBounds: genericBounds.Count > 0 ? genericBounds : null,
+            NameSpan: nameSpan);
     }
 
     private IReadOnlyList<ParamAst> CollectParams(BSLParser.ParamListContext paramList)
@@ -696,10 +703,14 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
         var span = SpanOf(context);
         QualifiedName? typeName = null;
         ExprAst? typeExpr = null;
+        SourceSpan? typeNameSpan = null;
         IReadOnlyList<ExprAst?> args = Array.Empty<ExprAst?>();
 
         if (context.typeName() is { } tn)
+        {
             typeName = new QualifiedName(new[] { tn.GetText() });
+            typeNameSpan = SpanOf(tn);
+        }
         else if (context.doCall() is { } dc0)
         {
             (args, _) = ExtractCallArgs(dc0);
@@ -709,7 +720,7 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
         if (context.doCall() is { } dc && args.Count == 0)
             (args, _) = ExtractCallArgs(dc);
 
-        return new NewExprAst(span, typeName, typeExpr, args);
+        return new NewExprAst(span, typeName, typeExpr, args, TypeNameSpan: typeNameSpan);
     }
 
     public override AstNode? VisitTernaryOperator(BSLParser.TernaryOperatorContext context)

@@ -111,5 +111,10 @@ public static class TypeMembers
                 Signature: containerType is null
                     ? method.Signature
                     : PlatformTypeRegistry.SubstitutePlaceholders(method.Signature, containerType));
+
+        // Свойства платформенного типа (Запрос.Текст, Запрос.Параметры, ...) — из
+        // platform-types.json (`properties`). Раньше показывались только методы.
+        foreach (var (name, rawType) in pt.Properties)
+            yield return new MemberInfo(name, TypeConversion.FromName(rawType), MemberKind.Property);
     }
 }

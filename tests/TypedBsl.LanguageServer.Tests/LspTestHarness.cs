@@ -47,6 +47,7 @@ public sealed class LspTestHarness
     public CompletionHandler Completion => new(Store, Cache, Loader, KnownNames);
     public SignatureHelpHandler SignatureHelp => new(Store, Cache, Loader);
     public FoldingRangeHandler Folding => new(Store);
+    public SemanticTokensHandler SemanticTokens => new(Store, Cache, Loader);
 
     // ───────────── convenience ─────────────
 
@@ -87,6 +88,15 @@ public sealed class LspTestHarness
             TextDocument = new TextDocumentIdentifier { Uri = DocumentUri },
         };
         return await Folding.Handle(p, CancellationToken.None);
+    }
+
+    public async Task<SemanticTokens?> SemanticTokensAsync()
+    {
+        var p = new SemanticTokensParams
+        {
+            TextDocument = new TextDocumentIdentifier { Uri = DocumentUri },
+        };
+        return await SemanticTokens.Handle(p, CancellationToken.None);
     }
 }
 

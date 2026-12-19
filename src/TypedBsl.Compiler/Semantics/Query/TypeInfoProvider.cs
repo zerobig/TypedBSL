@@ -90,6 +90,10 @@ public sealed class TypeInfoProvider
         return loopVarSpan is { } lvs ? _analyzer.TryGetType(lvs) : null;
     }
 
+    /// <summary>Semantic tokens всего модуля (P5-5): имена типов vs переменных.</summary>
+    public IReadOnlyList<SemanticTokenSpan> GetSemanticTokens()
+        => SemanticTokens.Compute(_module, _analyzer);
+
     /// <summary>
     /// Сигнатура платформенной функции/метода под cursor, либо <c>null</c>.
     /// Работает для <c>CallExprAst</c>: <c>СтрДлина("x")</c> → сигнатура функции;

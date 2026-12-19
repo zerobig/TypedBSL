@@ -3,7 +3,8 @@ using TypedBsl.Compiler.Semantics.Analysis;
 
 namespace TypedBsl.Compiler.Ast;
 
-public sealed record VarDeclAst(SourceSpan Span, string Name, TypeRef? Type, bool IsExport)
+public sealed record VarDeclAst(
+    SourceSpan Span, string Name, TypeRef? Type, bool IsExport, SourceSpan? NameSpan = null)
     : AstNode(Span);
 
 public sealed record ParamAst(
@@ -11,7 +12,8 @@ public sealed record ParamAst(
     string Name,
     TypeRef? Type,
     ExprAst? DefaultValue,
-    bool ByVal) : AstNode(Span);
+    bool ByVal,
+    SourceSpan? NameSpan = null) : AstNode(Span);
 
 public sealed record FuncDeclAst(
     SourceSpan Span,
@@ -27,7 +29,8 @@ public sealed record FuncDeclAst(
     MethodContext Context = MethodContext.Unknown,
     IReadOnlyList<string>? GenericParams = null,
     IReadOnlyList<StmtAst>? Preprocessors = null,
-    IReadOnlyDictionary<string, TypeRef>? GenericParamBounds = null) : AstNode(Span)
+    IReadOnlyDictionary<string, TypeRef>? GenericParamBounds = null,
+    SourceSpan? NameSpan = null) : AstNode(Span)
 {
     public IReadOnlyList<string> GenericParamsOrEmpty
         => GenericParams ?? Array.Empty<string>();

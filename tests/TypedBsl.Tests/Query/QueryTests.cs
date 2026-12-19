@@ -536,6 +536,14 @@ public class QueryTests
     }
 
     [Fact]
+    public void Members_Of_Query_Includes_Text_Property()
+    {
+        var members = TypeMembers.MembersOf(new NamedType("Запрос")).ToList();
+        Assert.Contains(members, m => m.Name == "Текст" && m.Kind == MemberKind.Property);
+        Assert.Contains(members, m => m.Name == "Выполнить" && m.Kind == MemberKind.Method);
+    }
+
+    [Fact]
     public void Members_Of_Union_Is_Empty()
     {
         var ut = new UnionType(new[] { Type.Number, Type.String });

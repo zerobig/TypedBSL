@@ -16,7 +16,8 @@ public sealed record RecordDeclAst(
     string Name,
     IReadOnlyList<ParamAst> Fields,
     IReadOnlyList<FuncDeclAst>? Methods = null,
-    bool IsExport = false) : AstNode(Span)
+    bool IsExport = false,
+    SourceSpan? NameSpan = null) : AstNode(Span)
 {
     public IReadOnlyList<FuncDeclAst> MethodsOrEmpty =>
         Methods ?? Array.Empty<FuncDeclAst>();

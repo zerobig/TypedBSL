@@ -35,7 +35,8 @@ var server = await LanguageServer.From(options =>
         .WithHandler<HoverHandler>()
         .WithHandler<CompletionHandler>()
         .WithHandler<FoldingRangeHandler>()
-        .WithHandler<SignatureHelpHandler>();
+        .WithHandler<SignatureHelpHandler>()
+        .WithHandler<SemanticTokensHandler>();
 });
 
 await server.WaitForExit;

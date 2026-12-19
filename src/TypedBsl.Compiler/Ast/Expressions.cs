@@ -13,5 +13,10 @@ public sealed record CallExprAst(
 public sealed record BinaryExprAst(SourceSpan Span, ExprAst Left, BinaryOp Op, ExprAst Right) : ExprAst(Span);
 public sealed record UnaryExprAst(SourceSpan Span, UnaryOp Op, ExprAst Operand) : ExprAst(Span);
 public sealed record TernaryExprAst(SourceSpan Span, ExprAst Condition, ExprAst Then, ExprAst Else) : ExprAst(Span);
-public sealed record NewExprAst(SourceSpan Span, QualifiedName? TypeName, ExprAst? TypeExpr, IReadOnlyList<ExprAst?> Arguments) : ExprAst(Span);
+public sealed record NewExprAst(
+    SourceSpan Span,
+    QualifiedName? TypeName,
+    ExprAst? TypeExpr,
+    IReadOnlyList<ExprAst?> Arguments,
+    SourceSpan? TypeNameSpan = null) : ExprAst(Span);
 public sealed record WaitExprAst(SourceSpan Span, ExprAst Operand) : ExprAst(Span);

@@ -383,6 +383,53 @@ public sealed partial class SemanticAnalyzer
         return columns.TryGetValue(columnName, out var t) && t is not UnknownType ? t : null;
     }
 
+    /// <summary>
+    /// P2-8b: колонки строки таблицы значений для LSP-запросов (completion после
+    /// <c>Стр.|</c>). <paramref name="expr"/> — либо строка-переменная
+    /// (<c>Стр = ТЗ.Добавить()</c>, переменная цикла <c>Для Каждого Стр Из ТЗ</c>),
+    /// либо выражение-производитель строки (<c>ТЗ.Добавить()</c>, <c>ТЗ.Вставить(i)</c>,
+    /// <c>ТЗ.Получить(i)</c>, <c>ТЗ[i]</c>).
+    ///
+    /// Берётся снимок функции, в которой стоит <paramref name="scope"/>
+    /// (см. <see cref="SaveTableSnapshot"/>): flow-словари к моменту LSP-запроса
+    /// уже описывают другую функцию. Flow-insensitive: колонки, добавленные в
+    /// функции после этой точки, тоже попадут в подсказку.
+    ///
+    /// <c>null</c> — не строка таблицы значений либо колонки неизвестны.
+    /// Значение <see cref="UnknownType"/> в карте — «колонка есть, тип не задан».
+    /// </summary>
+    public IReadOnlyDictionary<string, Type>? TryGetRowColumns(Scope? scope, ExprAst? expr)
+    {
+        if (scope is null || expr is null) return null;
+
+        string? rowVariable = expr is IdentifierExprAst id ? id.Name : null;
+        string? tableName = expr switch
+        {
+            CallExprAst { Target: MemberAccessExprAst { Target: IdentifierExprAst tableVar } m }
+                when IsTableRowProducer(m.Member) => tableVar.Name,
+            IndexAccessExprAst { Target: IdentifierExprAst indexed } => indexed.Name,
+            _ => null,
+        };
+        if (rowVariable is null && tableName is null) return null;
+
+        for (var s = scope; s is not null; s = s.Parent)
+        {
+            if (!_tableSnapshots.TryGetValue(s, out var snapshot)) continue;
+
+            if (rowVariable is not null)
+            {
+                if (!snapshot.RowOwners.TryGetValue(rowVariable, out var owner)) return null;
+                return snapshot.TableColumns.TryGetValue(owner, out var rowColumns)
+                    ? rowColumns
+                    : null;
+            }
+            return snapshot.TableColumns.TryGetValue(tableName!, out var tableColumns)
+                ? tableColumns
+                : null;
+        }
+        return null;
+    }
+
     // ───────────── Member access ─────────────
 
     /// <summary>

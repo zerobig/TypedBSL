@@ -95,6 +95,25 @@ public sealed partial class SemanticAnalyzer
         new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
+    /// P2-8b: снимок <see cref="_tableColumns"/> / <see cref="_rowOwners"/> на конец
+    /// функции (ключ — scope функции; для top-level кода — <see cref="_moduleScope"/>).
+    ///
+    /// Зачем: сами flow-словари живые и сбрасываются на каждую функцию
+    /// (<see cref="ResetFlowHints"/>), а LSP-запросы (completion колонок после
+    /// <c>Стр.|</c>) выполняются <b>после</b> <see cref="Analyze"/> — к этому
+    /// моменту в них осталась бы только последняя функция модуля. Снимок даёт
+    /// колонки для той функции, в которой стоит курсор. Flow-insensitive (как и
+    /// <see cref="_arrayElementHints"/>): попадут колонки, добавленные в функции
+    /// и после курсора, — для подсказки это полезнее, чем пустой список.
+    /// </summary>
+    private readonly Dictionary<Scope, TableFlowSnapshot> _tableSnapshots = new();
+
+    /// <summary>P2-8b: снимок табличных подсказок одной функции (см. <see cref="_tableSnapshots"/>).</summary>
+    private sealed record TableFlowSnapshot(
+        IReadOnlyDictionary<string, Dictionary<string, Type>> TableColumns,
+        IReadOnlyDictionary<string, string> RowOwners);
+
+    /// <summary>
     /// Типы возвращаемых значений, собранные для вывода типа Функции без явной
     /// аннотации возврата. <c>null</c> — не собираем (аннотация задана, либо это
     /// Процедура). После анализа `CheckBlock` union этих типов становится типом
@@ -131,6 +150,7 @@ public sealed partial class SemanticAnalyzer
         _recordMethodCalls.Clear();
         _crossModuleRecords.NewExprQualifiedNames.Clear();
         _crossModuleRecords.EtoTipZnchIdentifiers.Clear();
+        _tableSnapshots.Clear();
         _currentModuleName = module.ModuleName;
         _moduleScope = new Scope();
         CollectModuleDeclarations(module);
@@ -138,6 +158,7 @@ public sealed partial class SemanticAnalyzer
         ResetFlowHints();
 
         CheckBlock(module.TopLevelStatements, _moduleScope, Type.Undefined);
+        SaveTableSnapshot(_moduleScope);
         FinalizeArrayElementHints();
 
         SortScopeList();
@@ -368,12 +389,29 @@ public sealed partial class SemanticAnalyzer
             : null;
 
         CheckBlock(f.Body, scope, returnType);
+        SaveTableSnapshot(scope);
         FinalizeArrayElementHints();
 
         if (f.IsFunction && !hasExplicitReturn)
             ApplyInferredReturnType(f);
 
         if (_lint) CheckFunctionLint(f, returnType);
+    }
+
+    /// <summary>
+    /// P2-8b: сохраняет текущее состояние табличных подсказок функции
+    /// (<see cref="_tableColumns"/> / <see cref="_rowOwners"/>) под её scope'ом —
+    /// чтобы LSP-запросы могли получить колонки после <see cref="Analyze"/>
+    /// (см. <see cref="TryGetRowColumns"/>).
+    /// </summary>
+    private void SaveTableSnapshot(Scope functionScope)
+    {
+        if (_tableColumns.Count == 0 && _rowOwners.Count == 0) return;
+        var columns = new Dictionary<string, Dictionary<string, Type>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, map) in _tableColumns)
+            columns[name] = new Dictionary<string, Type>(map, StringComparer.OrdinalIgnoreCase);
+        var owners = new Dictionary<string, string>(_rowOwners, StringComparer.OrdinalIgnoreCase);
+        _tableSnapshots[functionScope] = new TableFlowSnapshot(columns, owners);
     }
 
     /// <summary>

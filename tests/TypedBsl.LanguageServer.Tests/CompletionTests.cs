@@ -299,4 +299,123 @@ public class CompletionTests
         Assert.Contains("Неотрицательный", labels);
     }
 
+    // ───────────── Колонки таблицы значений (P2-8b) ─────────────
+
+    [Fact]
+    public async Task Completion_After_TableRow_Variable_Returns_Columns_And_Methods()
+    {
+        // `СтрокаТаблицыЗначений` сам по себе колонок не знает (wildcard
+        // `<Имя колонки>: Любое`), но они известны из `Колонки.Добавить(...)`.
+        var h = new LspTestHarness();
+        h.Open("""
+        Процедура Тест()
+            ОписаниеТипов = Новый ОписаниеТипов("Число");
+            ТаблицаЗначений = Новый ТаблицаЗначений;
+            ТаблицаЗначений.Колонки.Добавить("Сумма", ОписаниеТипов);
+            ТаблицаЗначений.Колонки.Добавить("Комментарий");
+            НоваяСтрока = ТаблицаЗначений.Добавить();
+            НоваяСтрока.
+        КонецПроцедуры
+        """);
+        // `    НоваяСтрока.` — 16 символов, cursor после точки (LSP 6, 16).
+        var list = await h.CompletionAtAsync(6, 16);
+        var labels = Labels(list);
+        Assert.Contains("Сумма", labels);
+        Assert.Contains("Комментарий", labels);
+        // Методы строки таблицы значений остаются.
+        Assert.Contains("Владелец", labels);
+        Assert.Contains("Получить", labels);
+        Assert.Contains("Установить", labels);
+
+        var items = list.Items!.ToList();
+        // Тип задан описанием — показываем его; не задан — «Любой».
+        var sum = items.First(i => i.Label == "Сумма");
+        Assert.Equal(CompletionItemKind.Field, sum.Kind);
+        Assert.Equal("Число", sum.Detail);
+        var comment = items.First(i => i.Label == "Комментарий");
+        Assert.Equal(CompletionItemKind.Field, comment.Kind);
+        Assert.Equal("Любой", comment.Detail);
+        // Колонки идут раньше методов.
+        Assert.True(
+            items.ToList().FindIndex(i => i.Label == "Сумма")
+            < items.ToList().FindIndex(i => i.Label == "Владелец"));
+    }
+
+    [Fact]
+    public async Task Completion_After_TableRow_Foreach_Variable_Returns_Columns()
+    {
+        var h = new LspTestHarness();
+        h.Open("""
+        Процедура Тест()
+            ТаблицаЗначений = Новый ТаблицаЗначений;
+            ТаблицаЗначений.Колонки.Добавить("Сумма", Новый ОписаниеТипов("Число"));
+            Для Каждого Стр Из ТаблицаЗначений Цикл
+                Стр.
+            КонецЦикла;
+        КонецПроцедуры
+        """);
+        // `        Стр.` — 12 символов, cursor после точки (LSP 4, 12).
+        var list = await h.CompletionAtAsync(4, 12);
+        var labels = Labels(list);
+        Assert.Contains("Сумма", labels);
+        Assert.Equal("Число", list.Items!.First(i => i.Label == "Сумма").Detail);
+    }
+
+    [Fact]
+    public async Task Completion_After_Table_Get_Call_Returns_Columns()
+    {
+        // `ТЗ.Получить(0).` — строка таблицы без промежуточной переменной.
+        const string source = """
+        Процедура Тест()
+            ТаблицаЗначений = Новый ТаблицаЗначений;
+            ТаблицаЗначений.Колонки.Добавить("Сумма", Новый ОписаниеТипов("Число"));
+            Значение = ТаблицаЗначений.Получить(0).
+        КонецПроцедуры
+        """;
+        var h = new LspTestHarness();
+        h.Open(source);
+        var line = source.Split('\n')[3];
+        var col = line.IndexOf('.', line.IndexOf("Получить")) + 1;
+        var list = await h.CompletionAtAsync(3, col);
+        var labels = Labels(list);
+        Assert.Contains("Сумма", labels);
+        Assert.Contains("Владелец", labels);
+        Assert.Equal("Число", list.Items!.First(i => i.Label == "Сумма").Detail);
+    }
+
+    [Fact]
+    public async Task Completion_After_TableRow_In_Not_Last_Function_Returns_Columns()
+    {
+        // Снимок табличных подсказок хранится по функции: курсор в первой
+        // функции модуля не должен терять колонки из-за анализа второй.
+        var h = new LspTestHarness();
+        h.Open("""
+        Процедура Первая()
+            ТаблицаЗначений = Новый ТаблицаЗначений;
+            ТаблицаЗначений.Колонки.Добавить("Сумма", Новый ОписаниеТипов("Число"));
+            НоваяСтрока = ТаблицаЗначений.Добавить();
+            НоваяСтрока.
+        КонецПроцедуры
+
+        Процедура Вторая()
+            ТаблицаЗначений = Новый ТаблицаЗначений;
+            ТаблицаЗначений.Колонки.Добавить("Другое", Новый ОписаниеТипов("Строка"));
+            НоваяСтрока = ТаблицаЗначений.Добавить();
+            НоваяСтрока.
+        КонецПроцедуры
+        """);
+        // `    НоваяСтрока.` — 16 символов, cursor после точки (LSP 4, 16).
+        var first = await h.CompletionAtAsync(4, 16);
+        var firstLabels = Labels(first);
+        Assert.Contains("Сумма", firstLabels);
+        Assert.DoesNotContain("Другое", firstLabels);
+        Assert.Equal("Число", first.Items!.First(i => i.Label == "Сумма").Detail);
+
+        // Та же строка во второй функции — её собственные колонки (LSP 11, 16).
+        var second = await h.CompletionAtAsync(11, 16);
+        var secondLabels = Labels(second);
+        Assert.Contains("Другое", secondLabels);
+        Assert.DoesNotContain("Сумма", secondLabels);
+    }
+
 }

@@ -127,7 +127,9 @@ public sealed class CompletionHandler : CompletionHandlerBase
                     MemberKind.Field => CompletionItemKind.Field,
                     _ => CompletionItemKind.Text,
                 },
-                Detail = m.Signature ?? m.Type.ToString(),
+                // Detail: явно заданный («человеческий» тип колонки, P2-8b) >
+                // сигнатура метода > Type.ToString().
+                Detail = m.Detail ?? m.Signature ?? m.Type.ToString(),
                 InsertText = insertText,
                 InsertTextFormat = isMethod
                     ? InsertTextFormat.Snippet

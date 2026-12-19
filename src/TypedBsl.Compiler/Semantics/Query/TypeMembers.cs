@@ -6,11 +6,18 @@ namespace TypedBsl.Compiler.Semantics.Query;
 public enum MemberKind { Field, Property, Method }
 
 /// <summary>Член типа для completion: имя, тип (для Method — <see cref="FunctionType"/>), вид.</summary>
+/// <param name="Detail">
+/// Готовый текст для <c>CompletionItem.detail</c>. <c>null</c> — клиент берёт
+/// <see cref="Signature"/>, а если и его нет — <see cref="Type"/>.ToString().
+/// Нужен там, где тип надо показать в «человеческом» виде (колонки
+/// <c>ТаблицаЗначений</c>: <c>Число</c>, <c>Любой</c> — см. P2-8b).
+/// </param>
 public sealed record MemberInfo(
     string Name,
     Type Type,
     MemberKind Kind,
-    string? Signature = null);
+    string? Signature = null,
+    string? Detail = null);
 
 /// <summary>
 /// Члены типа для completion после <c>.</c>.

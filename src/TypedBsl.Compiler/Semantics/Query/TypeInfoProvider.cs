@@ -259,8 +259,33 @@ public sealed class TypeInfoProvider
         }
 
         var baseType = _analyzer.TypeOf(baseExpr, scope);
-        return TypeMembers.MembersOf(baseType).ToList();
+        var members = TypeMembers.MembersOf(baseType).ToList();
+
+        // P2-8b: колонки строки таблицы значений (`Стр.|`). В самом
+        // `СтрокаТаблицыЗначений` они — wildcard `<Имя колонки>: Любое` (в члены
+        // типа не попадают), но известны из `ТЗ.Колонки.Добавить("Имя",
+        // ОписаниеТипов(...))` (P2-8). Показываем их как поля с типом колонки
+        // (`Любой`, если тип не задан). Колонки-однофамильцы методов не дублируем.
+        if (_analyzer.TryGetRowColumns(scope, baseExpr) is { Count: > 0 } columns)
+        {
+            var existing = new HashSet<string>(
+                members.Select(m => m.Name), StringComparer.OrdinalIgnoreCase);
+            members.InsertRange(0, columns
+                .Where(c => !existing.Contains(c.Key))
+                .Select(c => new MemberInfo(
+                    c.Key, c.Value, MemberKind.Field, Detail: ColumnTypeDisplay(c.Value))));
+        }
+
+        return members;
     }
+
+    /// <summary>
+    /// P2-8b: отображаемое имя типа колонки таблицы значений для completion:
+    /// русские имена (<c>Число</c>, <c>Строка</c>, ...), <c>Любой</c> — тип
+    /// колонки не задан / не распознан.
+    /// </summary>
+    private static string ColumnTypeDisplay(Type t)
+        => t is UnknownType ? "Любой" : TypeDisplayName(t);
 
     /// <summary>
     /// Completion в expression-позиции: locals (params, let, for-each),

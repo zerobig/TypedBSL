@@ -42,6 +42,10 @@ public sealed class MetadataIndex
     private readonly Dictionary<string, MetadataEntity> _byKindName = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, PlatformType> _enrichedCache = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Определяемые типы: имя → список строковых имён подтипов (union).</summary>
+    private readonly Dictionary<string, IReadOnlyList<string>> _definedTypes =
+        new(StringComparer.OrdinalIgnoreCase);
+
     public IReadOnlyDictionary<string, MetadataEntity> Entities => _byKindName;
 
     public void Add(MetadataEntity entity)
@@ -50,6 +54,58 @@ public sealed class MetadataIndex
     public IReadOnlyCollection<string> GetCatalogNames() => GetNames("Catalog");
     public IReadOnlyCollection<string> GetDocumentNames() => GetNames("Document");
     public IReadOnlyCollection<string> GetEnumNames() => GetNames("Enum");
+
+    /// <summary>Имена определяемых типов (для completion <c>ОпределяемыйТип.</c>).</summary>
+    public IReadOnlyCollection<string> GetDefinedTypeNames() => _definedTypes.Keys.ToArray();
+
+    /// <summary>Регистрирует определяемый тип (имя + подтипы).</summary>
+    public void AddDefinedType(string name, IReadOnlyList<string> subtypes)
+        => _definedTypes[name] = subtypes;
+
+    /// <summary>
+    /// Резолвит определяемый тип в union подтипов. Принимает как qualified
+    /// <c>ОпределяемыйТип.X</c>, так и голое <c>X</c>. <c>null</c> — имя не
+    /// является определяемым типом (или не найден в метаданных).
+    ///
+    /// Вложенные <c>ОпределяемыйТип.Y</c> разворачиваются рекурсивно; циклы
+    /// разрываются (повторное имя резолвится в <see cref="NamedType"/>, чтобы
+    /// не зациклиться).
+    /// </summary>
+    public Type? ResolveDefinedType(string qualifiedName)
+    {
+        var name = qualifiedName;
+        var dot = qualifiedName.IndexOf('.');
+        if (dot >= 0)
+        {
+            if (!qualifiedName[..dot].Equals("ОпределяемыйТип", StringComparison.OrdinalIgnoreCase))
+                return null;
+            name = qualifiedName[(dot + 1)..];
+        }
+        return ResolveDefinedTypeCore(name, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+    }
+
+    private Type? ResolveDefinedTypeCore(string name, HashSet<string> visiting)
+    {
+        if (!_definedTypes.TryGetValue(name, out var subtypes)) return null;
+        if (!visiting.Add(name)) return new NamedType($"ОпределяемыйТип.{name}");
+
+        var alts = new List<Type>();
+        foreach (var sub in subtypes)
+        {
+            if (sub.StartsWith("ОпределяемыйТип.", StringComparison.OrdinalIgnoreCase))
+            {
+                var inner = sub["ОпределяемыйТип.".Length..];
+                alts.Add(ResolveDefinedTypeCore(inner, visiting) ?? new NamedType(sub));
+            }
+            else
+            {
+                alts.Add(MetadataTypeMapper.MapTypeName(sub));
+            }
+        }
+        visiting.Remove(name);
+        if (alts.Count == 0) return null;   // пустой defined type — не резолвим
+        return UnionType.Normalize(alts);
+    }
 
     private IReadOnlyCollection<string> GetNames(string kind)
         => _byKindName.Values

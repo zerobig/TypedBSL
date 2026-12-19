@@ -26,20 +26,56 @@ public sealed class ProjectLoader
     public ProjectContext? GetProject(Uri uri)
     {
         var manifestPath = FindManifest(uri.LocalPath);
-        if (manifestPath is null) return null;
+        if (manifestPath is not null)
+        {
+            lock (_lock)
+            {
+                if (_cache.TryGetValue(manifestPath, out var cached))
+                    return cached;
+            }
 
+            var loaded = Load(manifestPath);
+            lock (_lock)
+            {
+                _cache[manifestPath] = loaded;
+            }
+            return loaded;
+        }
+
+        // Single-file (без typedbsl.json): грузим только метаданные из
+        // Configuration.xml (walk-up), чтобы определяемые типы (P2-14) резолвились
+        // и без project-манифеста. Modules пуст — cross-module резолв недоступен,
+        // но локальная типизация (и DefinedType) работает.
+        var configDir = FindConfigDir(uri.LocalPath);
+        if (configDir is null) return null;
+
+        var key = "config:" + configDir;
         lock (_lock)
         {
-            if (_cache.TryGetValue(manifestPath, out var cached))
+            if (_cache.TryGetValue(key, out var cached))
                 return cached;
         }
 
-        var loaded = Load(manifestPath);
+        var ctx = new ProjectContext(isStrict: false, configDir);
+        new LoadMetadataPass().Run(ctx);
         lock (_lock)
         {
-            _cache[manifestPath] = loaded;
+            _cache[key] = ctx;
         }
-        return loaded;
+        return ctx;
+    }
+
+    private static string? FindConfigDir(string filePath)
+    {
+        var dir = Path.GetDirectoryName(Path.GetFullPath(filePath));
+        while (dir is not null)
+        {
+            if (File.Exists(Path.Combine(dir, "Configuration.xml"))) return dir;
+            var parent = Path.GetDirectoryName(dir);
+            if (parent == dir) break;
+            dir = parent;
+        }
+        return null;
     }
 
     /// <summary>Имя модуля для URI: из manifest (по FilePath) либо

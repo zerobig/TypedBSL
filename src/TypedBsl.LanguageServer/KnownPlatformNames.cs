@@ -52,6 +52,7 @@ public sealed class KnownPlatformNames
             ["РегистрыРасчета"] = new[] { "РегистрыРасчета", "РегистрРасчетаМенеджер", "РегистрРасчетаНаборЗаписей", "РегистрРасчетаКлючЗаписи" },
             ["БизнесПроцессы"] = new[] { "БизнесПроцессы", "БизнесПроцессСсылка", "БизнесПроцессОбъект", "БизнесПроцессМенеджер" },
             ["Задачи"] = new[] { "Задачи", "ЗадачаСсылка", "ЗадачаОбъект", "ЗадачаМенеджер" },
+            ["ОпределяемыйТип"] = new[] { "ОпределяемыйТип" },
         };
 
     /// <summary>Root → precompiled regex'ы (root + type-префиксы). Captures первая группа = имя.</summary>
@@ -63,9 +64,18 @@ public sealed class KnownPlatformNames
 
     /// <summary>Type-префикс → root (<c>СправочникСсылка</c> → <c>Справочники</c>).</summary>
     private static readonly IReadOnlyDictionary<string, string> TypePrefixToRoot =
-        RootPatterns
+        BuildTypePrefixToRoot();
+
+    private static IReadOnlyDictionary<string, string> BuildTypePrefixToRoot()
+    {
+        var map = RootPatterns
             .SelectMany(kv => kv.Value.Skip(1).Select(p => (Prefix: p, Root: kv.Key)))
             .ToDictionary(x => x.Prefix, x => x.Root, StringComparer.OrdinalIgnoreCase);
+        // ОпределяемыйТип — единственное слово, которое является и root'ом, и
+        // type-префиксом (у него нет отдельных префиксов вида «XСсылка»).
+        map["ОпределяемыйТип"] = "ОпределяемыйТип";
+        return map;
+    }
 
     private static Regex BuildRegex(string pattern) => new(
         @"\b" + Regex.Escape(pattern) + @"\.([A-Za-zА-Яа-яЁё_][A-Za-zА-Яа-яЁё0-9_]*)",

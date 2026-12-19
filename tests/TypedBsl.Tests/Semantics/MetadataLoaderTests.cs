@@ -84,4 +84,83 @@ public class Semantic_MetadataLoaderTests
         Assert.Contains(enriched.Fields, f => f.Name == "Активен");
         Assert.Contains(enriched.Fields, f => f.Name == "Закрыт");
     }
+
+    [Fact]
+    public void ResolveDefinedType_ReturnsUnionOfSubtypes()
+    {
+        var index = new MetadataIndex();
+        index.AddDefinedType("ПрисоединенныйФайл",
+            new[] { "Строка", "СправочникСсылка.ПрисоединенныеФайлы" });
+
+        var t = index.ResolveDefinedType("ОпределяемыйТип.ПрисоединенныйФайл");
+        Assert.IsType<UnionType>(t);
+        var union = (UnionType)t;
+        Assert.Contains(union.Alternatives,
+            a => a is PrimitiveType { Kind: PrimitiveKind.String });
+        Assert.Contains(union.Alternatives,
+            a => a is PlatformType p && p.Name == "СправочникСсылка.ПрисоединенныеФайлы");
+    }
+
+    [Fact]
+    public void ResolveDefinedType_NestedAndUnknownSubtype()
+    {
+        var index = new MetadataIndex();
+        index.AddDefinedType("A", new[] { "Число", "ОпределяемыйТип.B" });
+        index.AddDefinedType("B", new[] { "Строка" });
+
+        var t = index.ResolveDefinedType("ОпределяемыйТип.A");
+        Assert.IsType<UnionType>(t);
+        var union = (UnionType)t;
+        Assert.Contains(union.Alternatives, a => a is PrimitiveType { Kind: PrimitiveKind.Number });
+        Assert.Contains(union.Alternatives, a => a is PrimitiveType { Kind: PrimitiveKind.String });
+    }
+
+    [Fact]
+    public void ResolveDefinedType_Unknown_ReturnsNull()
+    {
+        var index = new MetadataIndex();
+        Assert.Null(index.ResolveDefinedType("ОпределяемыйТип.НетТакого"));
+    }
+
+    [Fact]
+    public void LoadDefinedTypes_FromProject()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "dttest_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "Configuration.xml"),
+                "<MetaDataObject xmlns=\"http://v8.1c.ru/8.3/MDClasses\"><Configuration/></MetaDataObject>");
+            Directory.CreateDirectory(Path.Combine(dir, "DefinedTypes"));
+            File.WriteAllText(Path.Combine(dir, "DefinedTypes", "ПрисоединенныйФайл.xml"), """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses"
+                                xmlns:v8="http://v8.1c.ru/8.1/data/core" version="2.18">
+                    <DefinedType uuid="dddd1111-2222-3333-4444-555555555555">
+                        <Properties>
+                            <Name>ПрисоединенныйФайл</Name>
+                            <Type>
+                                <v8:Type>cfg:CatalogRef.ЗапросКоммерческогоПредложенияОтКлиентаПрисоединенныеФайлы</v8:Type>
+                                <v8:Type>cfg:CatalogRef.ОтчетКомиссионераПрисоединенныеФайлы</v8:Type>
+                            </Type>
+                        </Properties>
+                    </DefinedType>
+                </MetaDataObject>
+                """);
+
+            var index = MetadataLoader.LoadFromProject(dir);
+            Assert.NotNull(index);
+            var t = index!.ResolveDefinedType("ОпределяемыйТип.ПрисоединенныйФайл");
+            Assert.IsType<UnionType>(t);
+            var union = (UnionType)t;
+            Assert.Contains(union.Alternatives,
+                a => a is NamedType n
+                  && n.QualifiedName == "СправочникСсылка.ЗапросКоммерческогоПредложенияОтКлиентаПрисоединенныеФайлы");
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
 }

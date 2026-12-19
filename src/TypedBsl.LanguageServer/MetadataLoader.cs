@@ -32,6 +32,7 @@ public static class MetadataLoader
             ["CalculationRegister"] = "РегистрыРасчета",
             ["BusinessProcess"] = "БизнесПроцессы",
             ["Task"] = "Задачи",
+            ["DefinedType"] = "ОпределяемыйТип",
         };
 
     /// <summary>

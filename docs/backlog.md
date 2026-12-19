@@ -88,6 +88,9 @@
 | P2-2d | **Bind в `Выбор`** | `Когда Ok как V => V.Value` — сахар над narrowing. |
 | P2-2e | **Destructuring** | `Когда Ok {Value: v} => v` (синтаксис без `{}` — открытый вопрос). |
 | P2-2f | **Nested patterns** | `Когда Ok(Point p) => …`. |
+| P2-13 | **Ошибка «функция не найдена»** | Unqualified `Ф()` / `П()` где имя не резолвится ни локально, ни в usings (cross-module), ни в платформенных функциях → сейчас `Unknown` без диагностики (fallthrough в `TypeOfCall`, раздел 5). В 1С — runtime error «Процедура или функция … не найдена». Добавить Error (аналог TS2304 / CS0103 / E0425). Qualified `Модуль.Ф()` — отдельно: легаси-interop даёт `Unknown` осознанно (E). |
+| P2-14 | ✅ **`ОпределяемыйТип` (defined types)** | `ОпределяемыйТип.X` в аннотациях → union подтипов из метаданных: `MetadataLoader` грузит `DefinedTypes/*.xml` (подтипы — `<Type>` со всеми дочерними элементами, реально `<v8:Type>cfg:CatalogRef.X</v8:Type>`), `MetadataTypeMapper.MapTypeName` маппит `cfg:CatalogRef.X` → `СправочникСсылка.X`, `MetadataIndex.ResolveDefinedType` разворачивает рекурсивно (вложенные `ОпределяемыйТип.Y`, защита от циклов). Резолв в `SemanticAnalyzer.ResolveTypeRef` + `ProjectSymbolTable.Build.Resolve` + single-file fallback в LSP `ProjectLoader`. Completion `ОпределяемыйТип.` → имена из `Configuration.xml`. Ограничения — P2-14a. |
+| P2-14a | **`ОпределяемыйТип`: metadata-реквизиты** | Резолв `ОпределяемыйТип.X` в реквизитах метаданных (`MetadataTypeMapper.MapSingle` → сейчас `Unknown`). Cross-module (сигнатуры exported в `ProjectSymbolTable.Build.Resolve`) и single-file (fallback в LSP `ProjectLoader`) уже резолвятся. |
 
 ## E — Внешние декларации (.d.tbsl) — interop с легаси
 
@@ -193,7 +196,7 @@
 | P5-10/P5-19 | **Кэш Scope по позиции** | `Dictionary<SourceSpan, Scope>` в `CheckBlock`/`CheckStmt`. |
 | P5-12 | **Type table — завершить покрытие** | `ParamAst.DefaultValue`; `TypeRef` (аннотации) — P5-11. |
 | P5-14 | **LSP: incremental ProjectSymbolTable + didChange** | Debounce + version-tracking. |
-| P5-15 | **LSP: rich hover + `RecordType.ToString()` → имя** | Сейчас `Name{fields}` — громоздко. |
+| P5-15 | **LSP: rich hover — форматирование сложных типов** | Свёрнутое отображение: `RecordType` (`Name{fields}` → имя), `StructType` (`{...}`), `MapType` (`Соответствие<K, V>`) и большого `UnionType` (N альтернатив → «union из N типов» с раскрытием). Сейчас длинные union/вложенные типы в hover нечитаемы. |
 | P5-16 | **LSP: folding остальных multiline** | Multiline вызовы, `Новый X(…)`, литералы. |
 | P5-1 | **Span hygiene** | `BuildSpecialization` → `call.Span`, `__cap_N` → span захвата. |
 

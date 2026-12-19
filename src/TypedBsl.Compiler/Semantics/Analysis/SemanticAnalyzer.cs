@@ -728,6 +728,13 @@ public sealed partial class SemanticAnalyzer
                 return new TypeVarType(name, bound);
             }
 
+            // P2-14: ОпределяемыйТип.X → union подтипов из метаданных.
+            // Резолвится здесь (не в TypeConversion): требуется MetadataIndex.
+            if (name.StartsWith("ОпределяемыйТип.", StringComparison.OrdinalIgnoreCase)
+                && _projectContext?.Metadata is { } metadata
+                && metadata.ResolveDefinedType(name) is { } defined)
+                return defined;
+
             // Параметризованный Массив<Inner>
             if (name.Equals("Массив", StringComparison.OrdinalIgnoreCase)
                 && named.TypeArgsOrEmpty.Count == 1)

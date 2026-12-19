@@ -26,6 +26,7 @@ public class PlatformTypePrefixCompletionTests
                   <ChartOfCalculationTypes>Начисления</ChartOfCalculationTypes>
                   <AccountingRegister>Хозрасчетный</AccountingRegister>
                   <CalculationRegister>РасчетыСотрудников</CalculationRegister>
+                  <DefinedType>ПрисоединенныйФайл</DefinedType>
                 </ChildObjects>
               </Configuration>
             </MetaDataObject>
@@ -149,5 +150,22 @@ public class PlatformTypePrefixCompletionTests
         var labels = Labels(list);
         Assert.Contains("РасчетыСотрудников", labels);
         Assert.DoesNotContain("Номенклатура", labels);
+    }
+
+    [Fact]
+    public async Task Completion_After_ОпределяемыйТип_Returns_DefinedType_Names()
+    {
+        var h = new LspTestHarness(knownNames: WithMetadata());
+        h.Open("""
+        Функция F()
+            Б: ОпределяемыйТип.
+        КонецФункции
+        """);
+        // "    Б: ОпределяемыйТип." — префикс(7..21) .(22), cursor (23).
+        var list = await h.CompletionAtAsync(1, 23);
+        var labels = Labels(list);
+        Assert.Contains("ПрисоединенныйФайл", labels);
+        Assert.DoesNotContain("Номенклатура", labels);
+        Assert.DoesNotContain("Статусы", labels);
     }
 }

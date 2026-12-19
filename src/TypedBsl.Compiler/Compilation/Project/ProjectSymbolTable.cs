@@ -112,6 +112,12 @@ public sealed class ProjectSymbolTable
                 if (typeVars is not null && typeVars.Contains(name))
                     return new TypeVarType(name);
 
+                // P2-14: ОпределяемыйТип.X → union подтипов из метаданных.
+                if (name.StartsWith("ОпределяемыйТип.", StringComparison.OrdinalIgnoreCase)
+                    && context.Metadata is { } metadata
+                    && metadata.ResolveDefinedType(name) is { } defined)
+                    return defined;
+
                 // Массив<Inner> — рекурсивно
                 if (name.Equals("Массив", StringComparison.OrdinalIgnoreCase)
                     && named.TypeArgsOrEmpty.Count == 1)

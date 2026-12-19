@@ -37,6 +37,7 @@ public static class MetadataLoader
         LoadDirectory(index, Path.Combine(configDir, "InformationRegisters"), "InformationRegister");
         LoadDirectory(index, Path.Combine(configDir, "AccumulationRegisters"), "AccumulationRegister");
         LoadDirectory(index, Path.Combine(configDir, "ChartsOfCharacteristicTypes"), "ChartOfCharacteristicTypes");
+        LoadDefinedTypes(index, Path.Combine(configDir, "DefinedTypes"));
 
         return index;
     }
@@ -73,6 +74,57 @@ public static class MetadataLoader
                     var entity = ParseEntity(doc, kind);
                     if (entity is not null) index.Add(entity);
                 }
+            }
+            catch
+            {
+                // Skip: битый XML или не наш формат.
+            }
+        }
+    }
+
+    /// <summary>
+    /// Загрузка определяемых типов (<c>DefinedTypes/*.xml</c>): имя + список
+    /// подтипов (<c>Properties/Type/Types</c>). Union раскрывается позже через
+    /// <see cref="MetadataIndex.ResolveDefinedType"/>.
+    /// </summary>
+    private static void LoadDefinedTypes(MetadataIndex index, string dir)
+    {
+        if (!Directory.Exists(dir)) return;
+        foreach (var file in Directory.EnumerateFiles(dir, "*.xml"))
+        {
+            try
+            {
+                var doc = XDocument.Load(file);
+                var root = doc.Root?.Element(Md + "DefinedType");
+                if (root is null) continue;
+
+                var props = root.Element(Md + "Properties");
+                var name = props?.Element(Md + "Name")?.Value;
+                if (string.IsNullOrEmpty(name)) continue;
+
+                var subtypes = new List<string>();
+                var typeEl = props?.Element(Md + "Type") ?? props?.Element("Type");
+                if (typeEl is not null)
+                {
+                    // Подтипы: <Types> (MDClasses) либо <v8:Type> — берём тексты
+                    // всех дочерних элементов независимо от namespace/имени тега
+                    // (устойчиво к вариациям формата выгрузки 1С).
+                    foreach (var ts in typeEl.Elements())
+                    {
+                        var v = ts.Value?.Trim();
+                        if (!string.IsNullOrEmpty(v)) subtypes.Add(v);
+                    }
+                }
+                // Fallback: <Types> может лежать в произвольном месте <Properties>.
+                if (subtypes.Count == 0 && props is not null)
+                {
+                    foreach (var ts in props.Descendants().Where(e => e.Name.LocalName == "Types"))
+                    {
+                        var v = ts.Value?.Trim();
+                        if (!string.IsNullOrEmpty(v)) subtypes.Add(v);
+                    }
+                }
+                index.AddDefinedType(name, subtypes);
             }
             catch
             {

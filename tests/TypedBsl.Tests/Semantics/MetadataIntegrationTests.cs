@@ -176,6 +176,22 @@ public class MetadataIntegrationTests
         </MetaDataObject>
         """;
 
+    // DefinedTypes/ПрисоединенныйФайл.xml
+    private const string DefinedTypeXml = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.18">
+            <DefinedType uuid="dddd1111-2222-3333-4444-555555555555">
+                <Properties>
+                    <Name>ПрисоединенныйФайл</Name>
+                    <Type>
+                        <Types>Строка</Types>
+                        <Types>Число</Types>
+                    </Type>
+                </Properties>
+            </DefinedType>
+        </MetaDataObject>
+        """;
+
     private static string CreateProject(bool withMetadata)
     {
         var dir = Path.Combine(Path.GetTempPath(), "mdtest_" + Guid.NewGuid().ToString("N"));
@@ -189,6 +205,7 @@ public class MetadataIntegrationTests
             WriteFile(dir, "Enums/СтатусыЗаказовКлиентов.xml", EnumStatusesXml);
             WriteFile(dir, "AccumulationRegisters/ТоварыНаСкладах.xml", AccumRegisterXml);
             WriteFile(dir, "ChartsOfCharacteristicTypes/ДополнительныеРеквизитыИСведения.xml", ChartOfCharacteristicTypesXml);
+            WriteFile(dir, "DefinedTypes/ПрисоединенныйФайл.xml", DefinedTypeXml);
         }
         return dir;
     }
@@ -575,5 +592,29 @@ public class MetadataIntegrationTests
     КонецФункции
     """, withMetadata: true);
         Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void DefinedType_In_Annotation_ResolvesToUnion()
+    {
+        // ОпределяемыйТип.ПрисоединенныйФайл → union(Строка, Число).
+        var diags = AnalyzeWithMetadata("""
+    Функция F(В: ОпределяемыйТип.ПрисоединенныйФайл): Строка | Число
+        Возврат В;
+    КонецФункции
+    """, withMetadata: true);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void DefinedType_In_Annotation_RejectsIncompatible()
+    {
+        // union(Строка, Число) несовместим с Булево → Error.
+        var diags = AnalyzeWithMetadata("""
+    Функция F(В: ОпределяемыйТип.ПрисоединенныйФайл): Булево
+        Возврат В;
+    КонецФункции
+    """, withMetadata: true);
+        Assert.Contains(diags, d => d.Severity == DiagnosticSeverity.Error);
     }
 }

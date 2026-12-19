@@ -76,4 +76,18 @@ public static class MetadataTypeMapper
 
         return Type.Unknown;
     }
+
+    /// <summary>
+    /// Маппинг имени типа из определяемого типа (DefinedType): <c>cfg:CatalogRef.X</c>,
+    /// <c>v8:ValueStorage</c>, <c>xs:string</c>, либо простое имя (<c>Строка</c>,
+    /// <c>СправочникСсылка.X</c>). <c>cfg:*</c>/<c>v8:*</c>/<c>xs:*</c> — через
+    /// <see cref="MapSingle"/>; простые имена — через <see cref="TypeConversion.FromName"/>.
+    /// </summary>
+    public static Type MapTypeName(string typeName)
+    {
+        if (string.IsNullOrEmpty(typeName)) return Type.Unknown;
+        var mapped = MapSingle(typeName);
+        if (mapped is not UnknownType) return mapped;
+        return TypeConversion.FromName(typeName);
+    }
 }

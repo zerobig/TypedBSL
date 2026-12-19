@@ -465,4 +465,37 @@ public class ProjectPipelineTests
         // потом пользовательские модули, чтобы `Экспорт`-функции лямбд были доступны)
         Assert.StartsWith("__typedbsl_runtime_", result.Modules[0].Name);
     }
+
+    [Fact]
+    public void DefinedType_In_Project_ResolvesToUnion()
+    {
+        using var p = new TempProject("""
+        { "version": 1, "modules": [
+            { "file": "A.tbsl", "name": "A" }
+        ] }
+        """);
+        p.Write("A.tbsl", """
+        Функция F(В: Массив<ОпределяемыйТип.ПрисоединенныйФайл>) Экспорт
+        КонецФункции
+        """);
+        p.Write("Configuration.xml",
+            "<MetaDataObject xmlns=\"http://v8.1c.ru/8.3/MDClasses\"><Configuration/></MetaDataObject>");
+        p.Write("DefinedTypes/ПрисоединенныйФайл.xml", """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.18">
+            <DefinedType uuid="dddd1111-2222-3333-4444-555555555555">
+                <Properties>
+                    <Name>ПрисоединенныйФайл</Name>
+                    <Type>
+                        <Types>Строка</Types>
+                        <Types>СправочникСсылка.ПрисоединенныеФайлы</Types>
+                    </Type>
+                </Properties>
+            </DefinedType>
+        </MetaDataObject>
+        """);
+
+        var result = new ProjectPipeline().Run(p.ManifestPath);
+        Assert.False(result.HasErrors, string.Join("; ", result.Diagnostics));
+    }
 }

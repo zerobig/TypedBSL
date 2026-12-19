@@ -331,6 +331,130 @@ public class TypeInferenceTests
         Assert.Empty(diags);
     }
 
+    // ───────────── P4-24b: forward reference (служебные — ниже экспортных) ─────────────
+
+    [Fact]
+    public void Return_Type_Inferred_Forward_Reference_Helper_Below()
+    {
+        // В 1С служебные функции лежат ПОД экспортными: вызов идёт «вверх» по
+        // тексту модуля. Тип возврата Помощник выводится до проверки Основной.
+        var diags = Analyze("""
+        Функция Основная()
+            Возврат Помощник();
+        КонецФункции
+
+        Функция Помощник()
+            Возврат 42;
+        КонецФункции
+
+        Б: Строка = Основная();
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Cannot assign"));
+    }
+
+    [Fact]
+    public void Return_Type_Inferred_Forward_Reference_Matches_Number()
+    {
+        var diags = Analyze("""
+        Функция Основная()
+            Возврат Помощник();
+        КонецФункции
+
+        Функция Помощник()
+            Возврат 42;
+        КонецФункции
+
+        Б: Число = Основная();
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Return_Type_Inferred_Forward_Reference_Chain()
+    {
+        // Цепочка вызовов «вверх»: Основная → Средняя → Помощник, все без аннотаций.
+        var diags = Analyze("""
+        Функция Основная()
+            Возврат Средняя();
+        КонецФункции
+
+        Функция Средняя()
+            Возврат Помощник();
+        КонецФункции
+
+        Функция Помощник()
+            Возврат "s";
+        КонецФункции
+
+        Б: Число = Основная();
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Cannot assign"));
+    }
+
+    [Fact]
+    public void Return_Type_Inferred_Forward_Reference_Keeps_Optional_Params()
+    {
+        // Служебная функция без аннотации возврата объявлена НИЖЕ; вызов выше
+        // пропускает optional-параметр — счётчик optional не должен потеряться
+        // при подстановке выведенного типа возврата в сигнатуру.
+        var diags = Analyze("""
+        Функция Вызывающая(): Число
+            Возврат Помощник(1, );
+        КонецФункции
+
+        Функция Помощник(А: Число, Б: Число = 2)
+            Возврат А + Б;
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Return_Type_Inferred_Mutual_Recursion_Terminates()
+    {
+        // Взаимная рекурсия без аннотаций: fixpoint обязан сойтись (не зациклиться),
+        // типы выводятся по «Возврат 0».
+        var diags = Analyze("""
+        Функция А(Н: Число)
+            Если Н > 0 Тогда
+                Возврат Б(Н - 1);
+            КонецЕсли;
+            Возврат 0;
+        КонецФункции
+
+        Функция Б(Н: Число)
+            Если Н > 0 Тогда
+                Возврат А(Н - 1);
+            КонецЕсли;
+            Возврат 0;
+        КонецФункции
+
+        В: Строка = А(1);
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Cannot assign"));
+    }
+
+    [Fact]
+    public void Return_Type_Inferred_Silent_Pass_Does_Not_Duplicate_Diagnostics()
+    {
+        // Тихий проход вывода типов не должен добавлять диагностик: каждая
+        // ошибка тела функции репортируется ровно один раз (основным проходом).
+        var diags = Analyze("""
+        Функция Основная()
+            Возврат Помощник();
+        КонецФункции
+
+        Функция Помощник()
+            Х: Число = "s";
+            Возврат 1;
+        КонецФункции
+        """);
+        Assert.Equal(1, diags.Count(d => d.Message.Contains("Cannot assign")));
+    }
+
 
     // ───────────── Тип параметра из значения по умолчанию ─────────────
 

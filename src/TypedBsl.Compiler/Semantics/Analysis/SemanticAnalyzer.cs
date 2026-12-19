@@ -144,16 +144,24 @@ public sealed partial class SemanticAnalyzer
     public IReadOnlyList<Diagnostic> Analyze(ModuleAst module)
     {
         _diagnostics.Clear();
-        _typeTable.Clear();
-        _scopeList.Clear();
-        _scopeListSorted = null;
-        _recordMethodCalls.Clear();
-        _crossModuleRecords.NewExprQualifiedNames.Clear();
-        _crossModuleRecords.EtoTipZnchIdentifiers.Clear();
-        _tableSnapshots.Clear();
+        ClearCheckState();
         _currentModuleName = module.ModuleName;
         _moduleScope = new Scope();
         CollectModuleDeclarations(module);
+
+        // P4-24b: предварительный (тихий) fixpoint-вывод типов возврата Функций
+        // без аннотации — до основного прохода. Основной проход идёт по тексту
+        // модуля сверху вниз, поэтому без него вызываемая функция, объявленная
+        // НИЖЕ вызывающей (обычный стиль 1С: служебные — под экспортными), была
+        // бы видна как Unknown. Диагностики тихого прохода отбрасываются: всё,
+        // что он «увидел», основной проход увидит заново, уже с выведенными
+        // типами (а его собственные ошибки — по одному разу).
+        var diagMark = _diagnostics.Count;
+        InferReturnTypes(module);
+        if (_diagnostics.Count > diagMark)
+            _diagnostics.RemoveRange(diagMark, _diagnostics.Count - diagMark);
+        ClearCheckState();
+
         foreach (var f in module.Declarations) CheckFunction(f);
         ResetFlowHints();
 
@@ -163,6 +171,24 @@ public sealed partial class SemanticAnalyzer
 
         SortScopeList();
         return _diagnostics.ToArray();
+    }
+
+    /// <summary>
+    /// Сброс состояния, накопленного проходом <see cref="CheckFunction"/>:
+    /// таблица типов узлов (hover/completion), список scope'ов (P5-23), вызовы
+    /// методов record'ов, cross-module использования и снимки табличных
+    /// подсказок. Нужен дважды: в начале <see cref="Analyze"/> и после тихого
+    /// вывода типов возврата (P4-24b), чтобы основной проход начал с чистого листа.
+    /// </summary>
+    private void ClearCheckState()
+    {
+        _typeTable.Clear();
+        _scopeList.Clear();
+        _scopeListSorted = null;
+        _recordMethodCalls.Clear();
+        _crossModuleRecords.NewExprQualifiedNames.Clear();
+        _crossModuleRecords.EtoTipZnchIdentifiers.Clear();
+        _tableSnapshots.Clear();
     }
 
     private void SortScopeList()
@@ -367,11 +393,66 @@ public sealed partial class SemanticAnalyzer
         _typeDescriptions.Clear();
     }
 
-    private void CheckFunction(FuncDeclAst f)
+    /// <summary>
+    /// P4-24b: тихий fixpoint-вывод типов возврата Функций без явной аннотации
+    /// <b>до</b> основного прохода (по образцу fixpoint'а методов Records, P1-3).
+    ///
+    /// <see cref="CheckFunction"/> идёт по тексту модуля сверху вниз и применяет
+    /// выведенный тип возврата (<see cref="ApplyInferredReturnType"/>) сразу после
+    /// тела функции. Поэтому вызываемая функция, объявленная НИЖЕ вызывающей,
+    /// видна как <c>Unknown</c>, и вывод не срабатывает. В 1С это обычный стиль:
+    /// служебные функции и процедуры — под экспортными.
+    ///
+    /// Каждая итерация только уточняет тип (Unknown не затирает известный, а
+    /// объединение альтернатив растёт), поэтому процесс сходится. Предел —
+    /// «число функций + 1» итераций (столько шагов у самой длинной цепочки
+    /// вызовов) плюс подтверждающая итерация, на которой изменений уже нет.
+    /// </summary>
+    private void InferReturnTypes(ModuleAst module)
+    {
+        var candidates = new List<FuncDeclAst>();
+        foreach (var f in module.Declarations)
+            if (f.IsFunction && f.ReturnType is null) candidates.Add(f);
+        if (candidates.Count == 0) return;
+
+        // Направление обхода чередуется: в 1С служебные функции лежат НИЖЕ
+        // вызывающих, поэтому первый проход идёт по тексту вверх (от конца
+        // модуля) — для типичного модуля типы выводятся за одну итерацию.
+        // Если же модуль написан «сверху вниз» (калька выше вызывающей), типы
+        // добирает парный проход в прямом порядке.
+        var reverse = true;
+        for (var iter = 0; iter <= candidates.Count + 1; iter++)
+        {
+            var changed = false;
+            if (reverse)
+            {
+                for (var i = candidates.Count - 1; i >= 0; i--)
+                    changed |= CheckFunction(candidates[i], inferenceOnly: true);
+            }
+            else
+            {
+                foreach (var f in candidates)
+                    changed |= CheckFunction(f, inferenceOnly: true);
+            }
+            if (!changed) break;
+            reverse = !reverse;
+        }
+    }
+
+    /// <summary>
+    /// Проверка тела функции. Возвращает <c>true</c>, если выведенный тип
+    /// возврата (Функция без явной аннотации) изменился — используется
+    /// fixpoint'ом <see cref="InferReturnTypes"/>.
+    ///
+    /// <paramref name="inferenceOnly"/> — «тихий» проход (P4-24b): без
+    /// дублирующих диагностик и lint-правил; накопленное состояние
+    /// (типы узлов, scope'ы, снимки) сбрасывает <see cref="ClearCheckState"/>.
+    /// </summary>
+    private bool CheckFunction(FuncDeclAst f, bool inferenceOnly = false)
     {
         ResetFlowHints();
 
-        var scope = BuildFunctionScope(f, emitDiagnostics: true);
+        var scope = BuildFunctionScope(f, emitDiagnostics: !inferenceOnly);
         _scopeList.Add((f.Span, scope));
         var typeVars = new HashSet<string>(f.GenericParamsOrEmpty, StringComparer.Ordinal);
         var typeVarBounds = ResolveGenericBounds(f);
@@ -389,13 +470,16 @@ public sealed partial class SemanticAnalyzer
             : null;
 
         CheckBlock(f.Body, scope, returnType);
-        SaveTableSnapshot(scope);
-        FinalizeArrayElementHints();
+        if (!inferenceOnly)
+        {
+            SaveTableSnapshot(scope);
+            FinalizeArrayElementHints();
+        }
 
-        if (f.IsFunction && !hasExplicitReturn)
-            ApplyInferredReturnType(f);
+        var changed = f.IsFunction && !hasExplicitReturn && ApplyInferredReturnType(f);
 
-        if (_lint) CheckFunctionLint(f, returnType);
+        if (_lint && !inferenceOnly) CheckFunctionLint(f, returnType);
+        return changed;
     }
 
     /// <summary>
@@ -419,21 +503,29 @@ public sealed partial class SemanticAnalyzer
     /// <c>Возврат X</c>. Обновляет тип функции в <see cref="_moduleScope"/>,
     /// чтобы вызовы (<c>Б = А()</c>) видели выведенный тип. Если нет ни одного
     /// <c>Возврат X</c> — тип остаётся <see cref="Type.Unknown"/>.
+    ///
+    /// Возвращает <c>true</c>, если тип возврата в самом деле изменился
+    /// (нужно fixpoint'у <see cref="InferReturnTypes"/>: Unknown не затирает
+    /// уже известный тип, повторный вывод того же типа — не изменение).
     /// </summary>
-    private void ApplyInferredReturnType(FuncDeclAst f)
+    private bool ApplyInferredReturnType(FuncDeclAst f)
     {
         var known = _inferredReturnTypes?
             .Where(t => t is not UnknownType)
             .ToList();
-        if (known is null || known.Count == 0) return;
+        if (known is null || known.Count == 0) return false;
 
         var inferred = UnionType.Normalize(known);
-        if (inferred is UnknownType) return;
+        if (inferred is UnknownType) return false;
 
         var sym = _moduleScope.Lookup(f.Name);
-        if (sym?.Type is FunctionType existing)
-            _moduleScope.Shadow(f.Name,
-                new FunctionType(existing.Parameters, inferred), SymbolKind.Function);
+        if (sym?.Type is not FunctionType existing) return false;
+        if (existing.Return.Equals(inferred)) return false;
+
+        _moduleScope.Shadow(f.Name,
+            new FunctionType(existing.Parameters, inferred, existing.OptionalCount),
+            SymbolKind.Function);
+        return true;
     }
 
     /// <summary>

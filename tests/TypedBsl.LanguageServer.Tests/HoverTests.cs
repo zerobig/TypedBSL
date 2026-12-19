@@ -129,6 +129,29 @@ public class HoverTests
     }
 
     [Fact]
+    public async Task Hover_On_Variable_From_Forward_Referenced_Function_Shows_Inferred_Type()
+    {
+        // P4-24b: служебная функция объявлена НИЖЕ вызывающей (стиль 1С) — тип её
+        // возврата выводится fixpoint'ом до проверки вызывающей функции.
+        var h = new LspTestHarness();
+        h.Open("""
+        Функция Экспортная(): Число
+            Данные = Помощник();
+            Возврат Данные;
+        КонецФункции
+
+        Функция Помощник()
+            Возврат 42;
+        КонецФункции
+        """);
+        // "Данные" в `Данные = Помощник();` — line 2 (LSP 1), col 4.
+        var hover = await h.HoverAtAsync(1, 4);
+        var text = hover.Markdown();
+        Assert.NotNull(text);
+        Assert.Contains("Number", text);
+    }
+
+    [Fact]
     public async Task Hover_On_Platform_Constructor_Shows_Signature()
     {
         var h = new LspTestHarness();

@@ -418,4 +418,29 @@ public class CompletionTests
         Assert.DoesNotContain("Сумма", secondLabels);
     }
 
+    [Fact]
+    public async Task Completion_After_Variable_From_Forward_Referenced_Function_Returns_Fields()
+    {
+        // P4-24b: служебная функция объявлена НИЖЕ вызывающей (обычный стиль 1С),
+        // но её тип возврата уже выведен fixpoint'ом — поля Record видны.
+        var h = new LspTestHarness();
+        h.Open("""
+        Record Point(X: Число, Y: Число) Экспорт
+
+        Функция Экспортная() Экспорт
+            Точка = СоздатьТочку();
+            Точка.
+        КонецФункции
+
+        Функция СоздатьТочку()
+            Возврат Новый Point(1, 2);
+        КонецФункции
+        """);
+        // `    Точка.` — 10 символов, cursor после точки (LSP 4, 10).
+        var list = await h.CompletionAtAsync(4, 10);
+        var labels = Labels(list);
+        Assert.Contains("X", labels);
+        Assert.Contains("Y", labels);
+    }
+
 }

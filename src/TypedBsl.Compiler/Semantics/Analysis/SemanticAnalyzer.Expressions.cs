@@ -813,6 +813,26 @@ public sealed partial class SemanticAnalyzer
 
     private Type TypeOfBinary(BinaryExprAst b, Scope scope)
     {
+        // Compound condition: правая часть видит narrowing от левой части.
+        //   `X <> Неопределено И X.Поле ...`   — прямой guard.
+        //   `X = Неопределено ИЛИ X.Поле ...`  — инвертированный guard (правая
+        //     часть выполняется только когда левая FALSE). Аналог C#/TS.
+        if (b.Op is BinaryOp.And or BinaryOp.Or)
+        {
+            var guard = MatchTypeGuard(b.Left, scope);
+            if (guard is { } g)
+            {
+                var effective = b.Op == BinaryOp.And
+                    ? g
+                    : (g.VarName, g.GuardType, Negated: !g.Negated, g.Kind);
+                var narrowed = new NarrowScope(scope);
+                ApplyGuard(narrowed, effective, EmptyNarrowings, scope);
+                TypeOf(b.Left, scope);
+                TypeOf(b.Right, narrowed);
+                return Type.Boolean;
+            }
+        }
+
         var l = TypeOf(b.Left, scope);
         var r = TypeOf(b.Right, scope);
 

@@ -77,6 +77,7 @@
 | P2-7a | ✅ **Platform-методы: имена параметров + русские имена типов в LSP** | `PlatformType` несёт `MethodInfo` (`PlatformMethod`). Signature help показывает `ИмяРеквизита: Строка, ЗначениеРеквизита: Любое`, а не `a0: String, a1: ?`. |
 | P2-3b | **Intrinsics на `MapType`** | `.Преобразовать(pair => …)`, `.Фильтр(…)`, `.Свернуть(…)` на `Соответствие<K, V>` (сейчас — только `Для Каждого` + аккумулирование в `Массив`). |
 | P2-1f | ✅ **Platform-type narrowing** | `ТипЗнч(X) = Тип("Запрос")` / `<>` распознаётся в `MatchTypeGuard` → сужение до `NamedType`/`PlatformType`/primitive. |
+| P2-1g | ✅ **Narrowing в compound condition (`И`/`ИЛИ`)** | `X <> Неопределено И X.Поле` и `X = Неопределено ИЛИ X.Поле` — правая часть видит сужение от левой (`TypeOfBinary` → `MatchTypeGuard` + `NarrowScope`; для `ИЛИ` guard инвертируется, т.к. правая часть выполняется когда левая FALSE). Аналог control-flow в C#/TS. |
 | P2-2y | **Platform-types в patterns** | `Когда Запрос => …` для `X: Запрос \| Массив`. Требует `ТипЗнч(X) = Тип("Запрос")` в desugar. |
 | P2-4 | **Client-context record methods** | Методы Records в `&НаКлиенте` (сейчас работают только конструкторы, helper'ы эмитятся в серверный контекст). Fixpoint по контекстам, per-context helpers. |
 | P2-5 | **Cross-module field-functions** | `H.F(args)` где `H` — field из другого модуля. |

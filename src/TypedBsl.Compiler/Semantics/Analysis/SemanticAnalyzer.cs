@@ -222,6 +222,34 @@ public sealed partial class SemanticAnalyzer
         return d;
     }
 
+    /// <summary>
+    /// P4-25: поиск <b>переменной</b> (не метода) по имени. В 1С позиция имени
+    /// различает сущности: <c>Р = …</c> — присваивание переменной, <c>Р(…)</c> —
+    /// вызов метода, поэтому переменная и функция модуля могут носить одно имя
+    /// (<c>Р = Р(…)</c> — обычный приём, в т.ч. в БСП). В позиции переменной
+    /// символ-функция в поиске не участвует.
+    /// </summary>
+    private static Symbol? LookupVariable(Scope scope, string name)
+    {
+        for (var s = scope; s is not null; s = s.Parent)
+            if (s.LookupLocal(name) is { Kind: not SymbolKind.Function } sym)
+                return sym;
+        return null;
+    }
+
+    /// <summary>
+    /// P4-25: поиск <b>функции модуля</b> по имени в обход затеняющих её
+    /// переменных/параметров (см. <see cref="LookupVariable"/>). Нужен для
+    /// вызова <c>Р(…)</c> после <c>Р = Р()</c>: переменная вызов не перехватывает.
+    /// </summary>
+    private static Symbol? LookupFunction(Scope scope, string name)
+    {
+        for (var s = scope; s is not null; s = s.Parent)
+            if (s.LookupLocal(name) is { Kind: SymbolKind.Function } fn)
+                return fn;
+        return null;
+    }
+
     // ───────────── Collection pass ─────────────
 
     private static readonly HashSet<string> ReservedFunctionNames
@@ -372,7 +400,12 @@ public sealed partial class SemanticAnalyzer
                 : Type.Undefined;
             var ft = new FunctionType(paramTypes, returnType, CountOptionalParams(f));
             if (!_moduleScope.TryDeclare(f.Name, ft, SymbolKind.Function))
-                Error(f.Span, $"Duplicate function '{f.Name}'");
+                Error(f.Span,
+                    _moduleScope.LookupLocal(f.Name)?.Kind == SymbolKind.Variable
+                        // P4-25: на верхнем уровне модуля переменная и метод делят
+                        // одно пространство имён (`Р: Соответствие = Р();` + `Функция Р()`).
+                        ? $"Имя функции '{f.Name}' совпадает с именем переменной модуля."
+                        : $"Duplicate function '{f.Name}'");
         }
     }
 
@@ -676,9 +709,12 @@ public sealed partial class SemanticAnalyzer
                 // block-лямбды `{ Y: Число = …; }` LetDesugar оставляет
                 // VarDeclStmtAst на месте, а direct-analyze (без desugar) — везде.
                 // Объявляем, если ещё нет: повтор из LocalVars — no-op.
-                if (scope.Lookup(vd.Decl.Name) is null)
-                    scope.TryDeclare(vd.Decl.Name,
-                        ResolveTypeRef(vd.Decl.Type, scope), SymbolKind.Variable);
+                // P4-25: одноимённая функция модуля не мешает объявить переменную.
+                if (LookupVariable(scope, vd.Decl.Name) is null
+                    && !scope.TryDeclare(vd.Decl.Name,
+                        ResolveTypeRef(vd.Decl.Type, scope), SymbolKind.Variable))
+                    Error(vd.Decl.NameSpan ?? vd.Span,
+                        $"Имя переменной '{vd.Decl.Name}' совпадает с именем функции модуля.");
                 break;
             case LetStmtAst let:
                 CheckLet(let, scope);
@@ -837,8 +873,12 @@ public sealed partial class SemanticAnalyzer
         if (!IsCompatible(declared, valueType))
             TypeErrorOrWarn(let.Initializer.Span,
                 $"Cannot assign '{valueType}' to '{declared}'");
-        if (scope.Lookup(let.Name) is null)
-            scope.TryDeclare(let.Name, declared, SymbolKind.Variable);
+        // P4-25: одноимённая функция модуля не мешает объявить переменную
+        // (в позиции переменной метод не участвует, см. LookupVariable).
+        if (LookupVariable(scope, let.Name) is null
+            && !scope.TryDeclare(let.Name, declared, SymbolKind.Variable))
+            Error(let.Span,
+                $"Имя переменной '{let.Name}' совпадает с именем функции модуля.");
     }
 
     private void CheckAssignment(AssignmentStmtAst a, Scope scope)
@@ -851,12 +891,23 @@ public sealed partial class SemanticAnalyzer
         }
 
         var valueType = TypeOf(a.Value, scope);
+        // P4-25: цель присваивания — ПЕРЕМЕННАЯ; символ-функция модуля в этой
+        // роли не участвует (`Р = Р(...)`: слева новая локальная переменная,
+        // справа — вызов одноимённой функции).
         var targetSymbol = a.Target is IdentifierExprAst idTarget
-            ? scope.Lookup(idTarget.Name) : null;
+            ? LookupVariable(scope, idTarget.Name) : null;
 
         if (a.Target is IdentifierExprAst id && targetSymbol is null)
         {
-            scope.TryDeclare(id.Name, valueType, SymbolKind.Variable);
+            // Одноимённая функция модуля не мешает объявить локальную переменную:
+            // она её затеняет. А на верхнем уровне модуля затенять нечем —
+            // переменная модуля и метод делят одно пространство имён.
+            if (!scope.TryDeclare(id.Name, valueType, SymbolKind.Variable))
+            {
+                Error(id.Span,
+                    $"Имя переменной '{id.Name}' совпадает с именем функции модуля.");
+                return;
+            }
             _typeTable[id.Span] = valueType;  // hover на `Запрос` в `Запрос = Новый Запрос`
             if (valueType is NamedType { QualifiedName: "Массив" })
                 RecordArrayVariableSpan(id.Name, id.Span);

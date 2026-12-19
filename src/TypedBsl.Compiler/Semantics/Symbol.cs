@@ -34,6 +34,14 @@ public class Scope
     public Symbol? Lookup(string name)
         => _symbols.TryGetValue(name, out var s) ? s : Parent?.Lookup(name);
 
+    /// <summary>
+    /// Символ, объявленный непосредственно в этом scope (без parent'ов).
+    /// Нужен, когда символы разных видов ищутся по отдельности: в 1С
+    /// одноимённые переменная и метод модуля не конфликтуют (P4-25).
+    /// </summary>
+    public Symbol? LookupLocal(string name)
+        => _symbols.TryGetValue(name, out var s) ? s : null;
+
     /// <summary>Все символы, объявленные непосредственно в этом scope (без parent'ов).</summary>
     public IEnumerable<Symbol> AllSymbols() => _symbols.Values;
 }

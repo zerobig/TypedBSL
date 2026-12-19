@@ -1054,6 +1054,17 @@ public sealed partial class SemanticAnalyzer
         }
 
         // 5. Прочие targets (лямбда, и т.п.)
+        // P4-25: переменная с именем функции модуля (`Р = Р(...)`) вызов не
+        // перехватывает — в 1С `Р(...)` всегда вызов метода (функций как значений
+        // нет). Переменная с типом-функцией (лямбда) — перехватывает, её и зовём.
+        if (c.Target is IdentifierExprAst calleeId
+            && scope.Lookup(calleeId.Name)?.Type is not FunctionType
+            && LookupFunction(scope, calleeId.Name)?.Type is FunctionType moduleFn)
+        {
+            _typeTable[c.Target.Span] = moduleFn;   // hover на имени вызова
+            return CheckFunctionCallArgs(moduleFn, c.Arguments, scope, c.Span);
+        }
+
         var targetType = TypeOf(c.Target, scope);
         if (targetType is not FunctionType targetFn)
         {

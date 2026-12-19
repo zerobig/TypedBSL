@@ -56,6 +56,45 @@ public sealed partial class SemanticAnalyzer
         new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
+    /// P2-8: колонки переменных типа <c>ТаблицаЗначений</c>, известные из
+    /// <c>ТЗ.Колонки.Добавить("Имя", ОписаниеТипов(...))</c> / <c>Вставить(...)</c>
+    /// (аналог <see cref="_arrayElementHints"/> для массивов). Ключ — имя
+    /// переменной-таблицы, значение — имя колонки → тип.
+    /// </summary>
+    private readonly Dictionary<string, Dictionary<string, Type>> _tableColumns =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// P2-8: переменные-таблицы, для которых набор колонок считается <b>полным</b>
+    /// (известны все колонки): таблица создана через <c>Новый ТаблицаЗначений</c>
+    /// в этой функции, все <c>Колонки.Добавить/Вставить/Удалить</c> — с
+    /// литеральными именами, и таблица не «утекла» (не передавалась в вызовы,
+    /// не присваивалась другой переменной). Только для таких таблиц присваивание
+    /// в неизвестную колонку — диагностика «не имеет колонки»; иначе — молчим,
+    /// чтобы не давать ложных срабатываний (колонки могли добавить извне).
+    /// </summary>
+    private readonly HashSet<string> _tableColumnsClosed =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// P2-8: переменная-строка таблицы значений → имя переменной-таблицы:
+    /// <c>Стр = ТЗ.Добавить()</c> → <c>"Стр" → "ТЗ"</c>. По этой связи
+    /// <c>Стр.Сумма</c> получает тип колонки (в <c>СтрокаТаблицыЗначений</c>
+    /// колонки — wildcard <c>&lt;Имя колонки&gt;: Любое</c>).
+    /// </summary>
+    private readonly Dictionary<string, string> _rowOwners =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// P2-8: переменные с <c>ОписаниеТипов</c>:
+    /// <c>Описание = Новый ОписаниеТипов("Число", ...)</c> → <c>"Описание" → Число</c>.
+    /// Используется, когда описание типа передаётся в <c>Колонки.Добавить</c>
+    /// через переменную.
+    /// </summary>
+    private readonly Dictionary<string, Type> _typeDescriptions =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// Типы возвращаемых значений, собранные для вывода типа Функции без явной
     /// аннотации возврата. <c>null</c> — не собираем (аннотация задана, либо это
     /// Процедура). После анализа `CheckBlock` union этих типов становится типом
@@ -96,8 +135,7 @@ public sealed partial class SemanticAnalyzer
         _moduleScope = new Scope();
         CollectModuleDeclarations(module);
         foreach (var f in module.Declarations) CheckFunction(f);
-        _arrayElementHints.Clear();
-        _arrayVariableSpans.Clear();
+        ResetFlowHints();
 
         CheckBlock(module.TopLevelStatements, _moduleScope, Type.Undefined);
         FinalizeArrayElementHints();
@@ -293,10 +331,24 @@ public sealed partial class SemanticAnalyzer
 
     // ───────────── Check pass ─────────────
 
-    private void CheckFunction(FuncDeclAst f)
+    /// <summary>
+    /// Сброс flow-подсказок (`_arrayElementHints` / `_tableColumns` / `_rowOwners` /
+    /// `_typeDescriptions`): у каждой функции (и у top-level) свой контекст —
+    /// переменные и их типы не перетекают между функциями.
+    /// </summary>
+    private void ResetFlowHints()
     {
         _arrayElementHints.Clear();
         _arrayVariableSpans.Clear();
+        _tableColumns.Clear();
+        _tableColumnsClosed.Clear();
+        _rowOwners.Clear();
+        _typeDescriptions.Clear();
+    }
+
+    private void CheckFunction(FuncDeclAst f)
+    {
+        ResetFlowHints();
 
         var scope = BuildFunctionScope(f, emitDiagnostics: true);
         _scopeList.Add((f.Span, scope));
@@ -489,7 +541,22 @@ public sealed partial class SemanticAnalyzer
         _scopeList.Add((stmt.Span, scope));
         switch (stmt)
         {
-            case VarDeclStmtAst:
+            case VarDeclStmtAst vd:
+                // Обычно объявления подняты в LocalVars (LetDesugarPass), но внутри
+                // block-лямбды `{ Y: Число = …; }` LetDesugar оставляет
+                // VarDeclStmtAst на месте, а direct-analyze (без desugar) — везде.
+                // Объявляем, если ещё нет: повтор из LocalVars — no-op.
+                if (scope.Lookup(vd.Decl.Name) is null)
+                    scope.TryDeclare(vd.Decl.Name,
+                        ResolveTypeRef(vd.Decl.Type, scope), SymbolKind.Variable);
+                break;
+            case LetStmtAst let:
+                CheckLet(let, scope);
+                break;
+            case BlockStmtAst nested:
+                // Вложенный блок (block-лямбда: LetDesugar оборачивает `let` в
+                // BlockStmtAst; также if/else-ветки как statement).
+                CheckBlock(nested, scope, returnType);
                 break;
             case AssignmentStmtAst a:
                 CheckAssignment(a, scope);
@@ -575,6 +642,16 @@ public sealed partial class SemanticAnalyzer
                     var iterScope = new NarrowScope(scope);
                     iterScope.Shadow(fe.Variable, elemType, SymbolKind.Variable);
                     _typeTable[fe.VariableSpan] = elemType;   // hover на переменной цикла
+
+                    // P2-8: `Для Каждого Стр Из ТЗ Цикл` — переменная цикла есть
+                    // строка таблицы значений (колонки — из этой же таблицы).
+                    // Иначе — снимаем прежнюю связь (переменная переиспользована
+                    // в цикле по другой коллекции).
+                    if (fe.In is IdentifierExprAst tableIn && IsTableOfValuesVar(tableIn.Name, scope))
+                        _rowOwners[fe.Variable] = tableIn.Name;
+                    else
+                        _rowOwners.Remove(fe.Variable);
+
                     CheckBlock(fe.Body, iterScope, returnType);
                     break;
                 }
@@ -616,6 +693,24 @@ public sealed partial class SemanticAnalyzer
 
     // ───────────── Assignment ─────────────
 
+    /// <summary>
+    /// <c>X: T = expr;</c> — объявление с инициализацией. В штатном пайплайне
+    /// <c>LetDesugarPass</c> разворачивает его в <c>Перем X: T;</c> + <c>X = expr;</c>
+    /// до семантики; сюда попадает только при прямом вызове
+    /// <see cref="Analyze"/> на не-desugar'енном модуле (тесты, будущие
+    /// потребители API). Ведём себя так же: проверяем совместимость и объявляем.
+    /// </summary>
+    private void CheckLet(LetStmtAst let, Scope scope)
+    {
+        var declared = ResolveTypeRef(let.Type, scope);
+        var valueType = TypeOf(let.Initializer, scope, declared);
+        if (!IsCompatible(declared, valueType))
+            TypeErrorOrWarn(let.Initializer.Span,
+                $"Cannot assign '{valueType}' to '{declared}'");
+        if (scope.Lookup(let.Name) is null)
+            scope.TryDeclare(let.Name, declared, SymbolKind.Variable);
+    }
+
     private void CheckAssignment(AssignmentStmtAst a, Scope scope)
     {
         // X.f = v — поле структуры
@@ -635,9 +730,16 @@ public sealed partial class SemanticAnalyzer
             _typeTable[id.Span] = valueType;  // hover на `Запрос` в `Запрос = Новый Запрос`
             if (valueType is NamedType { QualifiedName: "Массив" })
                 RecordArrayVariableSpan(id.Name, id.Span);
+            RecordTableHints(id.Name, a.Value, scope);
 
             return;
         }
+
+        // Переприсваивание существующей переменной: тоже обновляем flow-подсказки
+        // (`Стр = ТЗ.Добавить()` после объявления, `Описание = Новый ОписаниеТипов(...)`).
+        if (a.Target is IdentifierExprAst reassigned)
+            RecordTableHints(reassigned.Name, a.Value, scope);
+
 
         var targetType = targetSymbol?.Type ?? TypeOf(a.Target, scope);
         if (IsCompatible(targetType, valueType)) return;
@@ -651,6 +753,33 @@ public sealed partial class SemanticAnalyzer
     {
         var objType = TypeOf(target.Target, scope);
         var valueType = TypeOf(value, scope);
+
+        // P2-8: колонка строки таблицы значений
+        // (`Стр = ТЗ.Добавить(); Стр.Сумма = "…"` → тип колонки Число).
+        if (target.Target is IdentifierExprAst rowVar
+            && _rowOwners.TryGetValue(rowVar.Name, out var rowTable)
+            && _tableColumns.TryGetValue(rowTable, out var rowTableColumns))
+        {
+            if (rowTableColumns.TryGetValue(target.Member, out var columnType))
+            {
+                if (columnType is not UnknownType
+                    && !TypeCompat.IsCompatible(columnType, valueType))
+                    TypeErrorOrWarn(value.Span,
+                        $"Нельзя присвоить '{valueType}' в колонку '{target.Member}' " +
+                        $"типа '{columnType}'");
+                return;
+            }
+
+            // Колонки таблицы известны полностью, а такой колонки нет: в 1С это
+            // ошибка времени выполнения («Поле объекта не обнаружено»).
+            if (_tableColumnsClosed.Contains(rowTable))
+            {
+                var colMsg = $"Таблица значений '{rowTable}' не имеет колонки '{target.Member}'.";
+                if (_strict) Error(target.Span, colMsg);
+                else Warn(target.Span, colMsg + " (non-strict: use --strict to fail on this)");
+                return;
+            }
+        }
 
         // Record: nominal-поля
         if (objType is RecordType rt)

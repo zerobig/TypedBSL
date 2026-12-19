@@ -746,7 +746,71 @@ public sealed partial class SemanticAnalyzer
             return result;
         }
 
+        // Платформенный тип с известным конструктором (platform-overrides.json →
+        // types.<Имя>.constructors): проверяем аргументы как у обычного вызова.
+        // Без этого аргументы `Новый ОписаниеТипов("Число", Новый КвалификаторыЧисла(...))`
+        // не анализировались вовсе — ни типов (hover), ни ошибок.
+        if (PlatformTypeRegistry.TryGet(typeName, out var ptInfo) && ptInfo.Constructors.Count > 0)
+            CheckConstructorArgs(ptInfo, n, scope);
+        else
+            foreach (var a in n.Arguments)
+                if (a is not null) TypeOf(a, scope);
+
         return new NamedType(typeName);
+    }
+
+    /// <summary>
+    /// Проверка аргументов <c>Новый X(...)</c> по данным конструктора
+    /// (<see cref="PlatformTypeInfo.Constructors"/>). Несколько конструкторов —
+    /// выбирается первый, которому подходят аргументы (overload-подбор, как в
+    /// <c>CheckFunctionCallArgs</c> — без TypeVar-унификации, конструкторы
+    /// платформы generic-параметров не имеют).
+    /// </summary>
+    private void CheckConstructorArgs(PlatformTypeInfo info, NewExprAst n, Scope scope)
+    {
+        var argTypes = new Type?[n.Arguments.Count];
+        for (var i = 0; i < n.Arguments.Count; i++)
+            if (n.Arguments[i] is { } arg) argTypes[i] = TypeOf(arg, scope);
+
+        var ctor = info.Constructors.FirstOrDefault(c => ConstructorAccepts(c, argTypes))
+                   ?? info.Constructors[0];
+        var ft = ctor.Type;
+
+        for (var i = 0; i < argTypes.Length; i++)
+        {
+            var actual = argTypes[i];
+            if (actual is null)
+            {
+                // Пропущенный аргумент: допустим только для optional-параметров.
+                if (i < ft.Parameters.Count - ft.OptionalCount)
+                    Error(n.Span,
+                        $"Параметр {i + 1} конструктора '{info.Name}' не может быть " +
+                        "пропущен — нет значения по умолчанию.");
+                continue;
+            }
+            if (i >= ft.Parameters.Count) continue;   // лишние аргументы не проверяем
+            var expected = ft.Parameters[i];
+            if (!TypeCompat.IsCompatible(expected, actual))
+                TypeErrorOrWarn(n.Arguments[i]!.Span,
+                    $"Argument {i + 1}: expected '{expected}', got '{actual}'");
+        }
+    }
+
+    private static bool ConstructorAccepts(PlatformConstructor ctor, IReadOnlyList<Type?> argTypes)
+    {
+        var ft = ctor.Type;
+        for (var i = 0; i < argTypes.Count; i++)
+        {
+            var actual = argTypes[i];
+            if (actual is null)
+            {
+                if (i < ft.Parameters.Count - ft.OptionalCount) return false;
+                continue;
+            }
+            if (i >= ft.Parameters.Count) return false;
+            if (!TypeCompat.IsCompatible(ft.Parameters[i], actual)) return false;
+        }
+        return true;
     }
 
     // ───────────── Lambda ─────────────

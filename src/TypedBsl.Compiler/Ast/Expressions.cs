@@ -22,5 +22,6 @@ public sealed record NewExprAst(
     QualifiedName? TypeName,
     ExprAst? TypeExpr,
     IReadOnlyList<ExprAst?> Arguments,
-    SourceSpan? TypeNameSpan = null) : ExprAst(Span);
+    SourceSpan? TypeNameSpan = null,
+    IReadOnlyList<SourceSpan>? ArgumentSeparators = null) : ExprAst(Span);
 public sealed record WaitExprAst(SourceSpan Span, ExprAst Operand) : ExprAst(Span);

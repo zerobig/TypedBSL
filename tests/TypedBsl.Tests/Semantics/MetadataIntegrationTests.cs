@@ -387,7 +387,7 @@ public class MetadataIntegrationTests
     {
         var diags = AnalyzeWithMetadata("""
         Функция F(X: СправочникСсылка.Номенклатура): Строка
-            Возврат X.Что-Угодно;
+            Возврат X.ЧтоУгодно;
         КонецФункции
         """, withMetadata: false);
         Assert.Empty(diags);

@@ -127,4 +127,22 @@ public class HoverTests
         Assert.NotNull(text);
         Assert.Contains("Employee", text);
     }
+
+    [Fact]
+    public async Task Hover_On_Platform_Constructor_Shows_Signature()
+    {
+        var h = new LspTestHarness();
+        h.Open("""
+        Процедура Тест()
+            Описание = Новый ОписаниеТипов("Число");
+        КонецПроцедуры
+        """);
+        // "ОписаниеТипов" на line 2 (LSP line 1), col 24 → курсор внутри NewExpr.
+        var hover = await h.HoverAtAsync(1, 24);
+        var text = hover.Markdown();
+        Assert.NotNull(text);
+        Assert.Contains("ОписаниеТипов(", text);
+        Assert.Contains("Типы", text);
+    }
 }
+

@@ -134,11 +134,16 @@ public class PlatformFunctionSemanticTests
     [Fact]
     public void Unknown_Function_Still_Returns_Unknown()
     {
+        // P2-13: имя не найдено ни в scope, ни в импортах, ни в платформенных
+        // функциях → диагностика «не найдена»; результат — Unknown
+        // (Unknown ⊑ любой тип, каскада ошибок совместимости нет).
         var diags = Analyze("""
         Перем X;
         X = ПолностьюНеизвестнаяФункция(5);
         """);
-        Assert.Empty(diags);   // Unknown ⊑ Unknown, no error
+        var d = Assert.Single(diags);
+        Assert.Equal(DiagnosticSeverity.Error, d.Severity);
+        Assert.Contains("ПолностьюНеизвестнаяФункция", d.Message);
     }
 
     [Fact]

@@ -144,7 +144,7 @@ public class PlatformTypesTests
     {
         var diags = Analyze("""
         Функция F(X: СправочникСсылка.Номенклатура): Число
-            Возврат X.Что-Угодно;
+            Возврат X.ЧтоУгодно;
         КонецФункции
         """);
         Assert.Empty(diags);

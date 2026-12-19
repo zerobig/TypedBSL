@@ -204,7 +204,7 @@ public class RecordMethodTests
         var r = RunCode("""
         Record Holder(X: Число, F: (Число) => Число)
             Функция Double(): Число
-                Возврат X * 2;
+                Возврат this.X * 2;
             КонецФункции
         КонецРекорда
 

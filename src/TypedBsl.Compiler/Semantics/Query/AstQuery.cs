@@ -237,7 +237,9 @@ public static class AstQuery
     /// Для signature help: cursor может быть после <c>(</c> или <c>,</c> — это
     /// не узел AST, <see cref="NodeAtPosition"/> вернёт null или не-CallExpr.
     /// Traversal ищет enclosing CallExpr. При нескольких (nested) — побеждает
-    /// самый глубокий (max StartColumn).
+    /// самый глубокий (наименьший span, см. <see cref="IsSmallerSpan"/>):
+    /// сравнение по одной колонке ломалось на многострочных вложенных вызовах
+    /// (<c>СтрШаблон(\n СтрДлина(|))</c> — внутренний начинается левее внешнего).
     /// </summary>
     public static CallExprAst? FindDeepestCallAtPosition(ModuleAst module, int line, int col)
     {
@@ -250,13 +252,37 @@ public static class AstQuery
     {
         if (node is CallExprAst c && SpanContains(c.Span, line, col))
         {
-            if (best is null
-                || c.Span.Column > best.Span.Column
-                || (c.Span.Column == best.Span.Column
-                    && c.Span.Line > best.Span.Line))
+            if (best is null || IsSmallerSpan(c.Span, best.Span))
                 best = c;
         }
         foreach (var child in ChildrenOf(node))
             WalkCalls(child, line, col, ref best);
+    }
+
+    /// <summary>
+    /// Самый глубокий <see cref="NewExprAst"/>, содержащий (line, col) — для
+    /// signature help конструктора (<c>Новый ОписаниеТипов(|)</c>). Аналог
+    /// <see cref="FindDeepestCallAtPosition"/>: cursor после <c>(</c> или
+    /// <c>,</c> — не узел AST, поэтому ищем объемлющий <c>Новый</c>.
+    /// Вложенные конструкторы: побеждает самый глубокий (наименьший span) —
+    /// <c>Новый ОписаниеТипов(\n "Число", Новый КвалификаторыЧисла(10, |0))</c>
+    /// даёт подсказку внутреннего до его закрывающей <c>)</c>, затем снова внешнего.
+    /// </summary>
+    public static NewExprAst? FindDeepestNewAtPosition(ModuleAst module, int line, int col)
+    {
+        NewExprAst? best = null;
+        WalkNews(module, line, col, ref best);
+        return best;
+    }
+
+    private static void WalkNews(AstNode node, int line, int col, ref NewExprAst? best)
+    {
+        if (node is NewExprAst n && SpanContains(n.Span, line, col))
+        {
+            if (best is null || IsSmallerSpan(n.Span, best.Span))
+                best = n;
+        }
+        foreach (var child in ChildrenOf(node))
+            WalkNews(child, line, col, ref best);
     }
 }

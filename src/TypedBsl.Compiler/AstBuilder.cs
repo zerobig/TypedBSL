@@ -710,22 +710,25 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
         ExprAst? typeExpr = null;
         SourceSpan? typeNameSpan = null;
         IReadOnlyList<ExprAst?> args = Array.Empty<ExprAst?>();
+        IReadOnlyList<SourceSpan> separators = Array.Empty<SourceSpan>();
 
         if (context.typeName() is { } tn)
         {
             typeName = new QualifiedName(new[] { tn.GetText() });
             typeNameSpan = SpanOf(tn);
         }
-        else if (context.doCall() is { } dc0)
+
+        if (context.doCall() is { } dc)
         {
-            (args, _) = ExtractCallArgs(dc0);
-            if (args.Count > 0 && args[0] is LiteralExprAst lit && lit.Kind == LiteralKind.String)
+            (args, separators) = ExtractCallArgs(dc);
+            if (typeName is null
+                && args.Count > 0 && args[0] is LiteralExprAst lit && lit.Kind == LiteralKind.String)
                 typeExpr = lit;
         }
-        if (context.doCall() is { } dc && args.Count == 0)
-            (args, _) = ExtractCallArgs(dc);
 
-        return new NewExprAst(span, typeName, typeExpr, args, TypeNameSpan: typeNameSpan);
+        return new NewExprAst(
+            span, typeName, typeExpr, args,
+            TypeNameSpan: typeNameSpan, ArgumentSeparators: separators);
     }
 
     public override AstNode? VisitTernaryOperator(BSLParser.TernaryOperatorContext context)

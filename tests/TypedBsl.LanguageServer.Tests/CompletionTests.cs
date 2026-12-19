@@ -280,4 +280,23 @@ public class CompletionTests
         var merged = TypedBsl.LanguageServer.DiagnosticsHandler.MergeDiagnostics(doc, provider);
         Assert.DoesNotContain(merged, d => d.Message.Contains("is not a function"));
     }
+
+    // ───────────── Системные перечисления ─────────────
+
+    [Fact]
+    public async Task Completion_After_System_Enum_Returns_Values()
+    {
+        var h = new LspTestHarness();
+        h.Open("""
+        Процедура Тест()
+            З = ДопустимыйЗнак.
+        КонецПроцедуры
+        """);
+        // `    З = ДопустимыйЗнак.` — `.` на col 22, cursor после точки = 23.
+        var list = await h.CompletionAtAsync(1, 23);
+        var labels = Labels(list);
+        Assert.Contains("Любой", labels);
+        Assert.Contains("Неотрицательный", labels);
+    }
+
 }

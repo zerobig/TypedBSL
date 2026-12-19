@@ -265,4 +265,434 @@ public class PlatformTypeSemanticTests
         """);
         Assert.Contains(diags, d => d.Message.Contains("не имеет поля 'Y'"));
     }
+
+    // ───────────── Конструкторы платформенных типов (Новый X(...)) ─────────────
+
+    [Fact]
+    public void OpisanieTipov_Ctor_With_Qualifiers_No_Diagnostics()
+    {
+        // Регрессия: `Новый ОписаниеТипов(...)` + вложенный `Новый КвалификаторыЧисла(...)`
+        // + `ДопустимыйЗнак.Неотрицательный`. Сигнатуры конструкторов —
+        // platform-overrides.json → types.<Имя>.constructors.
+        var diags = Analyze("""
+        Процедура Тест()
+            Описание = Новый ОписаниеТипов("Число", Новый КвалификаторыЧисла(10, 0, ДопустимыйЗнак.Неотрицательный));
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void OpisanieTipov_Ctor_Wrong_Arg_Type_Is_Error()
+    {
+        var diags = Analyze("""
+        Процедура Тест()
+            Описание = Новый ОписаниеТипов(5);
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error &&
+            d.Message.Contains("Argument 1") &&
+            d.Message.Contains("expected 'String'"));
+    }
+
+    [Fact]
+    public void KvalifikatoryChisla_Ctor_Wrong_Arg_Type_Is_Error()
+    {
+        var diags = Analyze("""
+        Процедура Тест()
+            К = Новый КвалификаторыЧисла("десять");
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Argument 1"));
+    }
+
+    [Fact]
+    public void TableOfValues_Ctor_Without_Args_Ok()
+    {
+        var diags = Analyze("""
+        Процедура Тест()
+            ТЗ = Новый ТаблицаЗначений;
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    // ───────────── Системные перечисления ─────────────
+
+    [Fact]
+    public void Enum_Member_Has_Enum_Type()
+    {
+        var diags = Analyze("""
+        Процедура Тест()
+            З: ДопустимыйЗнак = ДопустимыйЗнак.Неотрицательный;
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Enum_Member_Assigned_To_Number_Is_Error()
+    {
+        var diags = Analyze("""
+        Процедура Тест()
+            З: Число = ДопустимыйЗнак.Неотрицательный;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d => d.Severity == DiagnosticSeverity.Error);
+    }
+
+    [Fact]
+    public void Enum_Unknown_Value_Is_Error()
+    {
+        var diags = Analyze("""
+        Процедура Тест()
+            З = ДопустимыйЗнак.Ерунда;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d => d.Message.Contains("не имеет значения 'Ерунда'"));
+    }
+
+
+    // ───────────── P2-8: колонки ТаблицаЗначений ─────────────
+
+    [Fact]
+    public void Table_Column_Type_From_DescriptionOfTypes_Tracked()
+    {
+        // `Колонки.Добавить("Сумма", Описание)` + `Стр = ТЗ.Добавить()` →
+        // `Стр.Сумма: Число`, присваивание строки — ошибка.
+        var diags = Analyze("""
+        Процедура Тест()
+            Описание = Новый ОписаниеТипов("Число", Новый КвалификаторыЧисла(10, 0, ДопустимыйЗнак.Неотрицательный));
+            ТЗ = Новый ТаблицаЗначений;
+            ТЗ.Колонки.Добавить("Сумма", Описание);
+            НоваяСтрока = ТЗ.Добавить();
+            НоваяСтрока.Сумма = "";
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("колонку 'Сумма'"));
+    }
+
+    [Fact]
+    public void Table_Column_Type_From_Inline_Description_Known_For_Read()
+    {
+        var diags = Analyze("""
+        Процедура Тест()
+            ТЗ = Новый ТаблицаЗначений;
+            ТЗ.Колонки.Добавить("Сумма", Новый ОписаниеТипов("Число"));
+            НоваяСтрока = ТЗ.Добавить();
+            Сумма: Число = НоваяСтрока.Сумма;
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Table_Column_Read_Assigned_To_String_Is_Error()
+    {
+        var diags = Analyze("""
+        Процедура Тест()
+            ТЗ = Новый ТаблицаЗначений;
+            ТЗ.Колонки.Добавить("Сумма", Новый ОписаниеТипов("Число"));
+            НоваяСтрока = ТЗ.Добавить();
+            Сумма: Строка = НоваяСтрока.Сумма;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d => d.Severity == DiagnosticSeverity.Error);
+    }
+
+    [Fact]
+    public void Table_Column_Correct_Value_No_Diagnostics()
+    {
+        var diags = Analyze("""
+        Процедура Тест()
+            ТЗ = Новый ТаблицаЗначений;
+            ТЗ.Колонки.Добавить("Сумма", Новый ОписаниеТипов("Число"));
+            НоваяСтрока = ТЗ.Добавить();
+            НоваяСтрока.Сумма = 10;
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Table_Column_Without_Description_Is_Permissive()
+    {
+        // Описание типа не передано → колонка не типизируется: присваивание
+        // любого значения не даёт ошибок (динамика).
+        var diags = Analyze("""
+        Процедура Тест()
+            ТЗ = Новый ТаблицаЗначений;
+            ТЗ.Колонки.Добавить("Данные");
+            НоваяСтрока = ТЗ.Добавить();
+            НоваяСтрока.Данные = "";
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Table_Unknown_Column_Assignment_Is_Error()
+    {
+        // Колонки таблицы известны полностью (`Новый ТаблицаЗначений` +
+        // литеральные имена), а `Другое` среди них нет: в 1С — ошибка времени
+        // выполнения «Поле объекта не обнаружено».
+        var diags = Analyze("""
+        Процедура Тест()
+            ТЗ = Новый ТаблицаЗначений;
+            ТЗ.Колонки.Добавить("Сумма", Новый ОписаниеТипов("Число"));
+            НоваяСтрока = ТЗ.Добавить();
+            НоваяСтрока.Другое = "";
+        КонецПроцедуры
+        """);
+        var diag = Assert.Single(diags);
+        Assert.Equal(DiagnosticSeverity.Error, diag.Severity);
+        Assert.Contains("не имеет колонки 'Другое'", diag.Message);
+    }
+
+    [Fact]
+    public void Table_Unknown_Column_Assignment_Is_Warning_In_NonStrict()
+    {
+        var diags = Analyze("""
+        Процедура Тест()
+            ТЗ = Новый ТаблицаЗначений;
+            ТЗ.Колонки.Добавить("Сумма", Новый ОписаниеТипов("Число"));
+            НоваяСтрока = ТЗ.Добавить();
+            НоваяСтрока.Другое = "";
+        КонецПроцедуры
+        """, strict: false);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Message.Contains("не имеет колонки 'Другое'"));
+    }
+
+    [Fact]
+    public void Table_Column_Added_With_Dynamic_Name_Disables_Unknown_Column_Check()
+    {
+        // Имя колонки — не литерал (`Добавить(Имя)`): состав колонок неизвестен,
+        // «не имеет колонки» не выдаём.
+        var diags = Analyze("""
+        Процедура Тест(Имя: Строка)
+            ТЗ = Новый ТаблицаЗначений;
+            ТЗ.Колонки.Добавить("Сумма", Новый ОписаниеТипов("Число"));
+            ТЗ.Колонки.Добавить(Имя, Новый ОписаниеТипов("Число"));
+            НоваяСтрока = ТЗ.Добавить();
+            НоваяСтрока.Другое = "";
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Table_Passed_To_Call_Disables_Unknown_Column_Check()
+    {
+        // Таблица передана в процедуру — та могла добавить колонки.
+        var diags = Analyze("""
+        Процедура ДобавитьКолонки(Т: ТаблицаЗначений)
+            Т.Колонки.Добавить("Другое", Новый ОписаниеТипов("Число"));
+        КонецПроцедуры
+
+        Процедура Тест()
+            ТЗ = Новый ТаблицаЗначений;
+            ТЗ.Колонки.Добавить("Сумма", Новый ОписаниеТипов("Число"));
+            ДобавитьКолонки(ТЗ);
+            НоваяСтрока = ТЗ.Добавить();
+            НоваяСтрока.Другое = "";
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Table_Column_Removal_Disables_Unknown_Column_Check()
+    {
+        // `Колонки.Удалить(0)` — по индексу: какую колонку убрали, неизвестно,
+        // поэтому полноту набора снимаем (ложных «не имеет колонки» нет).
+        var diags = Analyze("""
+        Процедура Тест()
+            ТЗ = Новый ТаблицаЗначений;
+            ТЗ.Колонки.Добавить("Сумма", Новый ОписаниеТипов("Число"));
+            ТЗ.Колонки.Удалить(0);
+            НоваяСтрока = ТЗ.Добавить();
+            НоваяСтрока.Другое = "";
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Table_Columns_Clear_Leaves_No_Columns()
+    {
+        var diags = Analyze("""
+        Процедура Тест()
+            ТЗ = Новый ТаблицаЗначений;
+            ТЗ.Колонки.Добавить("Сумма", Новый ОписаниеТипов("Число"));
+            ТЗ.Колонки.Очистить();
+            НоваяСтрока = ТЗ.Добавить();
+            НоваяСтрока.Сумма = 1;
+        КонецПроцедуры
+        """);
+        var diag = Assert.Single(diags);
+        Assert.Equal(DiagnosticSeverity.Error, diag.Severity);
+        Assert.Contains("не имеет колонки 'Сумма'", diag.Message);
+    }
+
+    [Fact]
+    public void Table_Column_From_Parameter_Table_Is_Permissive()
+    {
+        // Таблица пришла параметром: её колонки неизвестны — молчим.
+        var diags = Analyze("""
+        Процедура Тест(ТЗ: ТаблицаЗначений)
+            ТЗ.Колонки.Добавить("Сумма", Новый ОписаниеТипов("Число"));
+            НоваяСтрока = ТЗ.Добавить();
+            НоваяСтрока.Другое = "";
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Table_ForEach_Row_Column_Type_And_Unknown_Column_Are_Checked()
+    {
+        // Переменная цикла `Для Каждого Стр Из ТЗ` — строка этой таблицы.
+        var diags = Analyze("""
+        Процедура Тест()
+            ТЗ = Новый ТаблицаЗначений;
+            ТЗ.Колонки.Добавить("Сумма", Новый ОписаниеТипов("Число"));
+            Для Каждого Стр Из ТЗ Цикл
+                Стр.Сумма = 10;
+                Стр.Другое = "";
+            КонецЦикла;
+        КонецПроцедуры
+        """);
+        var diag = Assert.Single(diags);
+        Assert.Contains("не имеет колонки 'Другое'", diag.Message);
+    }
+
+    [Fact]
+    public void Table_Column_Added_With_Unknown_Type_Is_NotEmpty()
+    {
+        // Колонка без распознанного типа: тип не проверяем, но колонка есть —
+        // «не имеет колонки» не выдаём.
+        var diags = Analyze("""
+        Процедура Тест()
+            ТЗ = Новый ТаблицаЗначений;
+            ТЗ.Колонки.Добавить("Данные", Новый ОписаниеТипов("НеизвестныйТип"));
+            НоваяСтрока = ТЗ.Добавить();
+            НоваяСтрока.Данные = "";
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Table_Copy_Keeps_Columns_For_Unknown_Column_Check()
+    {
+        var diags = Analyze("""
+        Процедура Тест()
+            ТЗ = Новый ТаблицаЗначений;
+            ТЗ.Колонки.Добавить("Сумма", Новый ОписаниеТипов("Число"));
+            Копия = ТЗ.Скопировать();
+            НоваяСтрока = Копия.Добавить();
+            НоваяСтрока.Сумма = "";
+        КонецПроцедуры
+        """);
+        var diag = Assert.Single(diags);
+        Assert.Contains("колонку 'Сумма'", diag.Message);
+    }
+
+    [Fact]
+    public void Table_Alias_Assignment_Disables_Unknown_Column_Check()
+    {
+        // `ТЗ2 = ТЗ` — алиас: колонки известны, но полноту набора гарантировать
+        // нельзя (колонку могут добавить через любую из ссылок).
+        var diags = Analyze("""
+        Процедура Тест()
+            ТЗ = Новый ТаблицаЗначений;
+            ТЗ.Колонки.Добавить("Сумма", Новый ОписаниеТипов("Число"));
+            ТЗ2 = ТЗ;
+            НоваяСтрока = ТЗ2.Добавить();
+            НоваяСтрока.Другое = "";
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Table_Column_Type_From_Multiple_Types_Description()
+    {
+        // "Число, Строка" → union; число и строка совместимы, булево — нет.
+        var diags = Analyze("""
+        Процедура Тест()
+            ТЗ = Новый ТаблицаЗначений;
+            ТЗ.Колонки.Добавить("Значение", Новый ОписаниеТипов("Число(15, 2), Строка(100)"));
+            НоваяСтрока = ТЗ.Добавить();
+            НоваяСтрока.Значение = "текст";
+            НоваяСтрока.Значение = 5;
+            НоваяСтрока.Значение = Истина;
+        КонецПроцедуры
+        """);
+        Assert.Single(diags);
+        Assert.Contains(diags, d => d.Severity == DiagnosticSeverity.Error);
+    }
+
+
+    // ───────────── P2-13: неопределённые имена ─────────────
+
+    [Fact]
+    public void Undefined_Variable_In_Call_Argument_Is_Error()
+    {
+        // Регрессия: `НеОписаниеТипов` (опечатка) раньше молча давала Unknown.
+        var diags = Analyze("""
+        Процедура Тест()
+            ТаблицаЗначений = Новый ТаблицаЗначений;
+            ТаблицаЗначений.Колонки.Добавить("Сумма", НеОписаниеТипов);
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error &&
+            d.Message.Contains("'НеОписаниеТипов' не определена"));
+    }
+
+    [Fact]
+    public void Undefined_Variable_Is_Warning_In_NonStrict()
+    {
+        var diags = Analyze("""
+        Процедура Тест()
+            X = НеизвестнаяПеременная;
+        КонецПроцедуры
+        """, strict: false);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Message.Contains("'НеизвестнаяПеременная' не определена"));
+    }
+
+    [Fact]
+    public void Undefined_Function_Is_Error()
+    {
+        var diags = Analyze("""
+        Процедура Тест()
+            НесуществующаяПроцедура(1);
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error &&
+            d.Message.Contains("'НесуществующаяПроцедура' не найдена"));
+    }
+
+    [Fact]
+    public void Platform_Global_Names_Are_Not_Undefined()
+    {
+        // Метаданные и т.п. — свойства глобального контекста (globals в
+        // platform-overrides.json), а не переменные: «не определена» не выдаём.
+        var diags = Analyze("""
+        Процедура Тест()
+            М = Метаданные;
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
 }

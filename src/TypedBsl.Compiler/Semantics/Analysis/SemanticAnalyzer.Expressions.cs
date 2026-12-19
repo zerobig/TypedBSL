@@ -66,7 +66,13 @@ public sealed partial class SemanticAnalyzer
     /// </summary>
     private Type ResolveIdentifierType(IdentifierExprAst id, Scope scope)
     {
-        var t = scope.Lookup(id.Name)?.Type ?? Type.Unknown;
+        var sym = scope.Lookup(id.Name);
+        if (sym is null)
+        {
+            ReportUndefinedIdentifier(id, scope);
+            return Type.Unknown;
+        }
+        var t = sym.Type;
         if (t is NamedType { QualifiedName: "Массив" })
         {
             RecordArrayVariableSpan(id.Name, id.Span);
@@ -74,6 +80,28 @@ public sealed partial class SemanticAnalyzer
                 return Type.Array(elem);
         }
         return t;
+    }
+
+    /// <summary>
+    /// P2-13: обращение к имени, которого нет ни в scope (локальные, параметры,
+    /// переменные и функции модуля, Records), ни среди платформенных глобалов
+    /// (<c>Метаданные</c>, <c>ПараметрыСеанса</c>, корни менеджеров) и импортов
+    /// модулей. В 1С — runtime error «Переменная не определена»; без диагностики
+    /// опечатка (<c>НеОписаниеТипов</c> вместо <c>ОписаниеТипов</c>) давала
+    /// <c>Unknown</c> и молча проходила проверки совместимости.
+    /// </summary>
+    private void ReportUndefinedIdentifier(IdentifierExprAst id, Scope scope)
+    {
+        if (PlatformTypeRegistry.IsKnownGlobalName(id.Name)) return;
+        if (IsImportedModuleName(id.Name, scope)) return;
+
+        var message = $"Переменная '{id.Name}' не определена.";
+        // Дедуп (P4-13): один и тот же узел может обходиться дважды (narrowing,
+        // повторный TypeOf условия/аргумента).
+        if (_diagnostics.Any(d => d.Span == id.Span
+                && d.Message.StartsWith(message, StringComparison.Ordinal)))
+            return;
+        TypeErrorOrWarn(id.Span, message);
     }
 
     /// <summary>P4-9: запоминает span вхождения нетипизированного массива
@@ -138,7 +166,317 @@ public sealed partial class SemanticAnalyzer
             : elementType;
     }
 
+    // ───────────── P2-8: колонки ТаблицаЗначений ─────────────
+
+    /// <summary>
+    /// P2-8: снимает flow-подсказки с присваивания <c>Имя = expr</c>:
+    /// <c>Описание = Новый ОписаниеТипов("Число", ...)</c> →
+    /// <see cref="_typeDescriptions"/>; <c>Стр = ТЗ.Добавить()</c> /
+    /// <c>ТЗ.Вставить(i)</c> / <c>ТЗ.Получить(i)</c> / <c>ТЗ[i]</c> →
+    /// <see cref="_rowOwners"/> (строка → таблица). Аналог
+    /// <see cref="RecordArrayElementHint"/> (P4-9).
+    /// </summary>
+    private void RecordTableHints(string variableName, ExprAst value, Scope scope)
+    {
+        // Описание типов (`Описание = Новый ОписаниеТипов(...)` или копия
+        // `Описание = ДругоеОписание`). Прочее присваивание снимает подсказку:
+        // переменная больше не хранит описание типа.
+        if (value is NewExprAst { TypeName: not null } ne
+            && ne.TypeName.ToString().Equals("ОписаниеТипов", StringComparison.OrdinalIgnoreCase)
+            && DescriptionFromTypesString(ne.Arguments.Count > 0 ? ne.Arguments[0] : null) is { } desc)
+            _typeDescriptions[variableName] = desc;
+        else if (value is IdentifierExprAst srcDesc
+            && _typeDescriptions.TryGetValue(srcDesc.Name, out var copiedDesc))
+            _typeDescriptions[variableName] = copiedDesc;
+        else
+            _typeDescriptions.Remove(variableName);
+
+        // Строка таблицы значений: владелец либо из выражения-производителя
+        // (`ТЗ.Добавить()`, `ТЗ[i]`), либо копия `Стр = ДругаяСтр`. Иначе
+        // переменная больше не строка таблицы — подсказку снимаем.
+        if (TryGetTableOwnerOfRowExpr(value, scope) is { } owner)
+            _rowOwners[variableName] = owner;
+        else if (value is IdentifierExprAst srcRow
+            && _rowOwners.TryGetValue(srcRow.Name, out var copiedOwner))
+            _rowOwners[variableName] = copiedOwner;
+        else
+            _rowOwners.Remove(variableName);
+
+        if (IsTableOfValuesVar(variableName, scope))
+            RecordTableVariableHint(variableName, value, scope);
+    }
+
+    /// <summary>
+    /// P2-8: состав колонок переменной-таблицы значений по присваиванию.
+    /// <c>ТЗ = Новый ТаблицаЗначений</c> — набор колонок пуст, но считается
+    /// полным (<see cref="_tableColumnsClosed"/>); <c>ТЗ2 = ТЗ</c> (алиас) и
+    /// <c>ТЗ2 = ТЗ.Скопировать()</c> — копия известных колонок; любое другое
+    /// выражение (<c>ТЗ = ПолучитьТаблицу()</c>) — колонки неизвестны, полнота
+    /// снимается (никаких «колонка не найдена»).
+    /// </summary>
+    private void RecordTableVariableHint(string variableName, ExprAst value, Scope scope)
+    {
+        switch (value)
+        {
+            case NewExprAst { TypeName: not null } ne
+                when ne.TypeName.ToString().Equals("ТаблицаЗначений", StringComparison.OrdinalIgnoreCase):
+                _tableColumns[variableName] = new(StringComparer.OrdinalIgnoreCase);
+                _tableColumnsClosed.Add(variableName);
+                return;
+
+            // Алиас: `ТЗ2 = ТЗ`. Колонки копируем (для типов), но полноту снимаем
+            // у обеих ссылок — добавление колонки через любую из них сделает
+            // вторую неполной.
+            case IdentifierExprAst alias when IsTableOfValuesVar(alias.Name, scope):
+                if (_tableColumns.TryGetValue(alias.Name, out var aliased))
+                    _tableColumns[variableName] = new(aliased, StringComparer.OrdinalIgnoreCase);
+                else
+                    _tableColumns.Remove(variableName);
+                _tableColumnsClosed.Remove(variableName);
+                _tableColumnsClosed.Remove(alias.Name);
+                return;
+
+            // Копия: `ТЗ2 = ТЗ.Скопировать()` — снимок колонок на этот момент.
+            case CallExprAst
+            {
+                Target: MemberAccessExprAst { Target: IdentifierExprAst copyOf } copyCall
+            } when copyCall.Member.Equals("Скопировать", StringComparison.OrdinalIgnoreCase)
+                  && IsTableOfValuesVar(copyOf.Name, scope):
+                if (_tableColumns.TryGetValue(copyOf.Name, out var copied))
+                {
+                    _tableColumns[variableName] = new(copied, StringComparer.OrdinalIgnoreCase);
+                    if (_tableColumnsClosed.Contains(copyOf.Name))
+                        _tableColumnsClosed.Add(variableName);
+                    else
+                        _tableColumnsClosed.Remove(variableName);
+                }
+                else
+                {
+                    _tableColumns.Remove(variableName);
+                    _tableColumnsClosed.Remove(variableName);
+                }
+                return;
+
+            default:
+                _tableColumns.Remove(variableName);
+                _tableColumnsClosed.Remove(variableName);
+                return;
+        }
+    }
+
+    /// <summary>
+    /// P2-8: регистрирует/сбрасывает колонки таблицы значений по вызову
+    /// <c>ТЗ.Колонки.Добавить("Имя", ОписаниеТипов(...))</c>, <c>Вставить(...)</c>,
+    /// <c>Очистить()</c>; <c>Удалить(...)</c> снимает полноту набора. Тип берётся
+    /// из описания типа: <c>Новый ОписаниеТипов("Число", ...)</c> или переменная
+    /// с таким описанием; нераспознанный тип — колонка запоминается с типом
+    /// <c>Unknown</c> (колонка есть, тип не проверяем). Нелитеральное имя колонки
+    /// (<c>Добавить(Имя)</c>) снимает полноту набора
+    /// (<see cref="_tableColumnsClosed"/>): какие колонки появятся — неизвестно.
+    /// </summary>
+    private void RecordTableColumnHint(CallExprAst c, Scope scope)
+    {
+        if (c.Target is not MemberAccessExprAst call) return;
+        if (call.Target is not MemberAccessExprAst columns) return;
+        if (!columns.Member.Equals("Колонки", StringComparison.OrdinalIgnoreCase)) return;
+        if (columns.Target is not IdentifierExprAst tableId) return;
+        if (!IsTableOfValuesVar(tableId.Name, scope)) return;
+
+        // `ТЗ.Колонки.Очистить()` — колонок не осталось.
+        if (call.Member.Equals("Очистить", StringComparison.OrdinalIgnoreCase)
+            && c.Arguments.Count == 0)
+        {
+            if (_tableColumns.TryGetValue(tableId.Name, out var cleared))
+                cleared.Clear();
+            return;
+        }
+
+        int nameIndex, typeIndex;
+        if (call.Member.Equals("Добавить", StringComparison.OrdinalIgnoreCase))
+        {
+            nameIndex = 0; typeIndex = 1;
+        }
+        else if (call.Member.Equals("Вставить", StringComparison.OrdinalIgnoreCase))
+        {
+            nameIndex = 1; typeIndex = 2;
+        }
+        else if (call.Member.Equals("Удалить", StringComparison.OrdinalIgnoreCase))
+        {
+            // Удаление — по индексу (Колонки.Удалить(Индекс: Число)): какую
+            // колонку убрали, по коду не понять → полнота набора снимается.
+            _tableColumnsClosed.Remove(tableId.Name);
+            return;
+        }
+        else return;
+
+        if (c.Arguments.Count <= nameIndex) return;
+        if (StringLiteralContent(c.Arguments[nameIndex]) is not { } rawName)
+        {
+            _tableColumnsClosed.Remove(tableId.Name);
+            return;
+        }
+        var columnName = rawName.Trim();
+        if (columnName.Length == 0) return;
+
+        var columnType = c.Arguments.Count > typeIndex
+            ? ResolveTypeDescription(c.Arguments[typeIndex])
+            : null;
+
+        if (!_tableColumns.TryGetValue(tableId.Name, out var columnsMap))
+            _tableColumns[tableId.Name] = columnsMap = new(StringComparer.OrdinalIgnoreCase);
+        columnsMap[columnName] = columnType ?? Type.Unknown;
+    }
+
+    /// <summary>
+    /// P2-8: таблица значений, переданная аргументом в вызов, может быть изменена
+    /// изнутри (добавлены/удалены колонки) — набор колонок перестаёт быть полным,
+    /// чтобы не давать ложных «колонка не найдена».
+    /// </summary>
+    private void MarkTablesEscaped(IReadOnlyList<ExprAst?> args)
+    {
+        if (_tableColumnsClosed.Count == 0) return;
+        foreach (var arg in args)
+            if (arg is IdentifierExprAst id)
+                _tableColumnsClosed.Remove(id.Name);
+    }
+
+    private bool IsTableOfValuesVar(string name, Scope scope)
+        => scope.Lookup(name)?.Type is NamedType nt
+            && nt.QualifiedName.Equals("ТаблицаЗначений", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// P2-8: переменная-таблица, которой принадлежит строка:
+    /// <c>ТЗ.Добавить()</c> / <c>ТЗ.Вставить(i)</c> / <c>ТЗ.Получить(i)</c> / <c>ТЗ[i]</c>.
+    /// <c>null</c> — выражение не порождает строку таблицы значений.
+    /// </summary>
+    private string? TryGetTableOwnerOfRowExpr(ExprAst expr, Scope scope)
+    {
+        IdentifierExprAst? tableId = null;
+        switch (expr)
+        {
+            case CallExprAst { Target: MemberAccessExprAst { Target: IdentifierExprAst id } m }
+                when IsTableRowProducer(m.Member):
+                tableId = id;
+                break;
+            case IndexAccessExprAst { Target: IdentifierExprAst idxTarget }:
+                tableId = idxTarget;
+                break;
+        }
+        if (tableId is null) return null;
+        return IsTableOfValuesVar(tableId.Name, scope) ? tableId.Name : null;
+    }
+
+    private static bool IsTableRowProducer(string member)
+        => member.Equals("Добавить", StringComparison.OrdinalIgnoreCase)
+            || member.Equals("Вставить", StringComparison.OrdinalIgnoreCase)
+            || member.Equals("Получить", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Тип колонки строки таблицы значений (<c>Стр.Сумма</c>), если известен.
+    /// Колонка с нераспознанным типом (<c>Type.Unknown</c>) — <c>null</c>: тип
+    /// не подсказываем, member lookup идёт обычным путём.
+    /// </summary>
+    private Type? TryGetColumnType(string rowVariable, string columnName)
+    {
+        if (!_rowOwners.TryGetValue(rowVariable, out var tableVar)) return null;
+        if (!_tableColumns.TryGetValue(tableVar, out var columns)) return null;
+        return columns.TryGetValue(columnName, out var t) && t is not UnknownType ? t : null;
+    }
+
     // ───────────── Member access ─────────────
+
+    /// <summary>
+    /// P2-8: тип, описанный выражением-<c>ОписаниеТипов</c>:
+    /// <c>Новый ОписаниеТипов("Число", ...)</c> — по строке типов; переменная,
+    /// которой ранее присвоили такое описание — из <see cref="_typeDescriptions"/>.
+    /// <c>null</c> — не описание типа или тип не распознан (динамика).
+    /// </summary>
+    private Type? ResolveTypeDescription(ExprAst? expr)
+    {
+        switch (expr)
+        {
+            case null:
+                return null;
+            case IdentifierExprAst id:
+                return _typeDescriptions.TryGetValue(id.Name, out var t) ? t : null;
+            case NewExprAst { TypeName: not null } ne
+                when ne.TypeName.ToString().Equals("ОписаниеТипов", StringComparison.OrdinalIgnoreCase):
+                return DescriptionFromTypesString(ne.Arguments.Count > 0 ? ne.Arguments[0] : null);
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>
+    /// Строка описания типов 1С (<c>"Число"</c>, <c>"Строка(10)"</c>,
+    /// <c>"СправочникСсылка.Номенклатура, Строка"</c>) → <see cref="Type"/>.
+    /// Квалификаторы (<c>(10)</c>, <c>(15, 2)</c>) отбрасываются. Неизвестный
+    /// сегмент → <c>null</c>: описание не разбираем, чтобы не давать ложных
+    /// предупреждений о несовместимости.
+    /// </summary>
+    private static Type? DescriptionFromTypesString(ExprAst? expr)
+    {
+        if (StringLiteralContent(expr) is not { } text) return null;
+
+        var parts = StripParens(text)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length == 0) return null;
+
+        var types = new List<Type>(parts.Length);
+        foreach (var part in parts)
+        {
+            if (MapDescriptionTypeName(part) is not { } t) return null;
+            types.Add(t);
+        }
+        return UnionType.Normalize(types);
+    }
+
+    /// <summary>Убирает содержимое скобок (<c>"Число(15, 2)"</c> → <c>"Число"</c>).</summary>
+    private static string StripParens(string text)
+    {
+        if (text.IndexOf('(') < 0) return text;
+        var sb = new StringBuilder(text.Length);
+        var depth = 0;
+        foreach (var ch in text)
+        {
+            if (ch == '(') { depth++; continue; }
+            if (ch == ')') { if (depth > 0) depth--; continue; }
+            if (depth == 0) sb.Append(ch);
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>Имя типа из строки описания типов → <see cref="Type"/> (или <c>null</c>).</summary>
+    private static Type? MapDescriptionTypeName(string name)
+    {
+        switch (name.ToLowerInvariant())
+        {
+            case "число": return Type.Number;
+            case "строка": return Type.String;
+            case "булево": return Type.Boolean;
+            case "дата": return Type.Date;
+            case "неопределено": return Type.Undefined;
+            case "null": return Type.Null;
+        }
+
+        // СправочникСсылка.X / ДокументСсылка.X / ... — ссылочные типы платформы.
+        if (PlatformTypeFactory.IsPlatformRefType(name)) return TypeConversion.FromName(name);
+
+        // Прочие известные платформенные типы (ТаблицаЗначений, Структура, ...).
+        if (PlatformTypeRegistry.TryGet(name, out _)) return new NamedType(name);
+
+        return null;
+    }
+
+    /// <summary>Содержимое строкового литерала без кавычек (<c>"Число"</c> → <c>Число</c>).</summary>
+    private static string? StringLiteralContent(ExprAst? expr)
+    {
+        if (expr is not LiteralExprAst { Kind: LiteralKind.String, Value: string raw }) return null;
+        var s = raw;
+        if (s.Length >= 2 && s[0] == '"' && s[^1] == '"') s = s[1..^1];
+        return s;
+    }
+
 
     private Type TypeOfMemberAccess(MemberAccessExprAst m, Scope scope)
     {
@@ -153,7 +491,32 @@ public sealed partial class SemanticAnalyzer
             if (manager is not null) return manager;
         }
 
+        // Системные перечисления: `ДопустимыйЗнак.Неотрицательный`. Имя
+        // перечисления — не переменная, поэтому TypeOf(IdentifierExprAst) дал бы
+        // Unknown (плюс «переменная не определена»). В platform-types.json
+        // перечисления — class без методов, у которого все свойства имеют тип
+        // самого перечисления (PlatformTypeRegistry.IsEnumLike).
+        if (m.Target is IdentifierExprAst enumId
+            && scope.Lookup(enumId.Name) is null
+            && PlatformTypeRegistry.TryGet(enumId.Name, out var enumInfo)
+            && PlatformTypeRegistry.IsEnumLike(enumInfo))
+        {
+            if (enumInfo.Properties.TryGetValue(m.Member, out var enumValueType))
+                return TypeConversion.FromName(enumValueType);
+            TypeErrorOrWarn(MemberSpan(m),
+                $"Системное перечисление '{enumInfo.Name}' не имеет значения '{m.Member}'.");
+            return Type.Unknown;
+        }
+
         var target = TypeOf(m.Target, scope);
+
+        // P2-8: колонка строки таблицы значений, известная из
+        // `ТЗ.Колонки.Добавить("Имя", ОписаниеТипов(...))`: `Стр = ТЗ.Добавить();
+        // Стр.Сумма` → тип колонки. Без этого — wildcard-свойство
+        // `<Имя колонки>: Любое` (Unknown) и присваивание не проверялось.
+        if (m.Target is IdentifierExprAst rowVar
+            && TryGetColumnType(rowVar.Name, m.Member) is { } knownColumnType)
+            return knownColumnType;
 
         // P2-11: NamedType("СправочникСсылка.X") — self-ref из кэша
         // (внутри BuildXxx) или поле `Ссылка` manager'а. Разворачиваем
@@ -324,6 +687,13 @@ public sealed partial class SemanticAnalyzer
 
     private Type TypeOfCall(CallExprAst c, Scope scope)
     {
+        // P2-8: мутаторы колонок таблицы значений (`ТЗ.Колонки.Добавить(...)`) —
+        // регистрируем тип колонки по `ОписаниеТипов` (аналог P4-9 для массивов).
+        RecordTableColumnHint(c, scope);
+        // Таблица значений, переданная в вызов, может быть изменена изнутри
+        // (колонки добавит вызываемая функция) — полнота набора снимается.
+        MarkTablesEscaped(c.Arguments);
+
         // Record нельзя вызывать как функцию — только через `Новый`.
         if (c.Target is IdentifierExprAst recId
             && ResolveRecordType(recId.Name, scope) is not null)
@@ -615,6 +985,22 @@ public sealed partial class SemanticAnalyzer
                 return Type.Unknown;
             }
 
+            foreach (var a in c.Arguments)
+                if (a is not null) TypeOf(a, scope);
+            return Type.Unknown;
+        }
+
+        // 4.9. P2-13: вызов функции/процедуры, имя которой не резолвится ни в
+        // scope, ни в импортах (cross-module), ни в платформенных функциях.
+        // В 1С — runtime error «Процедура или функция не найдена».
+        if (c.Target is IdentifierExprAst unknownFn
+            && scope.Lookup(unknownFn.Name) is null
+            && !PlatformTypeRegistry.IsKnownGlobalName(unknownFn.Name))
+        {
+            var fnMsg = $"Функция или процедура '{unknownFn.Name}' не найдена.";
+            if (!_diagnostics.Any(d => d.Span == c.Span
+                    && d.Message.StartsWith(fnMsg, StringComparison.Ordinal)))
+                TypeErrorOrWarn(c.Span, fnMsg);
             foreach (var a in c.Arguments)
                 if (a is not null) TypeOf(a, scope);
             return Type.Unknown;

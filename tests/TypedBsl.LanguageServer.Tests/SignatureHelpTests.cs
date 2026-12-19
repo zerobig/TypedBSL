@@ -212,6 +212,39 @@ public class SignatureHelpTests
     }
 
     [Fact]
+    public async Task Signature_On_Multiline_Nested_Call_Switches_Back_To_Outer()
+    {
+        // Вложенный вызов на следующей строке (внутренний левее внешнего по
+        // колонке): глубина — по span, а не по одной колонке.
+        const string text =
+            "Функция Сложить(А: Число, Б: Число): Число\n" +
+            "    Возврат А + Б;\n" +
+            "КонецФункции\n" +
+            "\n" +
+            "Функция Тест(): Число\n" +
+            "    Возврат Сложить(\n" +
+            "        1, Сложить(2, 3));\n" +
+            "КонецФункции\n";
+
+        var h = new LspTestHarness();
+        h.Open(text);
+
+        var line = text.Split('\n')[6];
+        var afterTwo = line.IndexOf("2,") + 2;       // после `2,` внутреннего
+        var afterInner = line.LastIndexOf("))") + 1;  // после `)` внутреннего
+
+        var inner = await h.SignatureHelpAtAsync(6, afterTwo);
+        Assert.NotNull(inner);
+        Assert.Contains("Сложить(", inner!.Signatures!.First().Label);
+        Assert.Equal(1, inner.ActiveParameter);
+
+        var outer = await h.SignatureHelpAtAsync(6, afterInner);
+        Assert.NotNull(outer);
+        Assert.Contains("Сложить(", outer!.Signatures!.First().Label);
+        Assert.Equal(1, outer.ActiveParameter);
+    }
+
+    [Fact]
     public async Task Signature_On_Local_Function_ActiveParam_After_Comma()
     {
         var h = new LspTestHarness();
@@ -326,4 +359,133 @@ public class SignatureHelpTests
         var sig2 = await h.SignatureHelpAtAsync(5, 19);
         Assert.Equal(3, sig2!.ActiveParameter);
     }
+
+    // ───────────── Конструкторы (Новый X(...)) ─────────────
+
+    [Fact]
+    public async Task Signature_On_Platform_Constructor_Shows_Params()
+    {
+        var h = new LspTestHarness();
+        h.Open("""
+        Процедура Тест()
+            Описание = Новый ОписаниеТипов();
+        КонецПроцедуры
+        """);
+        // `    Описание = Новый ОписаниеТипов()` — `(` на col 34, cursor после `(` = 35.
+        var sig = await h.SignatureHelpAtAsync(1, 35);
+        Assert.NotNull(sig);
+        var signature = sig!.Signatures?.First();
+        Assert.NotNull(signature);
+        Assert.Contains("ОписаниеТипов(", signature!.Label);
+        Assert.Contains("Типы", signature.Label);
+        Assert.Contains("КвалификаторыЧисла", signature.Label);
+        Assert.Equal(0, sig.ActiveParameter);
+    }
+
+    [Fact]
+    public async Task Signature_On_Platform_Constructor_ActiveParam_After_Comma()
+    {
+        var h = new LspTestHarness();
+        h.Open("""
+        Процедура Тест()
+            Описание = Новый ОписаниеТипов("Число", );
+        КонецПроцедуры
+        """);
+        // `,` на col 42 → cursor после запятой = 43 → активный параметр 1.
+        var sig = await h.SignatureHelpAtAsync(1, 43);
+        Assert.NotNull(sig);
+        Assert.Equal(1, sig!.ActiveParameter);
+    }
+
+    [Fact]
+    public async Task Signature_On_Nested_Constructor_Prefers_Inner()
+    {
+        var h = new LspTestHarness();
+        h.Open("""
+        Процедура Тест()
+            Описание = Новый ОписаниеТипов("Число", Новый КвалификаторыЧисла());
+        КонецПроцедуры
+        """);
+        // Внутренний `(` на col 67 → cursor после него = 68.
+        var sig = await h.SignatureHelpAtAsync(1, 68);
+        Assert.NotNull(sig);
+        var signature = sig!.Signatures?.First();
+        Assert.NotNull(signature);
+        Assert.Contains("КвалификаторыЧисла(", signature!.Label);
+        Assert.Contains("Разрядность", signature.Label);
+        Assert.Contains("ДопустимыйЗнак", signature.Label);
+    }
+
+    [Fact]
+    public async Task Signature_On_Multiline_Nested_Constructor_Switches_Back_To_Outer()
+    {
+        // Вложенный конструктор на следующей строке: внутренний начинается
+        // левее внешнего (по колонке), поэтому «глубина» считается по span,
+        // а не по одной колонке. Пока курсор внутри скобок внутреннего —
+        // подсказка внутреннего; после его `)` — снова внешнего.
+        const string text =
+            "Процедура Тест()\n" +
+            "    ОписаниеТипов = Новый ОписаниеТипов(\n" +
+            "        \"Число\", Новый КвалификаторыЧисла(10, 0, ДопустимыйЗнак.Неотрицательный));\n" +
+            "КонецПроцедуры\n";
+
+        var h = new LspTestHarness();
+        h.Open(text);
+
+        var line = text.Split('\n')[2];
+        var openInner = line.IndexOf('(') + 1;        // после `(` внутреннего
+        var afterTen = line.IndexOf("10,") + 3;       // после `10,`
+        var afterInner = line.LastIndexOf("))") + 1;  // после `)` внутреннего
+
+        var sig1 = await h.SignatureHelpAtAsync(2, openInner);
+        Assert.NotNull(sig1);
+        Assert.Contains("КвалификаторыЧисла(", sig1!.Signatures!.First().Label);
+        Assert.Equal(0, sig1.ActiveParameter);
+
+        var sig2 = await h.SignatureHelpAtAsync(2, afterTen);
+        Assert.NotNull(sig2);
+        Assert.Contains("КвалификаторыЧисла(", sig2!.Signatures!.First().Label);
+        Assert.Equal(1, sig2.ActiveParameter);
+
+        var sig3 = await h.SignatureHelpAtAsync(2, afterInner);
+        Assert.NotNull(sig3);
+        Assert.Contains("ОписаниеТипов(", sig3!.Signatures!.First().Label);
+        Assert.Equal(1, sig3.ActiveParameter);
+    }
+
+    [Fact]
+    public async Task Signature_On_Constructor_Without_Data_Returns_Null()
+    {
+        var h = new LspTestHarness();
+        h.Open("""
+        Процедура Тест()
+            Д = Новый ДвоичныеДанные();
+        КонецПроцедуры
+        """);
+        // `(` на col 28 → cursor 29. Конструкторов нет в данных → подсказки нет.
+        var sig = await h.SignatureHelpAtAsync(1, 29);
+        Assert.Null(sig);
+    }
+
+    [Fact]
+    public async Task Signature_On_User_Record_Constructor()
+    {
+        var h = new LspTestHarness();
+        h.Open("""
+        Record Point(X: Число, Y: Число) Экспорт
+
+        Функция F(): Point
+            Возврат Новый Point();
+        КонецФункции
+        """);
+        // `    Возврат Новый Point()` — `(` на col 23 → cursor 24.
+        var sig = await h.SignatureHelpAtAsync(3, 24);
+        Assert.NotNull(sig);
+        var signature = sig!.Signatures?.First();
+        Assert.NotNull(signature);
+        Assert.Contains("Point(", signature!.Label);
+        Assert.Contains("X: Число", signature.Label);
+        Assert.Contains("Y: Число", signature.Label);
+    }
+
 }

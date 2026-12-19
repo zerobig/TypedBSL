@@ -16,10 +16,18 @@ public sealed record PlatformTypeInfo(
     IReadOnlyDictionary<string, PlatformMethod> Methods,
     /// <summary>Сырые имена типов из JSON (с плейсхолдерами <c>&lt;Имя справочника&gt;</c>).
     /// Резолвятся в <see cref="Type"/> по месту использования.</summary>
-    IReadOnlyDictionary<string, string> Properties);
+    IReadOnlyDictionary<string, string> Properties,
+    /// <summary>Конструкторы (<c>Новый X(...)</c>) — из <c>platform-overrides.json</c>.
+    /// Пусто, если данных нет (тип не конструируется через <c>Новый</c>).</summary>
+    IReadOnlyList<PlatformConstructor> Constructors);
 
 public static class PlatformTypeRegistry
 {
+    /// <summary>Имена глобального контекста (свойства/значения вроде <c>Метаданные</c>,
+    /// <c>ПараметрыСеанса</c>) — из <c>platform-overrides.json → globals</c>. Объявлены
+    /// до <see cref="_types"/>: <see cref="Load"/> заполняет их при инициализации.</summary>
+    private static readonly HashSet<string> _globals = new(StringComparer.OrdinalIgnoreCase);
+
     private static readonly Dictionary<string, PlatformTypeInfo> _types = Load();
 
     public static bool TryGet(string name, out PlatformTypeInfo type)
@@ -31,6 +39,32 @@ public static class PlatformTypeRegistry
         }
         type = null!;
         return false;
+    }
+
+    /// <summary>
+    /// Является ли имя глобальным именем платформы, а не переменной: корни
+    /// менеджеров (<c>Справочники</c>, <c>Документы</c>, ...) и свойства
+    /// глобального контекста (<c>Метаданные</c>, <c>ПараметрыСеанса</c>, ...).
+    /// Используется анализатором, чтобы не ругаться «переменная не определена»
+    /// на платформенные глобалы.
+    /// </summary>
+    public static bool IsKnownGlobalName(string name)
+        => PlatformTypeFactory.IsManagerRoot(name) || _globals.Contains(name);
+
+    /// <summary>
+    /// Похож ли тип на системное перечисление: методов нет, а все свойства
+    /// имеют тип самого перечисления (<c>ДопустимыйЗнак.Любой: ДопустимыйЗнак</c>).
+    /// В <c>platform-types.json</c> перечисления не помечены <c>kind: "enum"</c> —
+    /// это <c>class</c> с таким набором свойств. Для <c>ДопустимыйЗнак.</c>
+    /// completion показывает значения перечисления, а не члены экземпляра.
+    /// </summary>
+    public static bool IsEnumLike(PlatformTypeInfo info)
+    {
+        if (info.Methods.Count > 0 || info.Properties.Count == 0) return false;
+        foreach (var (_, typeName) in info.Properties)
+            if (!typeName.Equals(info.Name, StringComparison.OrdinalIgnoreCase))
+                return false;
+        return true;
     }
 
     // ───────────── loading ─────────────
@@ -67,12 +101,28 @@ public static class PlatformTypeRegistry
             foreach (var kv in entry.Properties)
                 props[kv.Key] = kv.Value;
 
+            var ctors = new List<PlatformConstructor>();
+            if (entry.Constructors is not null)
+                foreach (var c in entry.Constructors)
+                    ctors.Add(BuildConstructor(entry.Name, c));
+
             result[entry.Name] = new PlatformTypeInfo(
-                entry.Name, entry.NameEn, entry.Kind ?? "class", methods, props);
+                entry.Name, entry.NameEn, entry.Kind ?? "class", methods, props, ctors);
         }
 
         ApplyOverrides(result);
         return result;
+    }
+
+    /// <summary>Конструктор типа: сигнатура <c>Имя(Парам1: Тип, ...)</c> — без «: Возврат».</summary>
+    private static PlatformConstructor BuildConstructor(string typeName, CtorEntry e)
+    {
+        var ps = (e.Params ?? new List<ParamEntry>()).Select(ParseParam).ToArray();
+        var fnType = new FunctionType(
+            ps.Select(p => p.Type).ToArray(),
+            new NamedType(typeName),
+            PlatformParameters.CountTrailingOptional(ps));
+        return new PlatformConstructor(fnType, ps, $"{typeName}({BuildParamList(ps)})");
     }
 
     private static PlatformParameter ParseParam(ParamEntry e) => new(
@@ -152,6 +202,10 @@ public static class PlatformTypeRegistry
 
     private static string BuildSignature(
         string name, IReadOnlyList<PlatformParameter> ps, string returnTypeName)
+        => $"{name}({BuildParamList(ps)}): {returnTypeName}";
+
+    /// <summary>Список параметров для сигнатуры: <c>Имя: Тип = Значение, ...</c>.</summary>
+    private static string BuildParamList(IReadOnlyList<PlatformParameter> ps)
     {
         var parts = new List<string>(ps.Count);
         var hasVariadic = false;
@@ -166,7 +220,7 @@ public static class PlatformTypeRegistry
         var paramList = string.Join(", ", parts);
         if (hasVariadic)
             paramList += (paramList.Length > 0 ? ", " : "") + "...";
-        return $"{name}({paramList}): {returnTypeName}";
+        return paramList;
     }
 
     private static Stream? OpenResource(System.Reflection.Assembly assembly)
@@ -190,31 +244,54 @@ public static class PlatformTypeRegistry
         if (stream is null) return;
 
         var data = JsonSerializer.Deserialize<OverridesData>(stream);
-        if (data?.Types is null) return;
+        if (data is null) return;
+
+        if (data.Globals is not null)
+            foreach (var g in data.Globals)
+                if (!string.IsNullOrWhiteSpace(g)) _globals.Add(g);
+
+        if (data.Types is null) return;
 
         foreach (var (typeName, typeOverride) in data.Types)
         {
             if (!result.TryGetValue(typeName, out var existing)) continue;
-            if (typeOverride.Methods is null || typeOverride.Methods.Count == 0) continue;
+            var hasMethods = typeOverride.Methods is { Count: > 0 };
+            var hasCtors = typeOverride.Constructors is { Count: > 0 };
+            if (!hasMethods && !hasCtors) continue;
 
-            // Копия словаря с OrdinalIgnoreCase (existing.Methods — IReadOnly).
-            var newMethods = new Dictionary<string, PlatformMethod>(
-                StringComparer.OrdinalIgnoreCase);
-            foreach (var (k, v) in existing.Methods) newMethods[k] = v;
+            var updated = existing;
 
-            foreach (var (methodName, m) in typeOverride.Methods)
+            if (hasMethods)
             {
-                var ps = m.Params.Select(ParseParam).ToArray();
-                var returnType = ResolveTypeName(m.Return);
-                var fnType = new FunctionType(
-                    ps.Select(p => p.Type).ToArray(), returnType,
-                    PlatformParameters.CountTrailingOptional(ps));
-                var sig = BuildSignature(methodName, ps, m.Return);
-                newMethods[methodName] = new PlatformMethod(
-                    methodName, m.NameEn, fnType, ps, m.Return, returnType, sig);
+                // Копия словаря с OrdinalIgnoreCase (existing.Methods — IReadOnly).
+                var newMethods = new Dictionary<string, PlatformMethod>(
+                    StringComparer.OrdinalIgnoreCase);
+                foreach (var (k, v) in existing.Methods) newMethods[k] = v;
+
+                foreach (var (methodName, m) in typeOverride.Methods!)
+                {
+                    var ps = m.Params.Select(ParseParam).ToArray();
+                    var returnType = ResolveTypeName(m.Return);
+                    var fnType = new FunctionType(
+                        ps.Select(p => p.Type).ToArray(), returnType,
+                        PlatformParameters.CountTrailingOptional(ps));
+                    var sig = BuildSignature(methodName, ps, m.Return);
+                    newMethods[methodName] = new PlatformMethod(
+                        methodName, m.NameEn, fnType, ps, m.Return, returnType, sig);
+                }
+
+                updated = updated with { Methods = newMethods };
             }
 
-            result[typeName] = existing with { Methods = newMethods };
+            if (hasCtors)
+            {
+                var ctors = typeOverride.Constructors!
+                    .Select(c => BuildConstructor(typeName, c))
+                    .ToList();
+                updated = updated with { Constructors = ctors };
+            }
+
+            result[typeName] = updated;
         }
     }
 
@@ -223,14 +300,29 @@ public static class PlatformTypeRegistry
         [JsonPropertyName("version")]
         public int Version { get; set; }
 
+        /// <summary>Имена глобального контекста (<c>Метаданные</c>, <c>ПараметрыСеанса</c>, ...).</summary>
+        [JsonPropertyName("globals")]
+        public List<string>? Globals { get; set; }
+
         [JsonPropertyName("types")]
-        public Dictionary<string, TypeOverrideEntry> Types { get; set; } = new();
+        public Dictionary<string, TypeOverrideEntry>? Types { get; set; }
     }
 
     private sealed class TypeOverrideEntry
     {
         [JsonPropertyName("methods")]
         public Dictionary<string, MethodEntry>? Methods { get; set; }
+
+        /// <summary>Конструкторы типа: <c>Новый X(...)</c>.</summary>
+        [JsonPropertyName("constructors")]
+        public List<CtorEntry>? Constructors { get; set; }
+    }
+
+    /// <summary>Конструктор в JSON: только параметры (имя типа = имя типа-владельца).</summary>
+    private sealed class CtorEntry
+    {
+        [JsonPropertyName("params")]
+        public List<ParamEntry>? Params { get; set; }
     }
 
     // ───────────── JSON model ─────────────
@@ -260,6 +352,11 @@ public static class PlatformTypeRegistry
 
         [JsonPropertyName("properties")]
         public Dictionary<string, string> Properties { get; set; } = new();
+
+        /// <summary>Конструкторы (задел: генератор hbk их пока не извлекает,
+        /// данные приходят из <c>platform-overrides.json</c>).</summary>
+        [JsonPropertyName("constructors")]
+        public List<CtorEntry>? Constructors { get; set; }
     }
 
     private sealed class MethodEntry

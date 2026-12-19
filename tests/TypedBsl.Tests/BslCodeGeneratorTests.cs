@@ -68,7 +68,7 @@ public class BslCodeGeneratorTests
     [Fact]
     public void Map_Generates_Helper_And_Replaces_Call()
     {
-        var r = Generate("Р = Преобразовать(А, x => x * 2);");
+        var r = Generate("Перем А; Р = Преобразовать(А, x => x * 2);");
         Assert.True(r.Success, string.Join("; ", r.Diagnostics));
         AssertContainsAll(r.Code,
             "Р = __typedbsl_map_0(А);",
@@ -79,7 +79,7 @@ public class BslCodeGeneratorTests
     [Fact]
     public void Filter_Generates_Helper_With_If()
     {
-        var r = Generate("Р = Фильтр(А, x => x > 0);");
+        var r = Generate("Перем А; Р = Фильтр(А, x => x > 0);");
         Assert.True(r.Success, string.Join("; ", r.Diagnostics));
         AssertContainsAll(r.Code,
             "Р = __typedbsl_filter_0(А);",
@@ -90,7 +90,7 @@ public class BslCodeGeneratorTests
     [Fact]
     public void Reduce_Generates_Helper_With_Accumulator()
     {
-        var r = Generate("Р = Свернуть(А, (acc, x) => acc + x, 0);");
+        var r = Generate("Перем А; Р = Свернуть(А, (acc, x) => acc + x, 0);");
         Assert.True(r.Success, string.Join("; ", r.Diagnostics));
         AssertContainsAll(r.Code,
             "Р = __typedbsl_reduce_0(А, 0);",
@@ -101,7 +101,7 @@ public class BslCodeGeneratorTests
     [Fact]
     public void Nested_Intrinsic_Generates_Two_Helpers()
     {
-        var r = Generate("Р = Преобразовать(А, x => Преобразовать(x, y => y + 1));");
+        var r = Generate("Перем А; Р = Преобразовать(А, x => Преобразовать(x, y => y + 1));");
         Assert.True(r.Success, string.Join("; ", r.Diagnostics));
         AssertContainsAll(r.Code,
             "__typedbsl_map_1(__el)",
@@ -112,6 +112,7 @@ public class BslCodeGeneratorTests
     public void Closure_Over_Local_Variable_Generates_Capture_Param()
     {
         var r = Generate("""
+        Перем А;
         Функция Тест()
             К = 5;
             Р = Преобразовать(А, x => x * К);
@@ -128,6 +129,7 @@ public class BslCodeGeneratorTests
     public void Closure_Over_Function_Parameter_Works()
     {
         var r = Generate("""
+        Перем А;
         Функция Тест(К: Число)
             Р = Преобразовать(А, x => x + К);
         КонецФункции
@@ -155,8 +157,10 @@ public class BslCodeGeneratorTests
     public void Nested_Lambda_Propagates_Capture_Through_Outer()
     {
         var r = Generate("""
+        Перем А;
         Функция Тест()
             К = 5;
+            Б = [1];
             Р = Преобразовать(А, x => Преобразовать(Б, y => y + x + К));
         КонецФункции
         """);
@@ -173,7 +177,7 @@ public class BslCodeGeneratorTests
     public void Global_Capture_Inside_Lambda_Is_Allowed()
     {
         var r = Generate("""
-            Перем К;
+            Перем К, А;
             Р = Преобразовать(А, x => x * К);
             """);
         Assert.True(r.Success, string.Join("; ", r.Diagnostics));
@@ -183,7 +187,7 @@ public class BslCodeGeneratorTests
     [Fact]
     public void Method_Call_On_Variable_Is_Preserved()
     {
-        var r = Generate("Процедура Тест() Исходные.Добавить(1); КонецПроцедуры");
+        var r = Generate("Перем Исходные; Процедура Тест() Исходные.Добавить(1); КонецПроцедуры");
         Assert.True(r.Success, string.Join("; ", r.Diagnostics));
         Assert.Contains("Исходные.Добавить(1);", r.Code);
     }
@@ -536,7 +540,7 @@ public class BslCodeGeneratorTests
     public void Ufcs_Does_Not_Affect_Platform_Method_Call()
     {
         // Добавить — не модульная функция и не интринсик → member access остаётся
-        var r = Generate("Процедура Тест() Исходные.Добавить(1); КонецПроцедуры");
+        var r = Generate("Перем Исходные; Процедура Тест() Исходные.Добавить(1); КонецПроцедуры");
         Assert.True(r.Success, string.Join("; ", r.Diagnostics));
         Assert.Contains("Исходные.Добавить(1);", r.Code);
     }
@@ -545,7 +549,7 @@ public class BslCodeGeneratorTests
     public void Ufcs_Does_Not_Affect_Property_Access()
     {
         // Обращение к полю без вызова — не CallExprAst, UFCS не применяется
-        var r = Generate("Процедура Тест() А = Стр.Длина; КонецПроцедуры");
+        var r = Generate("Перем Стр; Процедура Тест() А = Стр.Длина; КонецПроцедуры");
         Assert.True(r.Success, string.Join("; ", r.Diagnostics));
         Assert.Contains("А = Стр.Длина;", r.Code);
     }
@@ -733,6 +737,9 @@ public class BslCodeGeneratorTests
     {
         var r = Generate("""
     Перем Arr, I;
+    Функция Размер(Х: Массив): Число
+        Возврат Х.Количество();
+    КонецФункции
     Arr = [1];
     I = 0;
     Пока I < Размер([0, ...Arr]) Цикл
@@ -982,7 +989,8 @@ public class BslCodeGeneratorTests
     [Fact]
     public void Multiline_String_Preserves_Line_Breaks()
     {
-        var source = "Запрос.Текст = \"\n" +
+        var source = "Перем Запрос;\n" +
+            "Запрос.Текст = \"\n" +
                      "|ВЫБРАТЬ ПЕРВЫЕ 1\n" +
                      "|\tПользователи.Ссылка КАК Ссылка\n" +
                      "|ИЗ\n" +

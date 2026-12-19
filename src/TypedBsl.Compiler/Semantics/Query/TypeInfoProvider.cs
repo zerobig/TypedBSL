@@ -103,6 +103,16 @@ public sealed class TypeInfoProvider
     {
         var node = AstQuery.NodeAtPosition(_module, line, col)
                 ?? AstQuery.NodeAtPosition(_module, line, col - 1);
+
+        // `Новый ОписаниеТипов(...)` — сигнатура конструктора (Record или
+        // платформенный тип с данными в platform-overrides.json).
+        if (node is NewExprAst newExpr)
+        {
+            var newScope = _analyzer.GetScopeAtPosition(_module, line, Math.Max(0, col - 1))
+                        ?? _analyzer.GetScopeAtPosition(_module, line, col);
+            return BuildConstructorSignatureHelp(newExpr, activeParam: 0, newScope)?.Signature;
+        }
+
         if (node is not CallExprAst call) return null;
 
         // Глобальная функция: СтрДлина(...)
@@ -235,6 +245,19 @@ public sealed class TypeInfoProvider
                  ?? _analyzer.GetScopeAtPosition(_module, line, col);
         if (scope is null) return Array.Empty<MemberInfo>();
 
+        // Системные перечисления: `ДопустимыйЗнак.|` → значения перечисления
+        // (`Любой`, `Неотрицательный`). Имя перечисления — не переменная,
+        // поэтому TypeOf(IdentifierExprAst) дал бы Unknown и пустой список.
+        if (baseExpr is IdentifierExprAst enumId
+            && scope.Lookup(enumId.Name) is null
+            && PlatformTypeRegistry.TryGet(enumId.Name, out var enumInfo)
+            && PlatformTypeRegistry.IsEnumLike(enumInfo))
+        {
+            return enumInfo.Properties
+                .Select(kv => new MemberInfo(kv.Key, TypeConversion.FromName(kv.Value), MemberKind.Field))
+                .ToList();
+        }
+
         var baseType = _analyzer.TypeOf(baseExpr, scope);
         return TypeMembers.MembersOf(baseType).ToList();
     }
@@ -270,20 +293,84 @@ public sealed class TypeInfoProvider
     }
 
     /// <summary>
-    /// Signature help для вызова под cursor. <c>СтрДлина(|)</c>,
-    /// <c>СтрДлина("abc"|)</c>, <c>arr.Добавить(|)</c>.
-    /// Возвращает <c>null</c>, если cursor не в <c>CallExprAst</c>.
+    /// Signature help для вызова/конструктора под cursor. <c>СтрДлина(|)</c>,
+    /// <c>СтрДлина("abc"|)</c>, <c>arr.Добавить(|)</c>, <c>Новый ОписаниеТипов(|)</c>.
+    /// Возвращает <c>null</c>, если cursor не в <c>CallExprAst</c>/<c>NewExprAst</c>.
     /// </summary>
     public SignatureHelpData? GetSignatureHelpAtPosition(int line, int col)
     {
         var call = AstQuery.FindDeepestCallAtPosition(_module, line, col);
-        if (call is null) return null;
+        var newExpr = AstQuery.FindDeepestNewAtPosition(_module, line, col);
 
-        var activeParam = CountArgumentsBefore(call, line, col);
         var scope = _analyzer.GetScopeAtPosition(_module, line, Math.Max(0, col - 1))
                  ?? _analyzer.GetScopeAtPosition(_module, line, col);
 
+        // Вложенность: `Новый ОписаниеТипов(СтрШаблон(|))` — Call внутри New,
+        // `Новый ОписаниеТипов(…, Новый КвалификаторыЧисла(|))` — New внутри New.
+        // Глубже тот, чей span начинается позже.
+        if (newExpr is not null && (call is null || StartsAfter(newExpr.Span, call.Span)))
+        {
+            var activeCtorArg = CountArgumentsBefore(
+                newExpr.ArgumentSeparators, newExpr.Arguments, line, col);
+            return BuildConstructorSignatureHelp(newExpr, activeCtorArg, scope);
+        }
+
+        if (call is null) return null;
+
+        var activeParam = CountArgumentsBefore(call, line, col);
         return BuildSignatureHelp(call, activeParam, scope);
+    }
+
+    private static bool StartsAfter(SourceSpan a, SourceSpan b)
+        => a.Line > b.Line || (a.Line == b.Line && a.Column > b.Column);
+
+    /// <summary>
+    /// Signature help конструктора <c>Новый X(...)</c>: Record (параметры —
+    /// поля) либо платформенный тип с данными конструктора
+    /// (<see cref="PlatformTypeRegistry"/> → <c>constructors</c> из
+    /// <c>platform-overrides.json</c>). <c>null</c> — данных нет.
+    /// </summary>
+    private SignatureHelpData? BuildConstructorSignatureHelp(
+        NewExprAst n, int activeParam, Scope? scope)
+    {
+        if (n.TypeName is null) return null;
+        var typeName = n.TypeName.ToString();
+
+        // Record: `Новый Point(X: Число, Y: Число)`.
+        if (scope?.Lookup(typeName)?.Type is RecordType rt)
+        {
+            var sb = new StringBuilder();
+            sb.Append(typeName).Append('(');
+            var recParams = new List<SignatureParameterInfo>();
+            for (var i = 0; i < rt.Fields.Count; i++)
+            {
+                if (i > 0) sb.Append(", ");
+                var start = sb.Length;
+                var typeText = TypeDisplayName(rt.Fields[i].Type);
+                sb.Append(rt.Fields[i].Name).Append(": ").Append(typeText);
+                recParams.Add(new SignatureParameterInfo(
+                    rt.Fields[i].Name, typeText, false, null, start, sb.Length));
+            }
+            sb.Append("): ").Append(typeName);
+            return new SignatureHelpData(
+                sb.ToString(), recParams, ClampActive(activeParam, recParams.Count));
+        }
+
+        if (!PlatformTypeRegistry.TryGet(typeName, out var info) || info.Constructors.Count == 0)
+            return null;
+
+        // Несколько конструкторов (overload): берём тот, куда попадает активный
+        // аргумент (первый с достаточным числом параметров).
+        var ctor = info.Constructors.Count == 1
+            ? info.Constructors[0]
+            : info.Constructors.FirstOrDefault(c => activeParam < c.Params.Count)
+              ?? info.Constructors[0];
+
+        var parameters = ctor.Params
+            .Select(p => new SignatureParameterInfo(p.Name, p.TypeName, p.IsOptional, p.Default))
+            .ToList();
+        return new SignatureHelpData(
+            ctor.Signature, parameters, ClampActive(activeParam, parameters.Count));
     }
 
     private SignatureHelpData? BuildSignatureHelp(
@@ -408,11 +495,16 @@ public sealed class TypeInfoProvider
     }
 
     private static int CountArgumentsBefore(CallExprAst call, int line, int col)
+        => CountArgumentsBefore(call.ArgumentSeparators, call.Arguments, line, col);
+
+    private static int CountArgumentsBefore(
+        IReadOnlyList<SourceSpan>? separators,
+        IReadOnlyList<ExprAst?> args,
+        int line, int col)
     {
         // Точный подсчёт по позициям запятых: число запятых до курсора = индекс
         // активного параметра. Работает и с пропусками (`X(а,,,г)`), где
         // null-аргументы не имеют собственного span.
-        var separators = call.ArgumentSeparators;
         if (separators is not null)
         {
             var count = 0;
@@ -428,7 +520,7 @@ public sealed class TypeInfoProvider
 
         // Fallback: подсчёт по span аргументов (без учёта пропусков).
         var c = 0;
-        foreach (var arg in call.Arguments)
+        foreach (var arg in args)
         {
             if (arg is null) continue;
             if (arg.Span.EndLine < line

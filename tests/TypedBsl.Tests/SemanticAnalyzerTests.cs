@@ -44,12 +44,19 @@ public class SemanticAnalyzerTests
             """));
 
     [Fact]
-    public void Unknown_Identifier_Is_Permissive()
-        => Assert.Empty(Analyze("X = НесуществующийМетод();"));
-
-    [Fact]
     public void Named_Type_Declarations_Ok()
         => Assert.Empty(Analyze("Перем X: СправочникСсылка.Товары;"));
+
+    [Fact]
+    public void Unknown_Identifier_Is_Permissive()
+    {
+        // P2-13: вызов неразрешённой функции — Warning в non-strict
+        // (Error в strict). Тип результата по-прежнему Unknown (permissive).
+        var diags = Analyze("X = НесуществующийМетод();");
+        var d = Assert.Single(diags);
+        Assert.Equal(DiagnosticSeverity.Warning, d.Severity);
+        Assert.Contains("не найдена", d.Message);
+    }
 
     // ───────────── Negative (has diagnostics) ─────────────
 

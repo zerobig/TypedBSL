@@ -1,4 +1,5 @@
 ﻿using Antlr4.Runtime;
+using Antlr4.Runtime.Tree;
 using TypedBsl.Compiler.Ast;
 using TypedBsl.Compiler.Semantics;
 using TypedBsl.Compiler.Semantics.Analysis;
@@ -353,9 +354,10 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
 
         if (context.accessCall() is { } ac)
         {
-            var methodName = ac.methodCall().methodName().GetText();
+            var methodName = ac.methodCall().methodName();
             var member = new MemberAccessExprAst(
-                SpanOf(current.Span, ac), current, methodName);
+                SpanOf(current.Span, ac), current, methodName.GetText(),
+                SpanOf(methodName));
             var (args, seps) = ExtractCallArgs(ac.methodCall().doCall());
             current = new CallExprAst(SpanOf(current.Span, ac), member, args, seps);
         }
@@ -649,7 +651,8 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
             // 2. Финальный accessProperty / accessIndex — то, что терялось
             if (acc.accessProperty() is { } ap)
                 return new MemberAccessExprAst(
-                    SpanOf(current.Span, ap), current, ap.IDENTIFIER().GetText());
+                    SpanOf(current.Span, ap), current, ap.IDENTIFIER().GetText(),
+                    SpanOfToken(ap.IDENTIFIER()));
             if (acc.accessIndex() is { } ai)
             {
                 if (Visit(ai.expression()) is ExprAst idx)
@@ -669,7 +672,8 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
             if (mod.accessProperty() is { } ap)
             {
                 current = new MemberAccessExprAst(
-                    SpanOf(current.Span, mod), current, ap.IDENTIFIER().GetText());
+                    SpanOf(current.Span, mod), current, ap.IDENTIFIER().GetText(),
+                    SpanOfToken(ap.IDENTIFIER()));
             }
             else if (mod.accessIndex() is { } ai)
             {
@@ -679,9 +683,10 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
             }
             else if (mod.accessCall() is { } ac)
             {
-                var methodName = ac.methodCall().methodName().GetText();
+                var methodName = ac.methodCall().methodName();
                 var member = new MemberAccessExprAst(
-                    SpanOf(current.Span, ac), current, methodName);
+                    SpanOf(current.Span, ac), current, methodName.GetText(),
+                    SpanOf(methodName));
                 var (args, seps) = ExtractCallArgs(ac.methodCall().doCall());
                 current = new CallExprAst(SpanOf(current.Span, ac), member, args, seps);
             }
@@ -1097,6 +1102,11 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
     /// SpanOf(context) расширяется до всего выражения — P4-18).</summary>
     private static SourceSpan SpanOf(IToken token)
         => new(token.Line, token.Column, token.Line, token.Column + (token.Text?.Length ?? 0));
+
+    /// <summary>Span токена-терминала либо <c>null</c>, если узел отсутствует
+    /// (error recovery — недописанный member access).</summary>
+    private static SourceSpan? SpanOfToken(ITerminalNode? node)
+        => node?.Symbol is { } token ? SpanOf(token) : null;
 
     /// <summary>Span от base до конца контекста (P4-18 (3): MemberAccess/CallExpr
     /// в цепочке модификаторов должны включать base, иначе cursor на base

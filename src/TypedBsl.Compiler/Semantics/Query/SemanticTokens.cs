@@ -139,6 +139,17 @@ public static class SemanticTokens
     private static void AddMember(List<SemanticTokenSpan> tokens, MemberAccessExprAst m)
     {
         if (string.IsNullOrEmpty(m.Member)) return;
+
+        // Точный span имени из AstBuilder. Span самого MemberAccess включает
+        // «хвост» вызова (`Запрос.Выполнить()` → от `Запрос` до `)`), поэтому
+        // по нему позицию имени вычислить нельзя.
+        if (m.MemberSpan is { } ms)
+        {
+            Add(tokens, ms, Property);
+            return;
+        }
+
+        // Fallback для синтетических узлов (desugar) без MemberSpan.
         var start = m.Span.EndColumn - m.Member.Length;
         if (start < 0) return;
         tokens.Add(new SemanticTokenSpan(

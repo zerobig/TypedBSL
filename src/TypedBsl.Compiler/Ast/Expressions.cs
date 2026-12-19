@@ -3,7 +3,11 @@ namespace TypedBsl.Compiler.Ast;
 
 public sealed record LiteralExprAst(SourceSpan Span, object? Value, LiteralKind Kind) : ExprAst(Span);
 public sealed record IdentifierExprAst(SourceSpan Span, string Name) : ExprAst(Span);
-public sealed record MemberAccessExprAst(SourceSpan Span, ExprAst Target, string Member) : ExprAst(Span);
+public sealed record MemberAccessExprAst(
+    SourceSpan Span,
+    ExprAst Target,
+    string Member,
+    SourceSpan? MemberSpan = null) : ExprAst(Span);
 public sealed record IndexAccessExprAst(SourceSpan Span, ExprAst Target, ExprAst Index) : ExprAst(Span);
 public sealed record CallExprAst(
     SourceSpan Span,

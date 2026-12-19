@@ -97,6 +97,27 @@ public class SemanticTokensTests
     }
 
     [Fact]
+    public void Method_Call_Member_Is_Property_At_Exact_Name()
+    {
+        var tokens = Tokens("""
+        Функция А()
+            Запрос = Новый Запрос;
+            РезультатЗапроса = Запрос.Выполнить();
+        КонецФункции
+        """);
+
+        // line 2: "    РезультатЗапроса = Запрос.Выполнить();"
+        //   Выполнить начинается на col 30 → property, длина 9 (без «();»).
+        var member = At(tokens, 2, 30);
+        Assert.NotNull(member);
+        Assert.Equal(SemanticTokens.Property, member!.TokenType);
+        Assert.Equal("Выполнить".Length, member.Length);
+
+        // Токен не должен начинаться в середине имени («полнить()» — старый баг).
+        Assert.DoesNotContain(tokens, t => t.Line == 2 && t.StartChar == 32);
+    }
+
+    [Fact]
     public void Record_Name_Is_Struct_Token()
     {
         var tokens = Tokens("""

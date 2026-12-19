@@ -459,12 +459,14 @@ public sealed partial class SemanticAnalyzer
                     //   elseIf-then     → X = guardType (на фоне предыдущих негативов)
                     var narrowings = new Dictionary<string, Type>(StringComparer.OrdinalIgnoreCase);
 
-                    var thenGuard = MatchTypeGuard(i.Condition, scope);
+                    var thenGuards = CollectAndGuards(i.Condition, scope);
                     var thenScope = new NarrowScope(scope);
                     ApplyNarrowings(scope, thenScope, narrowings);
-                    ApplyGuard(thenScope, thenGuard, narrowings, scope);
+                    ApplyGuardChain(thenScope, thenGuards, scope);
                     CheckBlock(i.ThenBody, thenScope, returnType);
-                    AccumulateNegative(narrowings, thenGuard, scope);
+                    // Else — негатив от первого guard'а (приближение для compound).
+                    if (thenGuards.Count > 0)
+                        AccumulateNegative(narrowings, thenGuards[0], scope);
 
                     foreach (var (cond, body) in i.ElseIfs)
                     {

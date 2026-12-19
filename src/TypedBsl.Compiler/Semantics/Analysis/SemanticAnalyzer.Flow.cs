@@ -264,6 +264,60 @@ public sealed partial class SemanticAnalyzer
     }
 
     /// <summary>
+    /// Собирает narrowing-guards из цепочки <c>И</c> (слева направо):
+    /// <c>A И B И C</c> → [gA, gB, gC]. Одиночное условие → список из одного
+    /// guard'а (или пустой, если это не guard). Нужно, чтобы then-ветка
+    /// compound-условия сужала переменные по всем guard'ам цепочки.
+    /// </summary>
+    private List<(string VarName, Type GuardType, bool Negated, SymbolKind Kind)> CollectAndGuards(
+        ExprAst cond, Scope scope)
+    {
+        var result = new List<(string VarName, Type GuardType, bool Negated, SymbolKind Kind)>();
+        CollectAndGuardsCore(cond, scope, result);
+        return result;
+    }
+
+    private void CollectAndGuardsCore(
+        ExprAst cond, Scope scope,
+        List<(string VarName, Type GuardType, bool Negated, SymbolKind Kind)> result)
+    {
+        if (cond is BinaryExprAst { Op: BinaryOp.And } and)
+        {
+            CollectAndGuardsCore(and.Left, scope, result);
+            CollectAndGuardsCore(and.Right, scope, result);
+            return;
+        }
+        if (MatchTypeGuard(cond, scope) is { } g)
+            result.Add(g);
+    }
+
+    /// <summary>
+    /// Последовательно применяет guards к <paramref name="target"/>: каждый
+    /// следующий guard видит результат предыдущего (накопленное сужение той же
+    /// переменной). Отличие от <see cref="ApplyGuard"/> — читает текущий тип из
+    /// <paramref name="target"/>, а не из оригинального scope.
+    /// </summary>
+    private void ApplyGuardChain(
+        Scope target,
+        IReadOnlyList<(string VarName, Type GuardType, bool Negated, SymbolKind Kind)> guards,
+        Scope originalScope)
+    {
+        foreach (var g in guards)
+        {
+            var current = target.Lookup(g.VarName)?.Type
+                       ?? originalScope.Lookup(g.VarName)?.Type;
+            if (current is null) continue;
+            if (!g.Negated)
+            {
+                target.Shadow(g.VarName, g.GuardType, g.Kind);
+                continue;
+            }
+            var neg = NarrowNegative(current, g.GuardType);
+            if (neg is not null) target.Shadow(g.VarName, neg, g.Kind);
+        }
+    }
+
+    /// <summary>
     /// Нормализация типа для lookup'а в <see cref="PlatformTypeRegistry"/>:
     ///   ArrayType → "Массив"
     ///   StructType → "Структура"

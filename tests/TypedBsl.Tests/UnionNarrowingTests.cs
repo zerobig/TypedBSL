@@ -474,6 +474,24 @@ public class UnionNarrowingTests
     }
 
     [Fact]
+    public void And_Condition_Narrows_Inside_Then_Body()
+    {
+        // Внутри then-ветки `П` сужен к non-Undefined по `<> Неопределено`
+        // из левой части compound `И`.
+        var diags = Analyze("""
+        Record Параметры(Файл: Булево) Экспорт
+
+        Функция F(П: Параметры | Неопределено): Булево
+            Если П <> Неопределено И П.Файл Тогда
+                Возврат П.Файл;
+            КонецЕсли;
+            Возврат Ложь;
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
     public void Or_Condition_Narrows_Right_Side_To_Complement()
     {
         // `П = Неопределено` в левой части `ИЛИ` → правая часть видит П

@@ -331,4 +331,54 @@ public class TypeInferenceTests
         Assert.Empty(diags);
     }
 
+
+    // ───────────── Тип параметра из значения по умолчанию ─────────────
+
+    [Fact]
+    public void Param_DefaultValue_Infers_Number()
+    {
+        var diags = Analyze("""
+        Функция А(Знач В = 1): Число
+            Возврат В;
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Param_DefaultValue_TypeMismatch_Is_Error()
+    {
+        // В = 1 → Число; Возврат Число в Строка → ошибка.
+        var diags = Analyze("""
+        Функция А(Знач В = 1): Строка
+            Возврат В;
+        КонецФункции
+        """);
+        Assert.Contains(diags, d => d.Severity == DiagnosticSeverity.Error);
+    }
+
+    [Fact]
+    public void Param_DefaultValue_Infers_Boolean()
+    {
+        var diags = Analyze("""
+        Функция А(Знач Флаг = Истина): Булево
+            Возврат Флаг;
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Param_Explicit_Type_Wins_Over_DefaultValue()
+    {
+        // Явная аннотация Строка выигрывает над default 1 (Число): В — Строка,
+        // Возврат Строка в Строка — без ошибки.
+        var diags = Analyze("""
+        Функция А(Знач В: Строка = 1): Строка
+            Возврат В;
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+    }
+
 }

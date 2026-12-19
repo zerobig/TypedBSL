@@ -280,7 +280,7 @@ public sealed partial class SemanticAnalyzer
             var typeVarBounds = ResolveGenericBounds(f);
 
             var paramTypes = f.Params
-                .Select(p => ResolveTypeRef(p.Type, _moduleScope, typeVars, typeVarBounds))
+                .Select(p => ResolveParamType(p, _moduleScope, typeVars, typeVarBounds))
                 .ToArray();
             var returnType = f.IsFunction
                 ? ResolveTypeRef(f.ReturnType, _moduleScope, typeVars, typeVarBounds)
@@ -352,6 +352,20 @@ public sealed partial class SemanticAnalyzer
     /// (с диагностиками на дубликаты) и в <see cref="GetScopeAtPosition"/>
     /// (без диагностик — LSP не должен генерировать ошибки из collect-фазы).
     /// </summary>
+    /// <summary>
+    /// Тип параметра функции: явная аннотация, либо (если её нет) — тип значения
+    /// по умолчанию (<c>Знач X = 1</c> → Число). Без обоих — Unknown.
+    /// </summary>
+    private Type ResolveParamType(
+        ParamAst p, Scope scope, IReadOnlySet<string>? typeVars, IReadOnlyDictionary<string, Type>? typeVarBounds)
+    {
+        if (p.Type is not null)
+            return ResolveTypeRef(p.Type, scope, typeVars, typeVarBounds);
+        if (p.DefaultValue is not null)
+            return TypeOf(p.DefaultValue, scope);
+        return Type.Unknown;
+    }
+
     private Scope BuildFunctionScope(FuncDeclAst f, bool emitDiagnostics = false)
     {
         var scope = new Scope(_moduleScope);
@@ -360,7 +374,7 @@ public sealed partial class SemanticAnalyzer
 
         foreach (var p in f.Params)
         {
-            var t = ResolveTypeRef(p.Type, _moduleScope, typeVars, typeVarBounds);
+            var t = ResolveParamType(p, _moduleScope, typeVars, typeVarBounds);
             scope.TryDeclare(p.Name, t, SymbolKind.Parameter);
             _typeTable[p.Span] = t;
         }

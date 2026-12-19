@@ -67,6 +67,19 @@ public sealed class ProjectSymbolTable
     public bool IsExported(string module, string name)
         => _exports.TryGetValue(module, out var e) && e.Contains(name);
 
+    /// <summary>Тип значения по умолчанию параметра (для констант-литералов).</summary>
+    private static BslType ResolveDefaultValueType(ExprAst? defaultValue)
+        => defaultValue switch
+        {
+            LiteralExprAst { Kind: LiteralKind.Number } => BslType.Number,
+            LiteralExprAst { Kind: LiteralKind.String } => BslType.String,
+            LiteralExprAst { Kind: LiteralKind.Boolean } => BslType.Boolean,
+            LiteralExprAst { Kind: LiteralKind.Date } => BslType.Date,
+            LiteralExprAst { Kind: LiteralKind.Undefined } => BslType.Undefined,
+            LiteralExprAst { Kind: LiteralKind.Null } => BslType.Null,
+            _ => BslType.Unknown,
+        };
+
     // ───────────── build ─────────────
 
     public static ProjectSymbolTable Build(ProjectContext context)
@@ -292,7 +305,9 @@ public sealed class ProjectSymbolTable
                 }
 
                 var paramTypes = f.Params
-                    .Select(p => Resolve(p.Type, m.Name, m.Usings, typeVars))
+                    .Select(p => p.Type is not null
+                        ? Resolve(p.Type, m.Name, m.Usings, typeVars)
+                        : ResolveDefaultValueType(p.DefaultValue))
                     .ToArray();
                 var returnType = f.IsFunction
                     ? Resolve(f.ReturnType, m.Name, m.Usings, typeVars)

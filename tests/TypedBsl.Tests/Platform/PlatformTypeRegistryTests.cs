@@ -103,4 +103,50 @@ public class PlatformTypeRegistryTests
         var add = array.Methods["Добавить"];
         Assert.Equal("Add", add.NameEn);
     }
+
+    // ───────────── Библиотеки значений (platform-overrides.json → valueLibraries) ─────────────
+
+    [Fact]
+    public void PictureLib_Is_ValueLibrary_Not_Enum()
+    {
+        // В platform-types.json значения `БиблиотекаКартинок` самотипизированы
+        // (статьи «Значения» без «Типа:»), из-за чего объект выглядел системным
+        // перечислением. valueLibraries задаёт реальный тип значения (`Картинка`).
+        Assert.True(PlatformTypeRegistry.TryGet("БиблиотекаКартинок", out var info));
+        Assert.False(PlatformTypeRegistry.IsEnumLike(info));
+        Assert.Equal("Картинка", info.Properties["АктивироватьЗадачу"]);
+        Assert.Equal("Картинка", info.Properties["<Имя картинки>"]);
+
+        Assert.True(PlatformTypeRegistry.TryGetValueLibrary("БиблиотекаКартинок", out var lib));
+        Assert.Equal("Картинка", lib.ValueType);
+        Assert.Equal("CommonPicture", lib.MetadataKind);
+        Assert.True(PlatformTypeRegistry.IsValueQualifier("БиблиотекаКартинок"));
+    }
+
+    [Fact]
+    public void StyleLibraries_Have_MetadataKind_StyleItem()
+    {
+        foreach (var name in new[] { "ЦветаСтиля", "ШрифтыСтиля", "РамкиСтиля" })
+        {
+            Assert.True(PlatformTypeRegistry.TryGetValueLibrary(name, out var lib));
+            Assert.Equal("StyleItem", lib.MetadataKind);
+        }
+    }
+
+    [Fact]
+    public void Closed_ValueLibrary_Has_No_MetadataKind()
+    {
+        Assert.True(PlatformTypeRegistry.TryGetValueLibrary("WebЦвета", out var lib));
+        Assert.Equal("Цвет", lib.ValueType);
+        Assert.Null(lib.MetadataKind);
+    }
+
+    [Fact]
+    public void System_Enum_Stays_EnumLike()
+    {
+        Assert.True(PlatformTypeRegistry.TryGet("ДопустимыйЗнак", out var info));
+        Assert.True(PlatformTypeRegistry.IsEnumLike(info));
+        Assert.False(PlatformTypeRegistry.TryGetValueLibrary("ДопустимыйЗнак", out _));
+        Assert.True(PlatformTypeRegistry.IsValueQualifier("ДопустимыйЗнак"));
+    }
 }

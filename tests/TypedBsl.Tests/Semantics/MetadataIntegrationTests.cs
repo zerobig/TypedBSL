@@ -217,6 +217,22 @@ public class MetadataIntegrationTests
         File.WriteAllText(full, content);
     }
 
+    /// <summary>Configuration.xml с общими картинками и элементом стиля:
+    /// имена значений «библиотек» <c>БиблиотекаКартинок</c> и <c>ЦветаСтиля</c>.</summary>
+    private const string ConfigWithPicturesXml = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.18">
+            <Configuration uuid="00000000-0000-0000-0000-000000000000">
+                <Properties><Name>Test</Name></Properties>
+                <ChildObjects>
+                    <CommonPicture>AppStore</CommonPicture>
+                    <CommonPicture>BCGЗвезда</CommonPicture>
+                    <StyleItem>НашЦветФона</StyleItem>
+                </ChildObjects>
+            </Configuration>
+        </MetaDataObject>
+        """;
+
     private static IReadOnlyList<Diagnostic> AnalyzeWithMetadata(
         string source, bool withMetadata)
     {
@@ -616,5 +632,86 @@ public class MetadataIntegrationTests
     КонецФункции
     """, withMetadata: true);
         Assert.Contains(diags, d => d.Severity == DiagnosticSeverity.Error);
+    }
+
+    // ───────────── Библиотеки значений из Configuration.xml ─────────────
+
+    private static IReadOnlyList<Diagnostic> AnalyzeWithConfiguration(
+        string source, string configXml)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "mdtest_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "Configuration.xml"), configXml);
+            var parse = new BslParserService().Parse(source);
+            Assert.True(parse.Success, string.Join("; ", parse.Errors));
+            var module = new AstBuilder().Build(parse.Tree);
+
+            var ctx = new ProjectContext(isStrict: true, dir);
+            new LoadMetadataPass().Run(ctx);
+
+            var analyzer = new SemanticAnalyzer(strict: true, projectContext: ctx);
+            return analyzer.Analyze(module);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void CommonPicture_From_Configuration_Is_Picture()
+    {
+        // `БиблиотекаКартинок` = предопределённые картинки платформы + общие
+        // картинки конфигурации (`<CommonPicture>` в Configuration.xml). Значение
+        // любой картинки — `Картинка`, а не объект библиотеки.
+        var diags = AnalyzeWithConfiguration("""
+        Процедура Тест()
+            К: Картинка = БиблиотекаКартинок.AppStore;
+            К2: Картинка = БиблиотекаКартинок.BCGЗвезда;
+        КонецПроцедуры
+        """, ConfigWithPicturesXml);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void CommonPicture_Common_Member_Assigned_To_Number_Is_Error()
+    {
+        var diags = AnalyzeWithConfiguration("""
+        Процедура Тест()
+            К: Число = БиблиотекаКартинок.AppStore;
+        КонецПроцедуры
+        """, ConfigWithPicturesXml);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Картинка"));
+    }
+
+    [Fact]
+    public void CommonPicture_Unknown_Name_Is_Not_An_Error()
+    {
+        // Набор имён открыт: предопределённые платформой + общие картинки
+        // конфигурации (и расширений) — незнакомое имя не диагностируем, тип
+        // значения всё равно `Картинка`.
+        var diags = AnalyzeWithConfiguration("""
+        Процедура Тест()
+            К: Картинка = БиблиотекаКартинок.НетТакойКартинки;
+        КонецПроцедуры
+        """, ConfigWithPicturesXml);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void StyleItem_From_Configuration_Is_Color()
+    {
+        // Элемент стиля конфигурации (`<StyleItem>`) — значение `ЦветаСтиля` типа `Цвет`,
+        // `ШрифтыСтиля` — типа `Шрифт`.
+        var diags = AnalyzeWithConfiguration("""
+        Процедура Тест()
+            Ц: Цвет = ЦветаСтиля.НашЦветФона;
+            Ш: Шрифт = ШрифтыСтиля.НашЦветФона;
+        КонецПроцедуры
+        """, ConfigWithPicturesXml);
+        Assert.Empty(diags);
     }
 }

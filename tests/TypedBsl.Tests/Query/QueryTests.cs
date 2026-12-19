@@ -1,5 +1,6 @@
-﻿using TypedBsl.Compiler;
+using TypedBsl.Compiler;
 using TypedBsl.Compiler.Ast;
+using TypedBsl.Compiler.Compilation.Project;
 using TypedBsl.Compiler.Semantics;
 using TypedBsl.Compiler.Semantics.Query;
 using Xunit;
@@ -602,6 +603,74 @@ public class QueryTests
         Assert.Contains(members, m => m.Name == "Добавить");
         Assert.Contains(members, m => m.Name == "Получить");
         Assert.DoesNotContain(members, m => m.Name.Contains('<'));
+    }
+
+    // ───────────── Библиотеки значений (БиблиотекаКартинок) ─────────────
+
+    [Fact]
+    public void Member_Completions_After_PictureLib_Return_Pictures()
+    {
+        // `БиблиотекаКартинок.|` — предопределённые картинки платформы со значением
+        // типа `Картинка` (а не члены экземпляра и не «значения перечисления» —
+        // wildcard-ключ `<Имя картинки>` в подсказку не попадает).
+        var source = """
+        Процедура Тест()
+            К = БиблиотекаКартинок.
+        КонецПроцедуры
+        """;
+        var parse = new BslParserService().Parse(source);
+        var module = new AstBuilder().Build(parse.Tree);
+        var p = new TypeInfoProvider(module);
+        // Line 2 = "    К = БиблиотекаКартинок." — 27 символов, cursor после точки.
+        var members = p.GetMemberCompletionsAtPosition(2, 27);
+        var activate = Assert.Single(members, m => m.Name == "АктивироватьЗадачу");
+        Assert.Equal(MemberKind.Field, activate.Kind);
+        Assert.Equal("Картинка", activate.Type.ToString());
+        Assert.DoesNotContain(members, m => m.Name.Contains('<'));
+    }
+
+    [Fact]
+    public void Member_Completions_After_PictureLib_Include_CommonPictures()
+    {
+        // К предопределённым картинкам платформы добавляются общие картинки
+        // конфигурации (`<CommonPicture>AppStore</CommonPicture>` в Configuration.xml).
+        var dir = Path.Combine(Path.GetTempPath(), "qpic_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "Configuration.xml"), """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.18">
+                    <Configuration uuid="00000000-0000-0000-0000-000000000000">
+                        <Properties><Name>Test</Name></Properties>
+                        <ChildObjects>
+                            <CommonPicture>AppStore</CommonPicture>
+                        </ChildObjects>
+                    </Configuration>
+                </MetaDataObject>
+                """);
+
+            var source = """
+            Процедура Тест()
+                К = БиблиотекаКартинок.
+            КонецПроцедуры
+            """;
+            var parse = new BslParserService().Parse(source);
+            var module = new AstBuilder().Build(parse.Tree);
+            var ctx = new ProjectContext(isStrict: true, dir);
+            new LoadMetadataPass().Run(ctx);
+
+            var p = new TypeInfoProvider(module, strict: true, project: ctx);
+            var members = p.GetMemberCompletionsAtPosition(2, 27);
+            Assert.Contains(members, m => m.Name == "АктивироватьЗадачу");
+            var appStore = Assert.Single(members, m => m.Name == "AppStore");
+            Assert.Equal(MemberKind.Field, appStore.Kind);
+            Assert.Equal("Картинка", appStore.Type.ToString());
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
     }
 
     [Fact]

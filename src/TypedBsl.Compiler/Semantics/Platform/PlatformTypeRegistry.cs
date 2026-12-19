@@ -21,12 +21,34 @@ public sealed record PlatformTypeInfo(
     /// Пусто, если данных нет (тип не конструируется через <c>Новый</c>).</summary>
     IReadOnlyList<PlatformConstructor> Constructors);
 
+/// <summary>
+/// «Библиотека значений» глобального контекста (<c>БиблиотекаКартинок</c>,
+/// <c>ЦветаСтиля</c>, <c>WebЦвета</c>, ...): объект, свойства которого — именованные
+/// значения фиксированного типа (<c>БиблиотекаКартинок.АктивироватьЗадачу: Картинка</c>).
+/// В <c>platform-types.json</c> такие объекты выглядят как перечисления (значения
+/// самотипизированы) — реальный тип значения и вид объектов конфигурации, имена
+/// которых входят в набор, задаются в <c>platform-overrides.json → valueLibraries</c>.
+/// </summary>
+/// <param name="ValueType">Тип значения (<c>Картинка</c>, <c>Цвет</c>, <c>Строка</c>).</param>
+/// <param name="MetadataKind">
+/// Вид объектов <c>Configuration.xml → ChildObjects</c>, имена которых дополняют набор:
+/// <c>CommonPicture</c> (общие картинки), <c>StyleItem</c> (элементы стиля).
+/// <c>null</c> — набор закрыт платформой (перечисления-значения вроде <c>WebЦвета</c>).
+/// </param>
+public sealed record ValueLibraryInfo(string Name, string ValueType, string? MetadataKind);
+
 public static class PlatformTypeRegistry
 {
     /// <summary>Имена глобального контекста (свойства/значения вроде <c>Метаданные</c>,
     /// <c>ПараметрыСеанса</c>) — из <c>platform-overrides.json → globals</c>. Объявлены
     /// до <see cref="_types"/>: <see cref="Load"/> заполняет их при инициализации.</summary>
     private static readonly HashSet<string> _globals = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Библиотеки значений (<c>БиблиотекаКартинок</c>, ...) — из
+    /// <c>platform-overrides.json → valueLibraries</c>. Объявлены до <see cref="_types"/>:
+    /// <see cref="Load"/> заполняет их при инициализации.</summary>
+    private static readonly Dictionary<string, ValueLibraryInfo> _valueLibraries =
+        new(StringComparer.OrdinalIgnoreCase);
 
     private static readonly Dictionary<string, PlatformTypeInfo> _types = Load();
 
@@ -65,6 +87,34 @@ public static class PlatformTypeRegistry
             if (!typeName.Equals(info.Name, StringComparison.OrdinalIgnoreCase))
                 return false;
         return true;
+    }
+
+    /// <summary>
+    /// Библиотека значений по имени (<c>БиблиотекаКартинок</c>, <c>ЦветаСтиля</c>, ...).
+    /// Свойства такой библиотеки в реестре уже переписаны на <see cref="ValueLibraryInfo.ValueType"/>.
+    /// </summary>
+    public static bool TryGetValueLibrary(string name, out ValueLibraryInfo info)
+    {
+        if (_valueLibraries.TryGetValue(name, out var lib))
+        {
+            info = lib;
+            return true;
+        }
+        info = null!;
+        return false;
+    }
+
+    /// <summary>
+    /// Имя платформенного объекта со значениями — системного перечисления
+    /// (<c>ДопустимыйЗнак</c>) или библиотеки значений (<c>БиблиотекаКартинок</c>).
+    /// В коде такое имя — не переменная, а квалификатор значения
+    /// (<c>Имя.Значение</c>), поэтому анализатор не ругается «переменная не определена»
+    /// и типизирует обращение к имени как объект этого типа.
+    /// </summary>
+    public static bool IsValueQualifier(string name)
+    {
+        if (_valueLibraries.ContainsKey(name)) return true;
+        return TryGet(name, out var info) && IsEnumLike(info);
     }
 
     // ───────────── loading ─────────────
@@ -250,6 +300,26 @@ public static class PlatformTypeRegistry
             foreach (var g in data.Globals)
                 if (!string.IsNullOrWhiteSpace(g)) _globals.Add(g);
 
+        if (data.ValueLibraries is not null)
+            foreach (var (libName, libEntry) in data.ValueLibraries)
+            {
+                if (string.IsNullOrWhiteSpace(libEntry.ValueType)) continue;
+                _valueLibraries[libName] = new ValueLibraryInfo(
+                    libName, libEntry.ValueType, libEntry.MetadataKind);
+
+                // В platform-types.json значения библиотеки самотипизированы
+                // (статьи «Значения» без «Типа:») — переписываем их на реальный тип
+                // значения: `БиблиотекаКартинок.X` → `Картинка`, `WebЦвета.X` → `Цвет`.
+                // Заодно объект перестаёт выглядеть системным перечислением.
+                if (result.TryGetValue(libName, out var libType) && libType.Properties.Count > 0)
+                {
+                    var props = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var key in libType.Properties.Keys)
+                        props[key] = libEntry.ValueType;
+                    result[libName] = libType with { Properties = props };
+                }
+            }
+
         if (data.Types is null) return;
 
         foreach (var (typeName, typeOverride) in data.Types)
@@ -304,8 +374,26 @@ public static class PlatformTypeRegistry
         [JsonPropertyName("globals")]
         public List<string>? Globals { get; set; }
 
+        /// <summary>Библиотеки значений глобального контекста
+        /// (<c>БиблиотекаКартинок</c>, <c>ЦветаСтиля</c>, ...).</summary>
+        [JsonPropertyName("valueLibraries")]
+        public Dictionary<string, ValueLibraryEntry>? ValueLibraries { get; set; }
+
         [JsonPropertyName("types")]
         public Dictionary<string, TypeOverrideEntry>? Types { get; set; }
+    }
+
+    /// <summary>
+    /// Библиотека значений в JSON: тип значения + вид объектов конфигурации
+    /// (<c>CommonPicture</c>, <c>StyleItem</c>), чьи имена дополняют набор значений.
+    /// </summary>
+    private sealed class ValueLibraryEntry
+    {
+        [JsonPropertyName("valueType")]
+        public string ValueType { get; set; } = "";
+
+        [JsonPropertyName("metadataKind")]
+        public string? MetadataKind { get; set; }
     }
 
     private sealed class TypeOverrideEntry

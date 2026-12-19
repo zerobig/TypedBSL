@@ -167,5 +167,60 @@ public class HoverTests
         Assert.Contains("ОписаниеТипов(", text);
         Assert.Contains("Типы", text);
     }
+
+    [Fact]
+    public async Task Hover_After_Assignment_Shows_Narrowed_Type()
+    {
+        // P2-1i: присваивание сужает переменную для последующих операторов.
+        var h = new LspTestHarness();
+        h.Open("""
+        Процедура F(X: Число | Массив) Экспорт
+            X = Новый Массив;
+            X.Количество();
+        КонецПроцедуры
+        """);
+        // "X" в `X.Количество();` — line 3 (LSP 2), col 4.
+        var hover = await h.HoverAtAsync(2, 4);
+        var text = hover.Markdown();
+        Assert.NotNull(text);
+        Assert.Contains("Массив", text);
+    }
+
+    [Fact]
+    public async Task Hover_Before_Assignment_Shows_Declared_Union()
+    {
+        // Сужение не течёт назад: в позиции ДО присваивания — объявленный union.
+        var h = new LspTestHarness();
+        h.Open("""
+        Процедура F(X: Число | Массив) Экспорт
+            X.Количество();
+            X = Новый Массив;
+            X.Количество();
+        КонецПроцедуры
+        """);
+        // "X" в первой строке — line 2 (LSP 1), col 4.
+        var hover = await h.HoverAtAsync(1, 4);
+        var text = hover.Markdown();
+        Assert.NotNull(text);
+        Assert.Contains("Number | Массив", text);
+    }
+
+    [Fact]
+    public async Task Hover_On_PictureLib_Member_Shows_Picture_Type()
+    {
+        // `БиблиотекаКартинок` — библиотека значений, а не системное перечисление:
+        // значение имеет тип `Картинка`, а не `БиблиотекаКартинок`.
+        var h = new LspTestHarness();
+        h.Open("""
+        Процедура Тест()
+            К = БиблиотекаКартинок.АктивироватьЗадачу;
+        КонецПроцедуры
+        """);
+        // `    К = БиблиотекаКартинок.АктивироватьЗадачу;` — имя члена с col 27.
+        var hover = await h.HoverAtAsync(1, 30);
+        var text = hover.Markdown();
+        Assert.NotNull(text);
+        Assert.Contains("Картинка", text);
+    }
 }
 

@@ -355,6 +355,135 @@ public class PlatformTypeSemanticTests
     }
 
 
+    // ───────────── Библиотеки значений (БиблиотекаКартинок, WebЦвета, ...) ─────────────
+
+    [Fact]
+    public void PictureLib_Member_Has_Picture_Type()
+    {
+        // `БиблиотекаКартинок` — не системное перечисление: значение имеет тип
+        // `Картинка`, а не сам объект библиотеки.
+        var diags = Analyze("""
+        Процедура Тест()
+            К: Картинка = БиблиотекаКартинок.АктивироватьЗадачу;
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void PictureLib_Member_Assigned_To_Number_Is_Error()
+    {
+        var diags = Analyze("""
+        Процедура Тест()
+            К: Число = БиблиотекаКартинок.АктивироватьЗадачу;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d => d.Severity == DiagnosticSeverity.Error);
+    }
+
+    [Fact]
+    public void PictureLib_Unknown_Name_Is_Not_An_Error()
+    {
+        // Набор имён открыт: предопределённые картинки платформы + общие картинки
+        // конфигурации (`<CommonPicture>`), поэтому незнакомое имя — не ошибка,
+        // а значение того же типа `Картинка`.
+        var diags = Analyze("""
+        Процедура Тест()
+            К: Картинка = БиблиотекаКартинок.ОбщаяКартинкаКонфигурации;
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void PictureLib_Member_Chained_Methods_Work()
+    {
+        var diags = Analyze("""
+        Процедура Тест()
+            В: Число = БиблиотекаКартинок.АктивироватьЗадачу.Высота();
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void PictureLib_Object_As_Value_Is_Known()
+    {
+        // Имя библиотеки — не переменная: голое `БиблиотекаКартинок` — объект
+        // своего типа, «переменная не определена» не выдаётся.
+        var diags = Analyze("""
+        Процедура Тест()
+            Картинки: БиблиотекаКартинок = БиблиотекаКартинок;
+            К: Картинка = Картинки.АктивироватьЗадачу;
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void PictureLib_Is_Not_System_Enum_In_Diagnostics()
+    {
+        // Раньше `БиблиотекаКартинок` считалась перечислением и на любое имя вне
+        // списка hbk писала «Системное перечисление ... не имеет значения».
+        var diags = Analyze("""
+        Процедура Тест()
+            К = БиблиотекаКартинок.AppStore;
+        КонецПроцедуры
+        """);
+        Assert.DoesNotContain(diags, d => d.Message.Contains("Системное перечисление"));
+    }
+
+    [Fact]
+    public void WebColors_Member_Has_Color_Type()
+    {
+        var diags = Analyze("""
+        Процедура Тест()
+            Ц: Цвет = WebЦвета.Белый;
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void WebColors_Unknown_Name_Is_Error()
+    {
+        // Закрытая платформой библиотека (без метаданных) — полный список имён
+        // известен, неизвестное имя диагностируется.
+        var diags = Analyze("""
+        Процедура Тест()
+            Ц = WebЦвета.НетТакогоЦвета;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d => d.Message.Contains("не имеет значения 'НетТакогоЦвета'"));
+    }
+
+    [Fact]
+    public void StyleColors_Member_Has_Color_Type()
+    {
+        // `ЦветаСтиля` — библиотека значений (предопределённые + элементы стиля
+        // конфигурации), значения типа `Цвет`.
+        var diags = Analyze("""
+        Процедура Тест()
+            Ц: Цвет = ЦветаСтиля.ЦветАкцента;
+            Ш: Шрифт = ШрифтыСтиля.ЗаголовокПервогоУровня;
+            Р: Рамка = РамкиСтиля.РамкаЭлементаУправления;
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Symbols_Member_Has_String_Type()
+    {
+        var diags = Analyze("""
+        Процедура Тест()
+            С: Строка = Символы.Таб;
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+
     // ───────────── P2-8: колонки ТаблицаЗначений ─────────────
 
     [Fact]

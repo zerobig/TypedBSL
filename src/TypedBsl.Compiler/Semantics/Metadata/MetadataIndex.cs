@@ -46,6 +46,16 @@ public sealed class MetadataIndex
     private readonly Dictionary<string, IReadOnlyList<string>> _definedTypes =
         new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Имена объектов конфигурации по виду (<c>CommonPicture</c>, <c>StyleItem</c>) —
+    /// из <c>Configuration.xml → ChildObjects</c>. Собственных файлов метаданных у них нет,
+    /// а нужны они как имена значений «библиотек значений» глобального контекста:
+    /// общие картинки → <c>БиблиотекаКартинок</c>, элементы стиля → <c>ЦветаСтиля</c>,
+    /// <c>ШрифтыСтиля</c>, <c>РамкиСтиля</c>.
+    /// </summary>
+    private readonly Dictionary<string, HashSet<string>> _configurationNames =
+        new(StringComparer.OrdinalIgnoreCase);
+
     public IReadOnlyDictionary<string, MetadataEntity> Entities => _byKindName;
 
     public void Add(MetadataEntity entity)
@@ -54,6 +64,25 @@ public sealed class MetadataIndex
     public IReadOnlyCollection<string> GetCatalogNames() => GetNames("Catalog");
     public IReadOnlyCollection<string> GetDocumentNames() => GetNames("Document");
     public IReadOnlyCollection<string> GetEnumNames() => GetNames("Enum");
+
+    /// <summary>Регистрирует имя объекта конфигурации (<c>CommonPicture</c>, <c>StyleItem</c>).</summary>
+    public void AddConfigurationName(string kind, string name)
+    {
+        if (string.IsNullOrWhiteSpace(kind) || string.IsNullOrWhiteSpace(name)) return;
+        if (!_configurationNames.TryGetValue(kind, out var set))
+            _configurationNames[kind] = set =
+                new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        set.Add(name);
+    }
+
+    /// <summary>
+    /// Имена объектов конфигурации данного вида. Пусто — таких объектов в конфигурации
+    /// нет либо <c>Configuration.xml</c> не разобран.
+    /// </summary>
+    public IReadOnlyCollection<string> GetConfigurationNames(string kind)
+        => _configurationNames.TryGetValue(kind, out var set)
+            ? (IReadOnlyCollection<string>)set.ToArray()
+            : Array.Empty<string>();
 
     /// <summary>Имена определяемых типов (для completion <c>ОпределяемыйТип.</c>).</summary>
     public IReadOnlyCollection<string> GetDefinedTypeNames() => _definedTypes.Keys.ToArray();

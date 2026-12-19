@@ -31,6 +31,8 @@ public static class MetadataLoader
         var configDir = Path.GetDirectoryName(configPath)!;
         var index = new MetadataIndex();
 
+        LoadConfigurationNames(index, configPath);
+
         LoadDirectory(index, Path.Combine(configDir, "Catalogs"), "Catalog");
         LoadDirectory(index, Path.Combine(configDir, "Documents"), "Document");
         LoadDirectory(index, Path.Combine(configDir, "Enums"), "Enum");
@@ -79,6 +81,38 @@ public static class MetadataLoader
             {
                 // Skip: битый XML или не наш формат.
             }
+        }
+    }
+
+    /// <summary>
+    /// Имена объектов из <c>Configuration.xml → ChildObjects</c>, у которых нет
+    /// собственных файлов метаданных: общие картинки (<c>CommonPicture</c>) и
+    /// элементы стиля (<c>StyleItem</c>). Это имена значений глобальных «библиотек
+    /// значений» — <c>БиблиотекаКартинок</c>, <c>ЦветаСтиля</c>, <c>ШрифтыСтиля</c>,
+    /// <c>РамкиСтиля</c>. Остальные виды объектов (<c>Catalog</c>, <c>Document</c>, ...)
+    /// приходят из своих файлов (<c>Catalogs/*.xml</c>, ...).
+    /// </summary>
+    private static void LoadConfigurationNames(MetadataIndex index, string configPath)
+    {
+        try
+        {
+            var doc = XDocument.Load(configPath);
+            var config = doc.Root?.Elements()
+                .FirstOrDefault(e => e.Name.LocalName == "Configuration");
+            var childObjects = config?.Elements()
+                .FirstOrDefault(e => e.Name.LocalName == "ChildObjects");
+            if (childObjects is null) return;
+
+            foreach (var el in childObjects.Elements())
+            {
+                var kind = el.Name.LocalName;
+                if (kind is not ("CommonPicture" or "StyleItem")) continue;
+                index.AddConfigurationName(kind, el.Value.Trim());
+            }
+        }
+        catch
+        {
+            // Skip: битый XML или не наш формат.
         }
     }
 

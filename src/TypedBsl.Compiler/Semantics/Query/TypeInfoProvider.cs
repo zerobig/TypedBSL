@@ -259,6 +259,16 @@ public sealed class TypeInfoProvider
         }
 
         var baseType = _analyzer.TypeOf(baseExpr, scope);
+
+        // «Библиотеки значений» глобального контекста (`БиблиотекаКартинок.|`,
+        // `ЦветаСтиля.|`, `WebЦвета.|`): члены — значения фиксированного типа
+        // (`Картинка`, `Цвет`, `Строка`), а не члены экземпляра. К предопределённым
+        // именам платформы добавляются объекты конфигурации (`<CommonPicture>`,
+        // `<StyleItem>` из Configuration.xml).
+        if (baseType is NamedType libraryType
+            && PlatformTypeRegistry.TryGetValueLibrary(libraryType.QualifiedName, out var library))
+            return ValueLibraryMembers(library);
+
         var members = TypeMembers.MembersOf(baseType).ToList();
 
         // P2-8b: колонки строки таблицы значений (`Стр.|`). В самом
@@ -277,6 +287,37 @@ public sealed class TypeInfoProvider
         }
 
         return members;
+    }
+
+    /// <summary>
+    /// Члены «библиотеки значений» глобального контекста (<c>БиблиотекаКартинок</c>,
+    /// <c>ЦветаСтиля</c>, <c>WebЦвета</c>): предопределённые платформой имена из
+    /// <c>platform-types.json</c> (wildcard-ключи <c>&lt;Имя ...&gt;</c> пропускаем —
+    /// это шаблон «произвольное имя») плюс имена объектов конфигурации
+    /// (<c>&lt;CommonPicture&gt;</c>, <c>&lt;StyleItem&gt;</c>). Тип каждого значения —
+    /// <see cref="ValueLibraryInfo.ValueType"/>, вид — <see cref="MemberKind.Field"/>
+    /// (это значения, а не свойства экземпляра).
+    /// </summary>
+    private IReadOnlyList<MemberInfo> ValueLibraryMembers(ValueLibraryInfo library)
+    {
+        var valueType = TypeConversion.FromName(library.ValueType);
+        var result = new List<MemberInfo>();
+        if (PlatformTypeRegistry.TryGet(library.Name, out var info))
+            foreach (var name in info.Properties.Keys)
+            {
+                if (name.Length == 0 || name.Contains('<')) continue;
+                result.Add(new MemberInfo(name, valueType, MemberKind.Field));
+            }
+
+        if (library.MetadataKind is not null)
+        {
+            var existing = new HashSet<string>(
+                result.Select(m => m.Name), StringComparer.OrdinalIgnoreCase);
+            foreach (var name in _analyzer.GetConfigurationNames(library.MetadataKind))
+                if (existing.Add(name))
+                    result.Add(new MemberInfo(name, valueType, MemberKind.Field));
+        }
+        return result;
     }
 
     /// <summary>

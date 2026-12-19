@@ -238,6 +238,21 @@ public sealed partial class SemanticAnalyzer
     }
 
     /// <summary>
+    /// P2-1i: поиск <b>объявленного</b> символа переменной — в обход flow-сужений
+    /// (<see cref="NarrowScope"/>: в них лежат только shadow'ы, объявления же идут
+    /// в function-scope). Нужен для проверки присваивания: совместимость
+    /// проверяется по объявленному типу, а не по сужению (сужение относится к
+    /// чтению — см. <see cref="CheckAssignment"/>).
+    /// </summary>
+    private static Symbol? LookupDeclaredVariable(Scope scope, string name)
+    {
+        for (var s = scope; s is not null; s = s.Parent)
+            if (s is not NarrowScope && s.LookupLocal(name) is { Kind: not SymbolKind.Function } sym)
+                return sym;
+        return null;
+    }
+
+    /// <summary>
     /// P4-25: поиск <b>функции модуля</b> по имени в обход затеняющих её
     /// переменных/параметров (см. <see cref="LookupVariable"/>). Нужен для
     /// вызова <c>Р(…)</c> после <c>Р = Р()</c>: переменная вызов не перехватывает.
@@ -693,15 +708,48 @@ public sealed partial class SemanticAnalyzer
         return null;
     }
 
-    private void CheckBlock(BlockStmtAst block, Scope scope, Type returnType)
+    /// <summary>
+    /// Проверяет блок операторов. Возвращает flow-сужения, установленные по ходу
+    /// блока (P2-1i: присваивание, «ранний выход» и комплемент guard'а после
+    /// <c>Если</c>), — по ним ветви «Если» считают join. Сужения применяются к
+    /// последующим операторам этого же блока через новый <see cref="NarrowScope"/>
+    /// (для LSP scope в точке берётся из <see cref="_scopeList"/> по оператору).
+    /// </summary>
+    private Dictionary<string, Type> CheckBlock(BlockStmtAst block, Scope scope, Type returnType)
     {
         _scopeList.Add((block.Span, scope));
-        foreach (var stmt in block.Statements) CheckStmt(stmt, scope, returnType);
+        var state = new Dictionary<string, Type>(StringComparer.OrdinalIgnoreCase);
+        foreach (var stmt in block.Statements)
+        {
+            var changed = CheckStmt(stmt, scope, returnType);
+            if (changed is not { Count: > 0 }) continue;
+            scope = MaterializeNarrowings(scope, changed);
+            foreach (var (name, type) in changed) state[name] = type;
+        }
+        return state;
     }
 
-    private void CheckStmt(StmtAst stmt, Scope scope, Type returnType)
+    /// <summary>
+    /// P2-1i: переносит flow-сужения в дочерний <see cref="NarrowScope"/> — чтобы
+    /// последующие операторы блока (и LSP-запросы в их позициях) видели суженный
+    /// тип, а предыдущие — исходный (chain scope'ов, как у ветвей <c>Если</c>).
+    /// </summary>
+    private static Scope MaterializeNarrowings(Scope scope, IReadOnlyDictionary<string, Type> changes)
+    {
+        var child = new NarrowScope(scope);
+        foreach (var (name, type) in changes)
+            child.Shadow(name, type, scope.Lookup(name)?.Kind ?? SymbolKind.Variable);
+        return child;
+    }
+
+    /// <summary>
+    /// Анализ оператора. Возвращает сужения, действующие для <b>последующих</b>
+    /// операторов того же блока (P2-1i), либо <c>null</c> (нет изменений).
+    /// </summary>
+    private Dictionary<string, Type>? CheckStmt(StmtAst stmt, Scope scope, Type returnType)
     {
         _scopeList.Add((stmt.Span, scope));
+        Dictionary<string, Type>? changed = null;
         switch (stmt)
         {
             case VarDeclStmtAst vd:
@@ -722,54 +770,20 @@ public sealed partial class SemanticAnalyzer
             case BlockStmtAst nested:
                 // Вложенный блок (block-лямбда: LetDesugar оборачивает `let` в
                 // BlockStmtAst; также if/else-ветки как statement).
-                CheckBlock(nested, scope, returnType);
+                changed = CheckBlock(nested, scope, returnType);
                 break;
             case AssignmentStmtAst a:
-                CheckAssignment(a, scope);
+                changed = CheckAssignment(a, scope);
                 break;
             case CallStmtAst c:
                 TypeOf(c.Call, scope);
                 RecordArrayElementHint(c.Call, scope);
                 break;
             case IfStmtAst i:
-                {
-                    TypeOf(i.Condition, scope);
-
-                    // Narrowing для цепочки Если/ИначеЕсли/Иначе:
-                    //   then-ветка      → X = guardType
-                    //   else/elseIf     → X ∈ complement (накапливается)
-                    //   elseIf-then     → X = guardType (на фоне предыдущих негативов)
-                    var narrowings = new Dictionary<string, Type>(StringComparer.OrdinalIgnoreCase);
-
-                    var thenGuards = CollectAndGuards(i.Condition, scope);
-                    var thenScope = new NarrowScope(scope);
-                    ApplyNarrowings(scope, thenScope, narrowings);
-                    ApplyGuardChain(thenScope, thenGuards, scope);
-                    CheckBlock(i.ThenBody, thenScope, returnType);
-                    // Else — негатив от первого guard'а (приближение для compound).
-                    if (thenGuards.Count > 0)
-                        AccumulateNegative(narrowings, thenGuards[0], scope);
-
-                    foreach (var (cond, body) in i.ElseIfs)
-                    {
-                        var elseIfScope = new NarrowScope(scope);
-                        ApplyNarrowings(scope, elseIfScope, narrowings);
-                        TypeOf(cond, elseIfScope);
-
-                        var elseIfGuard = MatchTypeGuard(cond, elseIfScope);
-                        ApplyGuard(elseIfScope, elseIfGuard, narrowings, scope);
-                        CheckBlock(body, elseIfScope, returnType);
-                        AccumulateNegative(narrowings, elseIfGuard, scope);
-                    }
-
-                    if (i.ElseBody is not null)
-                    {
-                        var elseScope = new NarrowScope(scope);
-                        ApplyNarrowings(scope, elseScope, narrowings);
-                        CheckBlock(i.ElseBody, elseScope, returnType);
-                    }
-                    break;
-                }
+                // Narrowing внутри ветвей + сужения после «Если» (P2-1i) —
+                // см. CheckIf (SemanticAnalyzer.Flow.cs).
+                changed = CheckIf(i, scope, returnType);
+                break;
             case WhileStmtAst w:
                 {
                     TypeOf(w.Condition, scope);
@@ -846,7 +860,7 @@ public sealed partial class SemanticAnalyzer
                 TypeOf(ws.Operand, scope);
                 break;
             case LabelStmtAst lbl:
-                if (lbl.Inner is not null) CheckStmt(lbl.Inner, scope, returnType);
+                if (lbl.Inner is not null) changed = CheckStmt(lbl.Inner, scope, returnType);
                 break;
             case ContinueStmtAst:
             case BreakStmtAst:
@@ -855,6 +869,7 @@ public sealed partial class SemanticAnalyzer
             case EndRegionStmtAst:
                 break;
         }
+        return changed;
     }
 
     // ───────────── Assignment ─────────────
@@ -881,13 +896,19 @@ public sealed partial class SemanticAnalyzer
                 $"Имя переменной '{let.Name}' совпадает с именем функции модуля.");
     }
 
-    private void CheckAssignment(AssignmentStmtAst a, Scope scope)
+    /// <summary>
+    /// Проверяет присваивание. Возвращает flow-сужение для последующих операторов
+    /// блока (P2-1i): после <c>X = expr</c> переменная <c>X</c> имеет тип
+    /// <c>expr</c> (как в TS/C#). <c>null</c> — присваивание ничего не сужает
+    /// (поле, объявление новой переменной, неизвестный тип значения).
+    /// </summary>
+    private Dictionary<string, Type>? CheckAssignment(AssignmentStmtAst a, Scope scope)
     {
         // X.f = v — поле структуры
         if (a.Target is MemberAccessExprAst memberTarget)
         {
             CheckFieldAssignment(memberTarget, a.Value, scope);
-            return;
+            return null;
         }
 
         var valueType = TypeOf(a.Value, scope);
@@ -906,14 +927,14 @@ public sealed partial class SemanticAnalyzer
             {
                 Error(id.Span,
                     $"Имя переменной '{id.Name}' совпадает с именем функции модуля.");
-                return;
+                return null;
             }
             _typeTable[id.Span] = valueType;  // hover на `Запрос` в `Запрос = Новый Запрос`
             if (valueType is NamedType { QualifiedName: "Массив" })
                 RecordArrayVariableSpan(id.Name, id.Span);
             RecordTableHints(id.Name, a.Value, scope);
 
-            return;
+            return null;
         }
 
         // Переприсваивание существующей переменной: тоже обновляем flow-подсказки
@@ -921,13 +942,31 @@ public sealed partial class SemanticAnalyzer
         if (a.Target is IdentifierExprAst reassigned)
             RecordTableHints(reassigned.Name, a.Value, scope);
 
+        // P2-1i: совместимость — по ОБЪЯВЛЕННОМУ типу, а не по сужению. Сужение
+        // относится к чтению: `X: Структура | Массив`, внутри ветки с guard'ом
+        // `X: Структура` присваивание `X = Новый Массив` допустимо (как в TS/C#,
+        // где `x = 5` внутри `if (typeof x === "string")` легально).
+        var declaredSymbol = a.Target is IdentifierExprAst idForDeclared
+            ? LookupDeclaredVariable(scope, idForDeclared.Name) : null;
+        var targetType = declaredSymbol?.Type ?? targetSymbol?.Type ?? TypeOf(a.Target, scope);
+        if (!IsCompatible(targetType, valueType))
+        {
+            var message = $"Cannot assign '{valueType}' to '{targetType}'";
+            if (_strict) Error(a.Value.Span, message);
+            else Warn(a.Value.Span, message + " (non-strict: use --strict to fail on this)");
+        }
 
-        var targetType = targetSymbol?.Type ?? TypeOf(a.Target, scope);
-        if (IsCompatible(targetType, valueType)) return;
-
-        var message = $"Cannot assign '{valueType}' to '{targetType}'";
-        if (_strict) Error(a.Value.Span, message);
-        else Warn(a.Value.Span, message + " (non-strict: use --strict to fail on this)");
+        // P2-1i: присваивание сужает переменную для последующих операторов
+        // (`X = Новый Массив` → дальше X: Массив). Unknown не сужаем — иначе
+        // потеряли бы объявленный тип и проверки ниже стали бы permissive.
+        if (a.Target is not IdentifierExprAst assignedName || valueType is UnknownType)
+            return null;
+        if (scope.Lookup(assignedName.Name)?.Type is { } current && SameType(current, valueType))
+            return null;
+        return new Dictionary<string, Type>(StringComparer.OrdinalIgnoreCase)
+        {
+            [assignedName.Name] = valueType,
+        };
     }
 
     private void CheckFieldAssignment(MemberAccessExprAst target, ExprAst value, Scope scope)

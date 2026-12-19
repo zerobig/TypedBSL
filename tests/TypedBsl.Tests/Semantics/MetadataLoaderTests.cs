@@ -163,4 +163,45 @@ public class Semantic_MetadataLoaderTests
         }
     }
 
+    [Fact]
+    public void Load_ConfigurationNames_CommonPicture_And_StyleItem()
+    {
+        // `Configuration.xml → ChildObjects`: общие картинки и элементы стиля
+        // собственных файлов метаданных не имеют — читаем имена прямо из
+        // Configuration.xml (значения `БиблиотекаКартинок`, `ЦветаСтиля`, ...).
+        var dir = Path.Combine(Path.GetTempPath(), "cntest_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "Configuration.xml"), """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.18">
+                    <Configuration uuid="00000000-0000-0000-0000-000000000000">
+                        <Properties><Name>Test</Name></Properties>
+                        <ChildObjects>
+                            <CommonPicture>AppStore</CommonPicture>
+                            <CommonPicture>BCGЗвезда</CommonPicture>
+                            <StyleItem>ЦветФона</StyleItem>
+                            <Catalog>Номенклатура</Catalog>
+                        </ChildObjects>
+                    </Configuration>
+                </MetaDataObject>
+                """);
+
+            var index = MetadataLoader.LoadFromProject(dir);
+            Assert.NotNull(index);
+            var pictures = index!.GetConfigurationNames("CommonPicture");
+            Assert.Equal(2, pictures.Count);
+            Assert.Contains("AppStore", pictures);
+            Assert.Contains("BCGЗвезда", pictures);
+            Assert.Contains("ЦветФона", index.GetConfigurationNames("StyleItem"));
+            // Каталоги берутся из Catalogs/*.xml, а не из списка имён Configuration.xml.
+            Assert.Empty(index.GetConfigurationNames("Catalog"));
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
 }

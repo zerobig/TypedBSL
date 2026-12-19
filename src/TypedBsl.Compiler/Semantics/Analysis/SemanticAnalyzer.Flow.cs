@@ -349,6 +349,130 @@ public sealed partial class SemanticAnalyzer
         }
     }
 
+    // ───────────── Narrowing после «Если» (P2-1i) ─────────────
+
+    /// <summary>
+    /// Анализ оператора «Если»: сужение внутри ветвей (P2-1g) + сужения,
+    /// действующие <b>после</b> него (control-flow как в TS/C#):
+    /// <list type="bullet">
+    /// <item>ветвь, завершившаяся <c>Возврат</c>/<c>Выбросить исключение</c> по
+    /// всем путям, в join не участвует — её условие инвертируется (<c>Если X =
+    /// Неопределено Тогда Возврат; КонецЕсли;</c> → дальше X уже не Неопределено);</item>
+    /// <item>неявное «Иначе» (условие ложно) получает комплементы guard'ов;</item>
+    /// <item>join ветвей — union их типов (совпавшие схлопываются; <c>Unknown</c>
+    /// хотя бы в одной ветви — не сужаем).</item>
+    /// </list>
+    /// Возвращает сужения для последующих операторов блока (name → тип) либо
+    /// <c>null</c>, если после «Если» ничего не изменилось.
+    /// </summary>
+    private Dictionary<string, Type>? CheckIf(IfStmtAst i, Scope scope, Type returnType)
+    {
+        TypeOf(i.Condition, scope);
+
+        // Narrowing внутри цепочки Если/ИначеЕсли/Иначе:
+        //   then-ветка      → X = guardType
+        //   else/elseIf     → X ∈ complement (накапливается)
+        //   elseIf-then     → X = guardType (на фоне предыдущих негативов)
+        var narrowings = new Dictionary<string, Type>(StringComparer.OrdinalIgnoreCase);
+
+        // Выходные состояния ветвей, через которые исполнение идёт дальше:
+        // (сужения из тела ветви, её scope с guard'ами, имена-кандидаты).
+        var branches = new List<(Dictionary<string, Type> State, Scope? Scope, IReadOnlyCollection<string> Names)>();
+
+        var thenGuards = CollectAndGuards(i.Condition, scope);
+        var thenScope = new NarrowScope(scope);
+        ApplyNarrowings(scope, thenScope, narrowings);
+        ApplyGuardChain(thenScope, thenGuards, scope);
+        var thenState = CheckBlock(i.ThenBody, thenScope, returnType);
+        if (!AlwaysTerminates(i.ThenBody))
+            branches.Add((thenState, thenScope, thenGuards.Select(g => g.VarName).ToList()));
+        // Else — негатив от первого guard'а (приближение для compound).
+        if (thenGuards.Count > 0)
+            AccumulateNegative(narrowings, thenGuards[0], scope);
+
+        foreach (var (cond, body) in i.ElseIfs)
+        {
+            var elseIfScope = new NarrowScope(scope);
+            ApplyNarrowings(scope, elseIfScope, narrowings);
+            TypeOf(cond, elseIfScope);
+
+            var elseIfGuard = MatchTypeGuard(cond, elseIfScope);
+            ApplyGuard(elseIfScope, elseIfGuard, narrowings, scope);
+            var elseIfState = CheckBlock(body, elseIfScope, returnType);
+            if (!AlwaysTerminates(body))
+                branches.Add((elseIfState, elseIfScope,
+                    elseIfGuard is { } g ? new[] { g.VarName } : Array.Empty<string>()));
+            AccumulateNegative(narrowings, elseIfGuard, scope);
+        }
+
+        if (i.ElseBody is not null)
+        {
+            var elseScope = new NarrowScope(scope);
+            ApplyNarrowings(scope, elseScope, narrowings);
+            var elseState = CheckBlock(i.ElseBody, elseScope, returnType);
+            if (!AlwaysTerminates(i.ElseBody))
+                branches.Add((elseState, elseScope, (IReadOnlyCollection<string>)narrowings.Keys));
+        }
+        else
+        {
+            // Неявное «Иначе» (условие ложно): состояние — комплементы guard'ов.
+            branches.Add((narrowings, null, (IReadOnlyCollection<string>)narrowings.Keys));
+        }
+
+        if (branches.Count == 0) return null;   // все ветви завершают исполнение
+
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var b in branches) names.UnionWith(b.Names);
+        names.UnionWith(narrowings.Keys);
+
+        Dictionary<string, Type>? post = null;
+        foreach (var name in names)
+        {
+            var baseType = scope.Lookup(name)?.Type;
+            if (baseType is null) continue;   // объявлена внутри ветви — не сужаем
+
+            var types = new List<Type>(branches.Count);
+            foreach (var (state, branchScope, _) in branches)
+                types.Add(state.TryGetValue(name, out var t) ? t
+                    : branchScope?.Lookup(name)?.Type ?? baseType);
+
+            var joined = JoinBranchTypes(types);
+            if (joined is UnknownType || SameType(joined, baseType)) continue;
+            (post ??= new Dictionary<string, Type>(StringComparer.OrdinalIgnoreCase))[name] = joined;
+        }
+        return post;
+    }
+
+    /// <summary>Объединение типов ветвей после «Если»: совпавшие схлопываются,
+    /// <c>Unknown</c> хотя бы в одной ветви — тип неизвестен (не сужаем).</summary>
+    private static Type JoinBranchTypes(IReadOnlyList<Type> types)
+    {
+        if (types.Count == 0 || types.Any(t => t is UnknownType)) return Type.Unknown;
+        return UnionType.Normalize(types);
+    }
+
+    /// <summary>
+    /// Гарантированно ли блок завершает исполнение (все пути приводят к
+    /// <c>Возврат</c>/<c>Выбросить исключение</c>). Нужно для narrowing после
+    /// раннего выхода: <c>Если X = Неопределено Тогда Возврат; КонецЕсли;</c> →
+    /// дальше X сужается комплементом. <c>Прервать</c>/<c>Продолжить</c> не
+    /// считаются — они завершают итерацию цикла, а не исполнение.
+    /// </summary>
+    private static bool AlwaysTerminates(BlockStmtAst block)
+        => block.Statements.Any(AlwaysTerminates);
+
+    private static bool AlwaysTerminates(StmtAst stmt) => stmt switch
+    {
+        ReturnStmtAst or RaiseStmtAst => true,
+        IfStmtAst i => i.ElseBody is not null
+                       && AlwaysTerminates(i.ThenBody)
+                       && i.ElseIfs.All(e => AlwaysTerminates(e.Body))
+                       && AlwaysTerminates(i.ElseBody),
+        TryStmtAst t => AlwaysTerminates(t.TryBody) && AlwaysTerminates(t.ExceptBody),
+        LabelStmtAst l => l.Inner is not null && AlwaysTerminates(l.Inner),
+        _ => false,
+    };
+
     /// <summary>
     /// Нормализация типа для lookup'а в <see cref="PlatformTypeRegistry"/>:
     ///   ArrayType → "Массив"

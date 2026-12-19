@@ -69,6 +69,12 @@ public sealed partial class SemanticAnalyzer
         var sym = scope.Lookup(id.Name);
         if (sym is null)
         {
+            // Имя платформенного объекта-квалификатора (`ДопустимыйЗнак`,
+            // `БиблиотекаКартинок`, `WebЦвета`) — не переменная: типизируем как
+            // объект этого типа, чтобы `Имя.Значение` и `К = БиблиотекаКартинок`
+            // не давали «переменная не определена».
+            if (PlatformTypeRegistry.IsValueQualifier(id.Name))
+                return new NamedType(id.Name);
             ReportUndefinedIdentifier(id, scope);
             return Type.Unknown;
         }
@@ -384,6 +390,15 @@ public sealed partial class SemanticAnalyzer
     }
 
     /// <summary>
+    /// Имена объектов конфигурации данного вида (<c>CommonPicture</c>, <c>StyleItem</c>)
+    /// из <c>Configuration.xml</c> — для completion «библиотек значений» глобального
+    /// контекста: <c>БиблиотекаКартинок.</c> → предопределённые картинки платформы +
+    /// общие картинки конфигурации. Пусто — метаданных нет или таких объектов нет.
+    /// </summary>
+    public IReadOnlyCollection<string> GetConfigurationNames(string kind)
+        => _projectContext?.Metadata?.GetConfigurationNames(kind) ?? Array.Empty<string>();
+
+    /// <summary>
     /// P2-8b: колонки строки таблицы значений для LSP-запросов (completion после
     /// <c>Стр.|</c>). <paramref name="expr"/> — либо строка-переменная
     /// (<c>Стр = ТЗ.Добавить()</c>, переменная цикла <c>Для Каждого Стр Из ТЗ</c>),
@@ -652,11 +667,19 @@ public sealed partial class SemanticAnalyzer
         // как это уже сделано для методов в TypeOfCall. Без этого `ТЗ.Колонки` давало
         // Unknown → пустой completion после `ТЗ.Колонки.` и псевдо-unknown в strict-проверках.
         var platformName = NormalizeForPlatformLookup(target);
-        if (platformName is not null
-            && PlatformTypeRegistry.TryGet(platformName, out var ptInfo)
-            && ptInfo.Properties.TryGetValue(m.Member, out var propertyTypeName))
+        if (platformName is not null)
         {
-            return TypeConversion.FromName(propertyTypeName);
+            if (PlatformTypeRegistry.TryGet(platformName, out var ptInfo)
+                && ptInfo.Properties.TryGetValue(m.Member, out var propertyTypeName))
+            {
+                return TypeConversion.FromName(propertyTypeName);
+            }
+
+            // «Библиотека значений» (БиблиотекаКартинок, ЦветаСтиля, WebЦвета, ...):
+            // имя может быть не предопределённым платформой, а взятым из конфигурации
+            // (`<CommonPicture>`, `<StyleItem>` в Configuration.xml).
+            if (PlatformTypeRegistry.TryGetValueLibrary(platformName, out var library))
+                return ResolveValueLibraryMember(library, m);
         }
 
         if (target is KeyAndValueType kv)
@@ -710,6 +733,25 @@ public sealed partial class SemanticAnalyzer
             if (narrowed is not null) return narrowed;
         }
         return fieldType;
+    }
+
+    /// <summary>
+    /// Обращение к значению «библиотеки значений» (<c>БиблиотекаКартинок</c>,
+    /// <c>ЦветаСтиля</c>, <c>WebЦвета</c>), имени которого нет среди предопределённых
+    /// платформой. Тип значения фиксирован: <c>Картинка</c>, <c>Цвет</c>, <c>Строка</c>.
+    ///
+    /// Библиотека с именами из конфигурации (<c>MetadataKind</c> — <c>CommonPicture</c>
+    /// или <c>StyleItem</c>) — набор открыт: имена приходят из метаданных (и расширений),
+    /// поэтому неизвестное имя не диагностируем. Закрытая платформой библиотека
+    /// (<c>WebЦвета</c>, <c>Символы</c>) — полный список имён известен, неизвестное
+    /// имя диагностируется так же, как неизвестное значение перечисления.
+    /// </summary>
+    private Type ResolveValueLibraryMember(ValueLibraryInfo library, MemberAccessExprAst m)
+    {
+        if (library.MetadataKind is null)
+            TypeErrorOrWarn(MemberSpan(m),
+                $"Библиотека значений '{library.Name}' не имеет значения '{m.Member}'.");
+        return TypeConversion.FromName(library.ValueType);
     }
 
     // ───────────── Index access ─────────────

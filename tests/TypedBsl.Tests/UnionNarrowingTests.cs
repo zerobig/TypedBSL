@@ -527,4 +527,187 @@ public class UnionNarrowingTests
         """);
         Assert.Empty(diags);
     }
+
+    // ───────────── P2-1i: narrowing после «Если» и присваиванием ─────────────
+
+    [Fact]
+    public void Early_Return_Narrows_Rest_Of_Block()
+    {
+        var diags = Analyze("""
+        Record Ok(Value: Число) Экспорт
+
+        Функция F(R: Ok | Неопределено): Число
+            Если R = Неопределено Тогда
+                Возврат 0;
+            КонецЕсли;
+            Возврат R.Value;
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Early_Return_In_ElseIf_Chain_Narrows_Rest()
+    {
+        var diags = Analyze("""
+        Функция F(X: Массив | Число | Неопределено): Число
+            Если X = Неопределено Тогда
+                Возврат 0;
+            ИначеЕсли ТипЗнч(X) = Тип("Число") Тогда
+                Возврат X;
+            КонецЕсли;
+            X.Добавить(1);
+            Возврат X.Количество();
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void If_Without_Else_Joins_Branches_To_Union()
+    {
+        // Then-ветка сужает, но неявное «Иначе» оставляет исходный тип —
+        // join даёт union, вызов метода на union — ошибка.
+        var diags = Analyze("""
+        Функция F(X: Массив | Число): Число
+            Если ТипЗнч(X) = Тип("Массив") Тогда
+                X.Добавить(1);
+            КонецЕсли;
+            Возврат X.Количество();
+        КонецФункции
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error &&
+            d.Message.Contains("union"));
+    }
+
+    [Fact]
+    public void Branches_Join_To_Union_After_If_Else()
+    {
+        var diags = Analyze("""
+        Процедура F(Флаг: Булево, X: Массив | Число) Экспорт
+            Если Флаг Тогда
+                X = 1;
+            Иначе
+                X = Новый Массив;
+            КонецЕсли;
+            X.Количество();
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error &&
+            d.Message.Contains("union"));
+    }
+
+    [Fact]
+    public void Assign_Narrows_Variable_For_Following_Statements()
+    {
+        var diags = Analyze("""
+        Процедура F() Экспорт
+            X: Число | Массив = 1;
+            X = Новый Массив;
+            X.Добавить(1);
+            X.Количество();
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Assign_Outside_Declared_Type_Is_Error()
+    {
+        // Проверка совместимости идёт по объявленному типу: 'Строка' в него не входит.
+        var diags = Analyze("""
+        Процедура F() Экспорт
+            X: Число | Массив = 1;
+            X = "abc";
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error &&
+            d.Message.Contains("Cannot assign"));
+    }
+
+    [Fact]
+    public void Assign_Inside_Narrowed_Branch_Allowed_And_Narrows_Further()
+    {
+        // Объявленный тип — union: внутри ветки с guard'ом X сужен до Массив,
+        // присваивание Числа допустимо (как `x = 5` в `if (typeof x === "string")`
+        // в TS), после присваивания X снова Массив.
+        var diags = Analyze("""
+        Процедура F(Флаг: Булево, X: Массив | Число) Экспорт
+            Если ТипЗнч(X) = Тип("Массив") Тогда
+                X = Новый Массив;
+                X.Добавить(1);
+            КонецЕсли;
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Narrowing_After_If_Merges_Branches_And_Early_Returns()
+    {
+        // Исходный сценарий (P2-1i): параметр-union, ранний выход по Неопределено,
+        // ТипЗнч-ветка с переприсваиванием, дальше — только Массив.
+        var diags = Analyze("""
+        Процедура ПриСозданииНаСервере(
+                ДобавляемыеЭлементы: Структура | Массив | Неопределено = Неопределено) Экспорт
+
+            Если ДобавляемыеЭлементы = Неопределено Тогда
+                Возврат;
+            КонецЕсли;
+
+            Если ТипЗнч(ДобавляемыеЭлементы) = Тип("Структура") Тогда
+                ПараметрыЭлемента = ДобавляемыеЭлементы;
+                ДобавляемыеЭлементы = Новый Массив;
+                ДобавляемыеЭлементы.Добавить(ПараметрыЭлемента);
+            КонецЕсли;
+
+            Если ДобавляемыеЭлементы.Количество() = 0 Тогда
+                Возврат;
+            КонецЕсли;
+
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Assign_In_Loop_Body_Does_Not_Leak_After_Loop()
+    {
+        var diags = Analyze("""
+        Процедура F(Флаг: Булево, X: Число | Массив) Экспорт
+            Пока Флаг Цикл
+                X = Новый Массив;
+                X.Добавить(1);
+                Прервать;
+            КонецЦикла;
+            X.Количество();
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error &&
+            d.Message.Contains("union"));
+    }
+
+    [Fact]
+    public void Early_Return_Inside_Try_Does_Not_Narrow_After_Try()
+    {
+        // Исключение могло возникнуть до Возврата — после Попытки сужать нельзя.
+        var diags = Analyze("""
+        Процедура F(X: Массив | Неопределено) Экспорт
+            Попытка
+                Если X = Неопределено Тогда
+                    Возврат;
+                КонецЕсли;
+            Исключение
+            КонецПопытки;
+            X.Количество();
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error &&
+            d.Message.Contains("union"));
+    }
 }

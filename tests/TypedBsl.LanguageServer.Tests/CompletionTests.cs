@@ -1,4 +1,4 @@
-﻿using OmniSharp.Extensions.LanguageServer.Protocol.Models;
+using OmniSharp.Extensions.LanguageServer.Protocol.Models;
 using Xunit;
 using TypedBsl.Compiler.Semantics.Types;
 using TypedBsl.Compiler.Semantics.Analysis;
@@ -297,6 +297,32 @@ public class CompletionTests
         var labels = Labels(list);
         Assert.Contains("Любой", labels);
         Assert.Contains("Неотрицательный", labels);
+    }
+
+    // ───────────── Библиотеки значений (БиблиотекаКартинок) ─────────────
+
+    [Fact]
+    public async Task Completion_After_PictureLib_Returns_Pictures_As_Fields()
+    {
+        // `БиблиотекаКартинок` — не системное перечисление, а библиотека значений
+        // (`PictureLib`): значения имеют тип `Картинка`. Без метаданных видны
+        // предопределённые картинки платформы; wildcard-ключ `<Имя картинки>`
+        // в подсказку не попадает.
+        var h = new LspTestHarness();
+        h.Open("""
+        Процедура Тест()
+            К = БиблиотекаКартинок.
+        КонецПроцедуры
+        """);
+        // `    К = БиблиотекаКартинок.` — `.` на col 26, cursor после точки = 27.
+        var list = await h.CompletionAtAsync(1, 27);
+        var labels = Labels(list);
+        Assert.Contains("АктивироватьЗадачу", labels);
+        Assert.DoesNotContain(labels, l => l.Contains('<'));
+
+        var activate = list.Items!.First(i => i.Label == "АктивироватьЗадачу");
+        Assert.Equal(CompletionItemKind.Field, activate.Kind);
+        Assert.Equal("Картинка", activate.Detail);
     }
 
     // ───────────── Колонки таблицы значений (P2-8b) ─────────────

@@ -239,6 +239,17 @@
     "ФабрикаXDTO",
     "СериализаторXDTO"
   ],
+  "valueLibraries": {
+    "БиблиотекаКартинок": { "valueType": "Картинка", "metadataKind": "CommonPicture" },
+    "ЦветаСтиля": { "valueType": "Цвет", "metadataKind": "StyleItem" },
+    "ШрифтыСтиля": { "valueType": "Шрифт", "metadataKind": "StyleItem" },
+    "РамкиСтиля": { "valueType": "Рамка", "metadataKind": "StyleItem" },
+    "WebЦвета": { "valueType": "Цвет" },
+    "WindowsЦвета": { "valueType": "Цвет" },
+    "WindowsШрифты": { "valueType": "Шрифт" },
+    "ЦветаПалитры": { "valueType": "Цвет" },
+    "Символы": { "valueType": "Строка" }
+  },
   "tabularSections": {
     "rowFields": [
       { "name": "НомерСтроки", "type": "Число" }

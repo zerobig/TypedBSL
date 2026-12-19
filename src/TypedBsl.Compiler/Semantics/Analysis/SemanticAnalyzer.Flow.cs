@@ -73,28 +73,44 @@ public sealed partial class SemanticAnalyzer
             }
         }
 
-        // X <> Неопределено  /  X = Неопределено  (или Null)
+        // X <> Неопределено  /  X = Неопределено  (или Null), а также X.Поле <> ...
         if (core is BinaryExprAst { Op: BinaryOp.Neq or BinaryOp.Eq } bin)
         {
             var varSide = bin.Left;
             var constSide = bin.Right;
             if (IsUndefinedOrNullLiteral(varSide) && !IsUndefinedOrNullLiteral(constSide))
                 (varSide, constSide) = (constSide, varSide);  // инверсия сторон
-            if (varSide is not IdentifierExprAst varId) return null;
+
+            // Сторона переменной: X либо X.Поле (narrowing поля).
+            string? varName = null;
+            string? fieldName = null;
+            if (varSide is IdentifierExprAst varId)
+            {
+                varName = varId.Name;
+            }
+            else if (varSide is MemberAccessExprAst { Target: IdentifierExprAst rootId } ma)
+            {
+                varName = rootId.Name;
+                fieldName = ma.Member;
+            }
+            if (varName is null) return null;
             if (!IsUndefinedOrNullLiteral(constSide)) return null;
 
-            var original = scope.Lookup(varId.Name);
+            var original = scope.Lookup(varName);
             if (original is null) return null;
 
             var nullType = constSide is LiteralExprAst { Kind: LiteralKind.Null }
                 ? Type.Null
                 : Type.Undefined;
 
+            // Ключ сужения: переменная "X" либо путь "X.Поле".
+            var key = fieldName is null ? varName : $"{varName}.{fieldName}";
+
             // Neq: "X не null" → Negated=true (complement), GuardType=nullType.
             // Eq:  "X = null"  → Negated=false (Shadow nullType).
             // НЕ снаружи инвертирует.
             var finalNegated = negated ^ (bin.Op == BinaryOp.Neq);
-            return (varId.Name, nullType, finalNegated, original.Kind);
+            return (key, nullType, finalNegated, original.Kind);
         }
 
         return null;
@@ -200,11 +216,27 @@ public sealed partial class SemanticAnalyzer
         return new UnionType(remaining);
     }
 
-    /// <summary>Текущий тип переменной: narrowed (из <paramref name="narrowings"/>)
-    /// либо оригинальный (из <paramref name="originalScope"/>).</summary>
-    private static Type? ResolveCurrentType(
-        Scope originalScope, IReadOnlyDictionary<string, Type> narrowings, string name)
-        => narrowings.TryGetValue(name, out var t) ? t : originalScope.Lookup(name)?.Type;
+    /// <summary>
+    /// Текущий тип по имени (переменная или путь <c>X.Поле</c>): narrowed
+    /// (из <paramref name="narrowings"/>) → оригинальный (из <paramref name="scope"/>) →
+    /// тип поля пути. Поддерживает вложенные пути (<c>X.Поле.Поле2</c>).
+    /// </summary>
+    private static Type? ResolveTypeByName(
+        Scope scope, IReadOnlyDictionary<string, Type> narrowings, string name)
+    {
+        if (narrowings.TryGetValue(name, out var t)) return t;
+        var dot = name.IndexOf('.');
+        if (dot <= 0) return scope.Lookup(name)?.Type;
+        var root = name[..dot];
+        var member = name[(dot + 1)..];
+        var rootType = ResolveTypeByName(scope, narrowings, root);
+        return rootType switch
+        {
+            RecordType rt when rt.GetField(member) is { } f => f.Type,
+            PlatformType pt when pt.GetField(member) is { } pf => pf.Type,
+            _ => null,
+        };
+    }
 
     /// <summary>
     /// Применяет накопленные narrowings (shadow'ы) к дочернему scope.
@@ -236,7 +268,7 @@ public sealed partial class SemanticAnalyzer
             target.Shadow(g.VarName, g.GuardType, g.Kind);
             return;
         }
-        var current = ResolveCurrentType(originalScope, narrowings, g.VarName);
+        var current = ResolveTypeByName(originalScope, narrowings, g.VarName);
         if (current is null) return;
         var neg = NarrowNegative(current, g.GuardType);
         if (neg is not null) target.Shadow(g.VarName, neg, g.Kind);
@@ -257,7 +289,7 @@ public sealed partial class SemanticAnalyzer
             narrowings[g.VarName] = g.GuardType;
             return;
         }
-        var current = ResolveCurrentType(originalScope, narrowings, g.VarName);
+        var current = ResolveTypeByName(originalScope, narrowings, g.VarName);
         if (current is null) return;
         var neg = NarrowNegative(current, g.GuardType);
         if (neg is not null) narrowings[g.VarName] = neg;
@@ -304,8 +336,8 @@ public sealed partial class SemanticAnalyzer
     {
         foreach (var g in guards)
         {
-            var current = target.Lookup(g.VarName)?.Type
-                       ?? originalScope.Lookup(g.VarName)?.Type;
+            var current = ResolveTypeByName(target, EmptyNarrowings, g.VarName)
+                       ?? ResolveTypeByName(originalScope, EmptyNarrowings, g.VarName);
             if (current is null) continue;
             if (!g.Negated)
             {

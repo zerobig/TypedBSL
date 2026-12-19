@@ -212,7 +212,7 @@ public sealed partial class SemanticAnalyzer
         if (target is RecordType rt)
         {
             var field = rt.GetField(m.Member);
-            if (field is not null) return field.Type;
+            if (field is not null) return ApplyFieldNarrowing(field.Type, m, scope);
 
             var msg = $"Record '{rt.Name}' has no field '{m.Member}'.";
             if (_strict) Error(MemberSpan(m), msg);
@@ -226,7 +226,7 @@ public sealed partial class SemanticAnalyzer
         if (target is PlatformType pt)
         {
             var field = pt.GetField(m.Member);
-            if (field is not null) return field.Type;
+            if (field is not null) return ApplyFieldNarrowing(field.Type, m, scope);
 
             if (pt.HasUnknownFields) return Type.Unknown;
 
@@ -273,6 +273,20 @@ public sealed partial class SemanticAnalyzer
     {
         var start = m.Span.EndColumn - m.Member.Length;
         return new SourceSpan(m.Span.EndLine, start, m.Span.EndLine, m.Span.EndColumn);
+    }
+
+    /// <summary>
+    /// Narrowing поля: если scope содержит сужение пути <c>X.Поле</c> (после
+    /// <c>X.Поле &lt;&gt; Неопределено</c>), возвращает суженный тип вместо исходного.
+    /// </summary>
+    private static Type ApplyFieldNarrowing(Type fieldType, MemberAccessExprAst m, Scope scope)
+    {
+        if (m.Target is IdentifierExprAst id)
+        {
+            var narrowed = scope.Lookup($"{id.Name}.{m.Member}")?.Type;
+            if (narrowed is not null) return narrowed;
+        }
+        return fieldType;
     }
 
     // ───────────── Index access ─────────────
@@ -461,6 +475,11 @@ public sealed partial class SemanticAnalyzer
                             c.Span, rt.Name, m.Member, IsFieldFunction: true));
                         return result;
                     }
+                    // Trailing dot (recovery): `X.Поле.` парсится как вызов без
+                    // аргументов. Это member access (completion), не вызов —
+                    // вернуть тип поля, а не «Record field … is not a function».
+                    if (c.Arguments.Count == 0)
+                        return field.Type;
                     Error(c.Span, $"Record field '{m.Member}' is not a function.");
                     return Type.Unknown;
                 }

@@ -240,4 +240,22 @@ public class CompletionTests
         var list = await h.CompletionAtAsync(1, 22);
         Assert.Contains("ЗаказКлиента", Labels(list));
     }
+
+    [Fact]
+    public void TrailingDot_MemberAccess_NoIsNotFunction()
+    {
+        var h = new LspTestHarness();
+        h.Open("""
+        Record П(И: Булево) Экспорт
+        Функция F(Д: П | Неопределено)
+            Если Д <> Неопределено И Д.П <> Неопределено Тогда
+                А = Д.П.
+            КонецЕсли;
+        КонецФункции
+        """);
+        var doc = h.Store.Get(h.Uri)!;
+        var provider = h.Cache.GetOrCreate(h.Uri, doc, null);
+        var merged = TypedBsl.LanguageServer.DiagnosticsHandler.MergeDiagnostics(doc, provider);
+        Assert.DoesNotContain(merged, d => d.Message.Contains("is not a function"));
+    }
 }

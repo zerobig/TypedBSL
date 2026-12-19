@@ -74,14 +74,15 @@ public sealed class ProjectSymbolTable
         var byModule = new Dictionary<string, Dictionary<string, BslType>>(StringComparer.OrdinalIgnoreCase);
         var exports = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
 
-        // ─── Проход 1: собрать заглушки всех экспортных RecordType (qualified) ───
+        // ─── Проход 1: собрать заглушки всех RecordType (qualified) ───
+        // Не только Экспорт: не-экспортный Record может быть типом поля
+        // Экспорт-рекорда (тип должен резолвиться внутри сборки сигнатур).
 
         var recordsByQualified = new Dictionary<string, RecordType>(StringComparer.OrdinalIgnoreCase);
         foreach (var m in context.Modules)
         {
             foreach (var r in m.Ast.RecordsOrEmpty)
             {
-                if (!r.IsExport) continue;
                 var qualified = $"{m.Name}.{r.Name}";
                 recordsByQualified[qualified] = new RecordType(
                     qualified, Array.Empty<RecordField>(), null);
@@ -168,7 +169,6 @@ public sealed class ProjectSymbolTable
         {
             foreach (var r in m.Ast.RecordsOrEmpty)
             {
-                if (!r.IsExport) continue;
                 var qualified = $"{m.Name}.{r.Name}";
 
                 var newFields = new List<RecordField>();
@@ -195,7 +195,6 @@ public sealed class ProjectSymbolTable
         {
             foreach (var r in m.Ast.RecordsOrEmpty)
             {
-                if (!r.IsExport) continue;
                 var qualified = $"{m.Name}.{r.Name}";
 
                 var methods = new Dictionary<string, FunctionType>(StringComparer.OrdinalIgnoreCase);
@@ -236,7 +235,6 @@ public sealed class ProjectSymbolTable
             {
                 foreach (var r in m.Ast.RecordsOrEmpty)
                 {
-                    if (!r.IsExport) continue;
                     var qualified = $"{m.Name}.{r.Name}";
                     var existing = recordsByQualified[qualified];
                     var methods = new Dictionary<string, FunctionType>(StringComparer.OrdinalIgnoreCase);

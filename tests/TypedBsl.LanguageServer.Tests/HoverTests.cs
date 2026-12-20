@@ -22,7 +22,7 @@ public class HoverTests
         var hover = await h.HoverAtAsync(1, 8);
         var text = hover.Markdown();
         Assert.NotNull(text);
-        Assert.Contains("Number", text);
+        Assert.Contains("Число", text);
     }
 
     [Fact]
@@ -38,7 +38,7 @@ public class HoverTests
         var hover = await h.HoverAtAsync(1, 12);
         var text = hover.Markdown();
         Assert.NotNull(text);
-        Assert.Contains("Number", text);
+        Assert.Contains("Число", text);
     }
 
     [Fact]
@@ -96,6 +96,32 @@ public class HoverTests
         var text = hover.Markdown();
         Assert.NotNull(text);
         Assert.Contains("ТаблицаЗначений<БезПолей<Point, \"А\">>", text);
+    }
+
+    [Fact]
+    public async Task Hover_On_Derived_Record_Union_Shows_Name_Once_Without_Fields_Expansion()
+    {
+        // P2-15g: схема производного Record'а уже целиком в каноническом имени
+        // (`Расширить<Point, {Цвет: Строка}>`) — список полей рядом с ним не
+        // дублируется, а примитивы печатаются по-русски (`Неопределено`).
+        var h = new LspTestHarness();
+        h.Open("""
+        Рекорд Point(А: Число) КонецРекорда
+
+        Функция Расширенный(): Расширить<Point, {Цвет: Строка}> | Неопределено
+            Возврат Неопределено;
+        КонецФункции
+
+        Процедура Тест()
+            Данные = Расширенный();
+        КонецПроцедуры
+        """);
+        // "Данные" в `Данные = Расширенный();` — line 8 (LSP 7), col 4.
+        var hover = await h.HoverAtAsync(7, 4);
+        var text = hover.Markdown();
+        Assert.NotNull(text);
+        Assert.Contains("Расширить<Point, {Цвет: Строка}> | Неопределено", text);
+        Assert.DoesNotContain("А: Число", text);   // поля базы не дублируются
     }
 
     [Fact]
@@ -187,7 +213,7 @@ public class HoverTests
         var hover = await h.HoverAtAsync(1, 4);
         var text = hover.Markdown();
         Assert.NotNull(text);
-        Assert.Contains("Number", text);
+        Assert.Contains("Число", text);
     }
 
     [Fact]
@@ -241,7 +267,7 @@ public class HoverTests
         var hover = await h.HoverAtAsync(1, 4);
         var text = hover.Markdown();
         Assert.NotNull(text);
-        Assert.Contains("Number | Массив", text);
+        Assert.Contains("Число | Массив", text);
     }
 
     [Fact]

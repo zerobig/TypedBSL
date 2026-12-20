@@ -36,11 +36,25 @@ public static class DerivedRecords
     public const string OnlyFields = "ТолькоПоля";
     public const string Extend = "Расширить";
 
+    private static readonly string[] Constructors = { WithoutFields, OnlyFields, Extend };
+
     /// <summary>Имя в позиции типа — конструктор производного Record'а?</summary>
     public static bool IsConstructor(string name)
-        => name.Equals(WithoutFields, StringComparison.OrdinalIgnoreCase)
-           || name.Equals(OnlyFields, StringComparison.OrdinalIgnoreCase)
-           || name.Equals(Extend, StringComparison.OrdinalIgnoreCase);
+        => Constructors.Any(c => name.Equals(c, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Имя — каноническое имя производного Record'а (<c>БезПолей&lt;...&gt;</c>,
+    /// <c>ТолькоПоля&lt;...&gt;</c>, <c>Расширить&lt;...&gt;</c>)?
+    ///
+    /// Схема такого Record'а уже целиком в имени, поэтому
+    /// <see cref="RecordType.ToString"/> не дописывает к нему список полей:
+    /// иначе подсказка выглядела бы как
+    /// <c>Расширить&lt;Point, {Цвет: Строка}&gt;{А: Число, Цвет: Строка}</c> —
+    /// одни и те же поля дважды.
+    /// </summary>
+    public static bool IsDerivedName(string name)
+        => Constructors.Any(c =>
+            name.StartsWith(c + "<", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// Строит производный Record. Вызывать только после <see cref="IsConstructor"/>.
@@ -167,7 +181,7 @@ public static class DerivedRecords
                     break;
                 case StructType st when !st.HasUnknownFields:
                     extra = st.Fields.Select(kv => new RecordField(kv.Key, kv.Value)).ToList();
-                    argName = RenderStruct(st);
+                    argName = TypeText.FormatStruct(st);
                     break;
                 // «Любое» / generic-параметр / открытая структура: состав полей
                 // неизвестен — молча динамика (gradual).
@@ -229,40 +243,4 @@ public static class DerivedRecords
 
     private static string QuoteNames(IEnumerable<string> names)
         => string.Join(", ", names.Select(n => $"\"{n}\""));
-
-    /// <summary>
-    /// Канонический текст типа для имени производного Record'а. Отдельный от
-    /// <c>TypeInfoProvider.TypeDisplayName</c>: имя производного Record'а —
-    /// это ещё и его идентичность (совместимость = равенство имён), а
-    /// <c>TypeDisplayName</c> схлопывает закрытую структуру в «Структура».
-    /// Здесь структура рендерится полями — иначе
-    /// <c>Расширить&lt;Point, {Цвет: Строка}&gt;</c> и
-    /// <c>Расширить&lt;Point, {Цвет: Число}&gt;</c> получили бы одно имя.
-    /// </summary>
-    public static string TypeText(Type t) => t switch
-    {
-        PrimitiveType { Kind: PrimitiveKind.Number } => "Число",
-        PrimitiveType { Kind: PrimitiveKind.String } => "Строка",
-        PrimitiveType { Kind: PrimitiveKind.Boolean } => "Булево",
-        PrimitiveType { Kind: PrimitiveKind.Date } => "Дата",
-        PrimitiveType { Kind: PrimitiveKind.Undefined } => "Неопределено",
-        PrimitiveType { Kind: PrimitiveKind.Null } => "Null",
-        ArrayType a => $"Массив<{TypeText(a.Element)}>",
-        MapType m => $"Соответствие<{TypeText(m.Key)}, {TypeText(m.Value)}>",
-        ValueTableType v => $"ТаблицаЗначений<{TypeText(v.Row)}>",
-        RecordType r => r.Name,
-        StructType s => RenderStruct(s),
-        UnionType u => string.Join(" | ", u.Alternatives.Select(TypeText)),
-        NamedType n => n.QualifiedName,
-        PlatformType p => p.Name,
-        UnknownType => "Любое",
-        _ => t.ToString() ?? "?",
-    };
-
-    private static string RenderStruct(StructType st)
-    {
-        var fields = string.Join(", ", st.Fields.Select(kv => $"{kv.Key}: {TypeText(kv.Value)}"));
-        if (!st.HasUnknownFields) return $"{{{fields}}}";
-        return fields.Length == 0 ? "{...}" : $"{{{fields}, ...}}";
-    }
 }

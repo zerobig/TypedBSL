@@ -25,8 +25,16 @@ public sealed record RecordType(
     private static readonly IReadOnlyDictionary<string, FunctionType> EmptyMethods
         = new Dictionary<string, FunctionType>();
 
+    /// <summary>
+    /// Текст типа: <c>Point{А: Число}</c>. У производного Record'а
+    /// (<c>Расширить&lt;Point, {Цвет: Строка}&gt;</c>) схема уже целиком в имени,
+    /// поэтому поля не дублируются — иначе подсказка/диагностика печатала бы
+    /// одни и те же поля дважды (см. <see cref="DerivedRecords.IsDerivedName"/>).
+    /// </summary>
     public override string ToString()
-        => $"{Name}{{{string.Join(", ", Fields.Select(f => $"{f.Name}: {f.Type}"))}}}";
+        => DerivedRecords.IsDerivedName(Name)
+            ? Name
+            : $"{Name}{{{string.Join(", ", Fields.Select(f => $"{f.Name}: {TypeText.Format(f.Type)}"))}}}";
 
     public RecordField? GetField(string name)
     {

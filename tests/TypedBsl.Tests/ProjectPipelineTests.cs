@@ -193,6 +193,42 @@ public class ProjectPipelineTests
     }
 
     [Fact]
+    public void Cross_Module_Derived_Record_Text_Has_No_Duplicated_Fields()
+    {
+        // P2-15g: производный Record из чужого модуля. Каноническое имя несёт
+        // квалификатор модуля и уже описывает добавленные поля
+        // (`{УчастникЕАЭС: Булево}`), поэтому список полей к нему не
+        // дописывается — иначе текст типа печатается дважды (и с полями базы).
+        using var p = new TempProject("""
+        { "version": 1, "modules": [
+            { "file": "extern/УправлениеКонтактнойИнформацией.d.tbsl", "name": "УправлениеКонтактнойИнформацией", "external": true, "kind": "server-common" },
+            { "file": "Main.tbsl", "name": "Main", "kind": "server-common" }
+        ] }
+        """);
+        p.Write("extern/УправлениеКонтактнойИнформацией.d.tbsl", """
+        Рекорд ДанныеОСтране(Наименование: Строка) КонецРекорда
+
+        Функция ДанныеСтраныМира(): Расширить<ДанныеОСтране, {УчастникЕАЭС: Булево}> | Неопределено Экспорт
+        КонецФункции
+        """);
+        p.Write("Main.tbsl", """
+        Процедура Тест() Экспорт
+            Х: Число = УправлениеКонтактнойИнформацией.ДанныеСтраныМира();
+        КонецПроцедуры
+        """);
+
+        var result = new ProjectPipeline().Run(p.ManifestPath, isStrict: true);
+        var diag = Assert.Single(result.Diagnostics);
+        // Диагностика — на английских именах примитивов (`Undefined`), как и
+        // весь остальной текст ошибок; `ToString` производного Record'а —
+        // только каноническое имя.
+        Assert.Contains(
+            "Расширить<УправлениеКонтактнойИнформацией.ДанныеОСтране, {УчастникЕАЭС: Булево}> | Undefined",
+            diag.Message);
+        Assert.DoesNotContain("Наименование", diag.Message);   // поля базы не дублируются
+    }
+
+    [Fact]
     public void External_Module_With_Body_Is_Error()
     {
         using var p = new TempProject("""

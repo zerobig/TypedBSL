@@ -369,6 +369,36 @@ public class DerivedRecordTests
         Assert.Contains("ТаблицаЗначений<Point>", diag.Message);
     }
 
+    [Fact]
+    public void Derived_Record_Text_Does_Not_Repeat_Fields()
+    {
+        // Схема производного Record'а уже целиком в имени, поэтому `ToString`
+        // не дописывает список полей — иначе подсказка LSP печатает их дважды.
+        var derived = new RecordType(
+            "Расширить<Point, {Цвет: Строка}>",
+            new[]
+            {
+                new RecordField("А", TypedBsl.Compiler.Semantics.Types.Type.Number),
+                new RecordField("Цвет", TypedBsl.Compiler.Semantics.Types.Type.String),
+            },
+            null);
+        Assert.Equal("Расширить<Point, {Цвет: Строка}>", derived.ToString());
+
+        // Обычный Record по-прежнему показывает поля — и по-русски.
+        var plain = new RecordType(
+            "Point",
+            new[] { new RecordField("А", TypedBsl.Compiler.Semantics.Types.Type.Number) },
+            null);
+        Assert.Equal("Point{А: Число}", plain.ToString());
+
+        // Тот же текст — для показа человеку (подсказка LSP), но с учётом union.
+        var union = UnionType.Normalize(new TypedBsl.Compiler.Semantics.Types.Type[]
+        {
+            derived, TypedBsl.Compiler.Semantics.Types.Type.Undefined,
+        });
+        Assert.Equal("Расширить<Point, {Цвет: Строка}> | Неопределено", TypeText.Format(union));
+    }
+
     // ───────────── Gradual (Любое / generic) ─────────────
 
     [Fact]

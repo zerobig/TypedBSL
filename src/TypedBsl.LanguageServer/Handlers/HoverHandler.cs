@@ -58,12 +58,16 @@ public sealed class HoverHandler : HoverHandlerBase
         var type = provider.GetTypeAtPosition(line, col);
         if (type is null) return Task.FromResult<Hover?>(null);
 
+        // Русский текст типа (Число/Строка, Массив<...>, Расширить<...>), как в
+        // исходнике и как в подсказке сигнатуры, а не `Type.ToString`: тот для
+        // примитивов даёт английское `Number`/`String` и дублирует поля
+        // производного Record'а, которые уже есть в его имени.
         return Task.FromResult<Hover?>(new Hover
         {
             Contents = new MarkedStringsOrMarkupContent(new MarkupContent
             {
                 Kind = MarkupKind.Markdown,
-                Value = $"```typedbsl\n{type}\n```",
+                Value = $"```typedbsl\n{TypeText.Format(type)}\n```",
             }),
         });
     }

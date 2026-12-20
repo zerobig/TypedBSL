@@ -32,8 +32,17 @@ var server = await LanguageServer.From(options =>
             services.AddSingleton<DiagnosticsHandler>();
             services.AddSingleton<ProjectNavigation>();
             services.AddSingleton<WorkspaceState>();
+            services.AddSingleton<TypedBslSettings>();
+        })
+        // Настройки из initializationOptions (клиент присылает их в initialize).
+        .OnInitialize((server, request, _) =>
+        {
+            server.Services.GetRequiredService<TypedBslSettings>()
+                .Apply(request.InitializationOptions);
+            return Task.CompletedTask;
         })
         .WithHandler<TextDocumentSyncHandler>()
+        .WithHandler<SettingsHandler>()
         .WithHandler<HoverHandler>()
         .WithHandler<CompletionHandler>()
         .WithHandler<FoldingRangeHandler>()

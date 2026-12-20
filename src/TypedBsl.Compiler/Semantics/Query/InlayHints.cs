@@ -19,6 +19,10 @@ public sealed record InlayHintInfo(int Line, int Column, string Label, InlayHint
 /// Inlay hints: (1) выведенный тип неявных переменных (<c>X = 5</c> без
 /// <c>Перем X</c> — <c>X: Число</c>), (2) имена полей в позиционных вызовах
 /// конструктора Record'а (<c>Новый Точка(1, 2)</c> → <c>X: 1, Y: 2</c>).
+/// Порт подсказок типов управляется параметром <c>includeVariableTypes</c>:
+/// длинные generic-типы (<c>ТаблицаЗначений&lt;…&gt;</c>) в тексте
+/// загромождают код, поэтому в LSP они по умолчанию выключены
+/// (настройка VS Code <c>typedbsl.inlayHints.variableTypes</c>).
 /// </summary>
 public static class InlayHints
 {
@@ -26,10 +30,11 @@ public static class InlayHints
         ModuleAst original,
         NavigationIndex index,
         Func<SourceSpan, Type?> typeAt,
-        Func<NewExprAst, RecordType?> recordOf)
+        Func<NewExprAst, RecordType?> recordOf,
+        bool includeVariableTypes = true)
     {
         var hints = new List<InlayHintInfo>();
-        Walk(original, index, typeAt, recordOf, hints);
+        Walk(original, index, typeAt, recordOf, includeVariableTypes, hints);
         hints.Sort(static (a, b) =>
         {
             var c = a.Line.CompareTo(b.Line);
@@ -43,12 +48,13 @@ public static class InlayHints
         NavigationIndex index,
         Func<SourceSpan, Type?> typeAt,
         Func<NewExprAst, RecordType?> recordOf,
+        bool includeVariableTypes,
         List<InlayHintInfo> hints)
     {
         switch (node)
         {
             case AssignmentStmtAst { Target: IdentifierExprAst id } a:
-                AddVariableHint(id, index, typeAt, hints);
+                if (includeVariableTypes) AddVariableHint(id, index, typeAt, hints);
                 break;
 
             case NewExprAst n:
@@ -57,7 +63,7 @@ public static class InlayHints
         }
 
         foreach (var child in AstQuery.ChildrenOf(node))
-            Walk(child, index, typeAt, recordOf, hints);
+            Walk(child, index, typeAt, recordOf, includeVariableTypes, hints);
     }
 
     /// <summary>Тип неявной переменной: только для первого присваивания

@@ -22,6 +22,7 @@ public sealed class LspTestHarness
     public KnownPlatformNames KnownNames { get; }
     public ProjectNavigation Navigation { get; }
     public WorkspaceState Workspace { get; }
+    public TypedBslSettings Settings { get; }
     public Uri Uri { get; } = new("file:///test.tbsl");
 
     public LspTestHarness(
@@ -35,6 +36,7 @@ public sealed class LspTestHarness
         KnownNames = knownNames ?? new KnownPlatformNames();
         Navigation = new ProjectNavigation(Store);
         Workspace = new WorkspaceState();
+        Settings = new TypedBslSettings();
         if (uri is not null) Uri = uri;
     }
 
@@ -74,7 +76,7 @@ public sealed class LspTestHarness
     public PrepareRenameHandler PrepareRename => new(Store, Cache, Loader);
     public CallHierarchyHandler CallHierarchy => new(Store, Cache, Loader, Navigation);
     public SelectionRangeHandler SelectionRanges => new(Store);
-    public InlayHintsHandler InlayHints => new(Store, Cache, Loader);
+    public InlayHintsHandler InlayHints => new(Store, Cache, Loader, Settings);
     public CodeLensHandler CodeLens => new(Store, Cache, Loader);
     public WorkspaceSymbolsHandler WorkspaceSymbols => new(Loader, Workspace);
 

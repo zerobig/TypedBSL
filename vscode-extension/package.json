@@ -2,7 +2,7 @@
   "name": "typedbsl",
   "displayName": "TypedBSL",
   "description": "TypedBSL language support: hover, completion, diagnostics, navigation, outline",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "publisher": "typedbsl",
   "engines": {
     "vscode": "^1.75.0"
@@ -12,6 +12,16 @@
   ],
   "main": "./out/extension.js",
   "contributes": {
+    "configuration": {
+      "title": "TypedBSL",
+      "properties": {
+        "typedbsl.inlayHints.variableTypes": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Показывать выведенный тип неявных переменных (`X = 5` → `X: Число`). По умолчанию выключено: длинные generic-типы (`ТаблицаЗначений<…>`) перекрывают код, а тип и так виден в hover. Имена полей конструктора `Новый Рекорд(…)` показываются всегда."
+        }
+      }
+    },
     "commands": [
       {
         "command": "typedbsl.showReferences",

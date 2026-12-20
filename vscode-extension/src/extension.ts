@@ -31,6 +31,15 @@ function serverBinary(context: vscode.ExtensionContext): string {
     return context.asAbsolutePath(path.join('bin', platformTarget(), name));
 }
 
+/// Настройка `typedbsl.inlayHints.variableTypes`: inlay hint с выведенным типом
+/// неявной переменной (`X = 5` → `X: Число`). По умолчанию выключено —
+/// длинные generic-типы (`ТаблицаЗначений<…>`) перекрывают код.
+function inlayVariableTypes(): boolean {
+    return vscode.workspace
+        .getConfiguration('typedbsl')
+        .get<boolean>('inlayHints.variableTypes', false);
+}
+
 export function activate(context: vscode.ExtensionContext): void {
     // Self-contained сервер: бинарник лежит в bin/<rid>/, .NET Runtime не требуется.
     const serverOptions: ServerOptions = {
@@ -42,6 +51,10 @@ export function activate(context: vscode.ExtensionContext): void {
 
     const clientOptions: LanguageClientOptions = {
         documentSelector: [{ scheme: 'file', language: 'typedbsl' }],
+        // Начальные настройки сервера (см. TypedBslSettings на сервере).
+        initializationOptions: () => ({
+            inlayHints: { variableTypes: inlayVariableTypes() },
+        }),
         synchronize: {
             // Диагностики/hover/completion — через LSP-запросы, не через
             // fileEvents (у нас textDocument/didChange — full sync).
@@ -71,6 +84,20 @@ export function activate(context: vscode.ExtensionContext): void {
                     'editor.action.showReferences', documentUri, position, locations);
             }
         )
+    );
+
+    // Живое изменение настроек: пересылаем серверу
+    // workspace/didChangeConfiguration (формат DidChangeConfigurationParams).
+    // Уже показанные подсказки обновятся при следующей правке/прокрутке.
+    context.subscriptions.push(
+        vscode.workspace.onDidChangeConfiguration((e) => {
+            if (!e.affectsConfiguration('typedbsl.inlayHints.variableTypes')) return;
+            client?.sendNotification('workspace/didChangeConfiguration', {
+                settings: { typedbsl: { inlayHints: { variableTypes: inlayVariableTypes() } } },
+            }).catch(() => {
+                // Сервер ещё не запущен — значение применится при старте.
+            });
+        })
     );
 
     // Не await: activate() не может быть async. LanguageClient сам

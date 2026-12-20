@@ -883,8 +883,15 @@ folding, semantic tokens, diagnostics и **навигацию**:
 | Символ в рабочей области (Ctrl+T) | `workspace/symbol` | функции/Records/методы всех модулей проектов |
 | Иерархия вызовов | `callHierarchy/*` | входящие (в т.ч. из других модулей) и исходящие вызовы |
 | Расширить выделение (Shift+Alt+→) | `textDocument/selectionRange` | по AST |
-| Inlay hints | `textDocument/inlayHint` | выведенный тип неявных переменных, поля в `Новый Рекорд(…)` |
+| Inlay hints | `textDocument/inlayHint` | поля в `Новый Рекорд(…)`; выведенный тип неявных переменных — по настройке `typedbsl.inlayHints.variableTypes` (по умолчанию выключено) |
 | CodeLens «N использований» | `textDocument/codeLens` | клик открывает врезку References |
+
+Inlay hints с типом неявной переменной (`X = 5` → `X: Число`) по умолчанию
+выключены: длинные generic-типы (`ТаблицаЗначений<УправлениеКонтактнойИнформацией…>`)
+перекрывают код, а тип и так виден в hover. Включить — настройка расширения
+`"typedbsl.inlayHints.variableTypes": true` (сервер получает её в
+`initializationOptions` и `workspace/didChangeConfiguration`). Имена полей
+конструктора `Новый Рекорд(…)` показываются всегда.
 
 Логика — в `src/TypedBsl.Compiler/Semantics/Query/` (`NavigationIndex`,
 `TypeInfoProvider.Navigation`, `DocumentSymbols`, `SelectionRanges`, `InlayHints`);

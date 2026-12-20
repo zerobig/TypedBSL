@@ -280,12 +280,14 @@ public sealed partial class TypeInfoProvider
     /// Inlay hints модуля: выведенный тип неявных переменных и имена полей
     /// в позиционных вызовах конструкторов Record'ов.
     /// </summary>
-    public IReadOnlyList<InlayHintInfo> GetInlayHints(ModuleAst original)
+    public IReadOnlyList<InlayHintInfo> GetInlayHints(
+        ModuleAst original, bool includeVariableTypes = true)
         => InlayHints.Compute(
             original,
             GetNavigationIndex(original),
             span => _analyzer.TryGetType(span),
-            ResolveRecordForNew);
+            ResolveRecordForNew,
+            includeVariableTypes);
 
     private RecordType? ResolveRecordForNew(NewExprAst n)
     {

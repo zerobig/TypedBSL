@@ -49,6 +49,7 @@ public sealed class CompilationPipeline
         new RecordDesugarPass(),
         new ResolveModuleContextPass(),
         new SemanticAnalyzePass(lint: lint),
+        new RecordAliasMaterializePass(),
         new MatchDesugarPass(),
         new RecordResolvePass(),
         new ContextValidatePass(),

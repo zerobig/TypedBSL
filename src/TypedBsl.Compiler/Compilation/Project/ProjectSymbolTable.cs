@@ -67,6 +67,44 @@ public sealed class ProjectSymbolTable
         return count;
     }
 
+    /// <summary>
+    /// P2-15h: все имена типов, упомянутые в type-выражении (включая аргументы
+    /// generic'ов и поля inline-структур). Нужны проходу 2a′: по ним видно,
+    /// что правая часть объявления-алиаса ещё ссылается на неразрешённый алиас.
+    /// </summary>
+    private static IEnumerable<string> ReferencedTypeNames(TypeRef? tref)
+    {
+        switch (tref)
+        {
+            case NamedTypeRef n:
+                yield return n.Name.ToString();
+                foreach (var arg in n.TypeArgsOrEmpty)
+                    foreach (var inner in ReferencedTypeNames(arg))
+                        yield return inner;
+                break;
+
+            case UnionTypeRef u:
+                foreach (var alt in u.Alternatives)
+                    foreach (var inner in ReferencedTypeNames(alt))
+                        yield return inner;
+                break;
+
+            case StructTypeRef s:
+                foreach (var field in s.Fields.Values)
+                    foreach (var inner in ReferencedTypeNames(field))
+                        yield return inner;
+                break;
+
+            case FunctionTypeRef f:
+                foreach (var p in f.Parameters)
+                    foreach (var inner in ReferencedTypeNames(p))
+                        yield return inner;
+                foreach (var inner in ReferencedTypeNames(f.Return))
+                    yield return inner;
+                break;
+        }
+    }
+
     // ───────────── build ─────────────
 
     public static ProjectSymbolTable Build(ProjectContext context)
@@ -182,6 +220,7 @@ public sealed class ProjectSymbolTable
         {
             foreach (var r in m.Ast.RecordsOrEmpty)
             {
+                if (r.IsAlias) continue;   // схема производного — проход 2a′
                 var qualified = $"{m.Name}.{r.Name}";
 
                 var newFields = new List<RecordField>();
@@ -195,6 +234,53 @@ public sealed class ProjectSymbolTable
                 var existing = recordsByQualified[qualified];
                 recordsByQualified[qualified] = existing with { Fields = newFields };
             }
+        }
+
+        // ─── Проход 2a′ (P2-15h): поля именованных производных Record'ов ───
+        // `Рекорд Полный = Расширить<Данные, {Цвет: Строка}>` — схема берётся из
+        // выражения типа (поля базовых Record'ов уже полные после 2a). Алиас
+        // может ссылаться на алиас из другого модуля, а порядок модулей в
+        // манифесте произволен, поэтому — до сходимости: в итерации участвуют
+        // только те алиасы, чьи упомянутые алиасы уже разрешены (иначе
+        // `Расширить<ЧужойАлиас, {...}>` принял бы пустую схему за готовую).
+
+        var pendingAliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var m in context.Modules)
+            foreach (var r in m.Ast.RecordsOrEmpty)
+                if (r.IsAlias) pendingAliases.Add($"{m.Name}.{r.Name}");
+
+        while (pendingAliases.Count > 0)
+        {
+            var progress = false;
+            foreach (var m in context.Modules)
+            {
+                foreach (var r in m.Ast.RecordsOrEmpty)
+                {
+                    if (!r.IsAlias) continue;
+                    var qualified = $"{m.Name}.{r.Name}";
+                    if (!pendingAliases.Contains(qualified)) continue;
+
+                    // Ждём, пока упомянутые алиасы получат схему.
+                    var waitsForAlias = false;
+                    foreach (var name in ReferencedTypeNames(r.AliasType))
+                    {
+                        var candidate = name.Contains('.')
+                            ? name
+                            : $"{m.Name}.{name}";
+                        if (pendingAliases.Contains(candidate)) { waitsForAlias = true; break; }
+                    }
+                    if (waitsForAlias) continue;
+
+                    if (Resolve(r.AliasType, m.Name, null) is not RecordType source)
+                        continue;   // правая часть не Record — семантика модуля отчитается сама
+
+                    recordsByQualified[qualified] =
+                        recordsByQualified[qualified] with { Fields = source.Fields };
+                    pendingAliases.Remove(qualified);
+                    progress = true;
+                }
+            }
+            if (!progress) break;   // незакрытые (ошибка в правой части) — пустая схема
         }
 
         // ─── Проход 2b: методы (поля уже полные) ───

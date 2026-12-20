@@ -11,6 +11,11 @@ namespace TypedBsl.Compiler.Ast;
 /// Cross-module доступ — по квалифицированному имени <c>A.Point</c>:
 /// <c>Новый A.Point(...)</c>, аннотации <c>P: A.Point</c>, паттерны
 /// <c>Когда A.Point =&gt;</c> (см. ADR для whole-program compilation).
+///
+/// P2-15h: вторая форма объявления — <b>именованный производный Record</b>:
+/// <c>Рекорд ПолныйКонтакт = Расширить&lt;ДанныеОСтране, {УчастникЕАЭС: Булево}&gt;</c>.
+/// Тогда поля в AST пусты (их даёт семантика из <see cref="AliasType"/>),
+/// а сам Record — новый номинальный тип с именем <c>ПолныйКонтакт</c>.
 /// </summary>
 public sealed record RecordDeclAst(
     SourceSpan Span,
@@ -18,8 +23,12 @@ public sealed record RecordDeclAst(
     IReadOnlyList<ParamAst> Fields,
     IReadOnlyList<FuncDeclAst>? Methods = null,
     bool IsExport = false,
-    SourceSpan? NameSpan = null) : AstNode(Span)
+    SourceSpan? NameSpan = null,
+    TypeRef? AliasType = null) : AstNode(Span)
 {
     public IReadOnlyList<FuncDeclAst> MethodsOrEmpty =>
         Methods ?? Array.Empty<FuncDeclAst>();
+
+    /// <summary>Объявление-алиас (<c>Рекорд X = &lt;тип&gt;</c>)?</summary>
+    public bool IsAlias => AliasType is not null;
 }

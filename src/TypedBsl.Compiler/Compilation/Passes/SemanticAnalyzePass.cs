@@ -44,6 +44,11 @@ public sealed class SemanticAnalyzePass : IAstPass
         if (!analyzer.CrossModuleRecords.IsEmpty)
             context.Set(analyzer.CrossModuleRecords);
 
+        // P2-15h: схема именованных производных Record'ов нужна lowering'у
+        // (`RecordAliasMaterializePass`) — в AST её нет, она из выражения типа.
+        if (analyzer.ModuleRecords.Count > 0)
+            context.Set(new ModuleRecordTypes(analyzer.ModuleRecords));
+
         return new PassResult(module, diagnostics);
     }
 }

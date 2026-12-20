@@ -69,7 +69,9 @@ AstBuilder  — дерево разбора → AST (TypedBsl.Compiler.Ast)
 
 ### `Lowering/` — понижение AST (сахар → примитивы)
 `LetDesugar`, `InlineArray/StructDesugar`, `RecordDesugar`/`RecordMethodCallDesugar`/
-`RecordResolve`, `EscapeAnalysis`, `RewriteHoFBodies`, `LambdaMaterializer`.
+`RecordResolve`, `RecordAliasMaterialize` (поля именованного производного Record'а
+`Рекорд Имя = <тип>` из семантики — в AST), `EscapeAnalysis`, `RewriteHoFBodies`,
+`LambdaMaterializer`.
 
 ### `Semantics/` — типы, анализ, данные
 - `Types/` — определения типов: `Type` (базовый + `PrimitiveType`, `NamedType`,

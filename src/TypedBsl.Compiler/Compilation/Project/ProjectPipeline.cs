@@ -149,6 +149,7 @@ public sealed class ProjectPipeline
         new RecordDesugarPass(),
         new ResolveModuleContextPass(),
         new SemanticAnalyzePass(project, lint: lint),
+        new RecordAliasMaterializePass(),
         new MatchDesugarPass(),
         new RecordResolvePass(),
         new ContextValidatePass(),

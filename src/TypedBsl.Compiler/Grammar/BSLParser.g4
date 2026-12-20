@@ -192,7 +192,13 @@ structField      : (IDENTIFIER | STRING) COLON expression
                  ;
 
 // record
-recordDeclaration : RECORD_KEYWORD IDENTIFIER LPAREN paramList? RPAREN EXPORT_KEYWORD?
+// Две формы объявления:
+//   `Рекорд Point(X: Число, Y: Число)` — обычный Record, поля перечислены;
+//   `Рекорд ПолныйКонтакт = Расширить<ДанныеОСтране, {УчастникЕАЭС: Булево}>` —
+//   именованный производный Record (P2-15h): схема берётся из выражения типа
+//   (`Расширить` / `ТолькоПоля` / `БезПолей` / имя другого Record'а).
+recordDeclaration : RECORD_KEYWORD IDENTIFIER
+                    (LPAREN paramList? RPAREN | ASSIGN typeExpr) EXPORT_KEYWORD?
                     (function* ENDRECORD_KEYWORD)?
                     SEMICOLON?;
 

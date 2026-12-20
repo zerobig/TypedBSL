@@ -229,6 +229,43 @@ public class ProjectPipelineTests
     }
 
     [Fact]
+    public void Cross_Module_Named_Derived_Record_Is_Exported_And_Constructed()
+    {
+        // P2-15h: экспортный именованный производный Record. Модуль-владелец
+        // объявляет его один раз, потребитель пишет короткое имя `Модуль.Имя`,
+        // а `Новый Модуль.Имя(...)` эмитится в квалифицированный хелпер.
+        using var p = new TempProject("""
+        { "version": 1, "modules": [
+            { "file": "extern/УправлениеКонтактнойИнформацией.d.tbsl", "name": "УправлениеКонтактнойИнформацией", "external": true, "kind": "server-common" },
+            { "file": "Main.tbsl", "name": "Main", "kind": "server-common" }
+        ] }
+        """);
+        p.Write("extern/УправлениеКонтактнойИнформацией.d.tbsl", """
+        Рекорд ДанныеОСтране(Наименование: Строка) Экспорт КонецРекорда
+
+        Рекорд ПолныйКонтакт = Расширить<ДанныеОСтране,
+            {УчастникЕАЭС: Булево, МеждународноеНаименование: Строка}> Экспорт;
+        """);
+        p.Write("Main.tbsl", """
+        Функция Данные(): УправлениеКонтактнойИнформацией.ПолныйКонтакт Экспорт
+            Возврат Новый УправлениеКонтактнойИнформацией.ПолныйКонтакт(
+                "Россия", Истина, "Russian Federation");
+        КонецФункции
+
+        Процедура Тест()
+            Д: УправлениеКонтактнойИнформацией.ПолныйКонтакт = Данные();
+            ЕАЭС: Булево = Д.УчастникЕАЭС;
+        КонецПроцедуры
+        """);
+
+        var result = new ProjectPipeline().Run(p.ManifestPath, isStrict: true);
+        Assert.False(result.HasErrors, string.Join("; ", result.Diagnostics));
+        Assert.DoesNotContain(result.Modules, m => m.Name == "УправлениеКонтактнойИнформацией");
+        var main = result.Modules.Single(m => m.Name == "Main");
+        Assert.Contains("УправлениеКонтактнойИнформацией.__typedbsl_record_ПолныйКонтакт(", main.Code);
+    }
+
+    [Fact]
     public void External_Module_With_Body_Is_Error()
     {
         using var p = new TempProject("""

@@ -125,6 +125,34 @@ public class HoverTests
     }
 
     [Fact]
+    public async Task Hover_On_Named_Derived_Record_Shows_Its_Name()
+    {
+        // P2-15h: именованный производный Record (`Рекорд Полный = Расширить<...>`)
+        // — отдельный тип со своим коротким именем: в подсказке имя, а не
+        // портянка `Расширить<Point, {...}>`.
+        var h = new LspTestHarness();
+        h.Open("""
+        Рекорд Point(А: Число) КонецРекорда
+
+        Рекорд Полный = Расширить<Point, {Цвет: Строка}>;
+
+        Функция Данные(): Полный | Неопределено
+            Возврат Неопределено;
+        КонецФункции
+
+        Процедура Тест()
+            Д = Данные();
+        КонецПроцедуры
+        """);
+        // "Д" в `Д = Данные();` — line 10 (LSP 9), col 4.
+        var hover = await h.HoverAtAsync(9, 4);
+        var text = hover.Markdown();
+        Assert.NotNull(text);
+        Assert.Contains("Полный{А: Число, Цвет: Строка}", text);
+        Assert.DoesNotContain("Расширить<", text);
+    }
+
+    [Fact]
     public async Task Hover_On_Call_Shows_Signature()
     {
         var h = new LspTestHarness();

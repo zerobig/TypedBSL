@@ -37,6 +37,18 @@ public sealed partial class SemanticAnalyzer
     public CrossModuleRecordUsage CrossModuleRecords => _crossModuleRecords;
 
     /// <summary>
+    /// P2-15h: Record'ы модуля после сбора (имя → <see cref="RecordType"/> с
+    /// полями и методами). Нужны lowering'у (<c>RecordAliasMaterializePass</c>):
+    /// у именованного производного Record'а (`Рекорд X = Расширить&lt;...&gt;`)
+    /// поля вычисляет семантика, а кодогенератору нужны их имена — для
+    /// хелпера-конструктора и списка ключей <c>Структура(...)</c>.
+    /// </summary>
+    public IReadOnlyDictionary<string, RecordType> ModuleRecords => _moduleRecords;
+
+    private readonly Dictionary<string, RecordType> _moduleRecords =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// P4-9: выведенный тип элемента для нетипизированных массивов.
     /// <c>Arr = Новый Массив; Arr.Добавить(X)</c> → <c>Arr: Массив&lt;T&gt;</c>.
     /// Ключ — имя переменной. Тип элемента — union по всем вызовам-мутаторам
@@ -277,11 +289,13 @@ public sealed partial class SemanticAnalyzer
     {
         // ─── Records ───
 
-        var recordMap = new Dictionary<string, RecordType>(StringComparer.OrdinalIgnoreCase);
+        _moduleRecords.Clear();
+        var recordMap = _moduleRecords;
 
         // Фаза A: только поля
         foreach (var r in module.RecordsOrEmpty)
         {
+            if (r.IsAlias) continue;   // схема производного — фаза A.2
             var fields = new List<RecordField>();
             var seenFieldNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var f in r.Fields)
@@ -307,6 +321,38 @@ public sealed partial class SemanticAnalyzer
                 ? r.Name
                 : $"{_currentModuleName}.{r.Name}";
             recordMap[r.Name] = new RecordType(rtName, fields, null);
+        }
+
+        // Фаза A.2 (P2-15h): именованные производные Record'ы — `Рекорд X = <тип>`.
+        // Поля берутся из выражения типа (`Расширить<...>`, `ТолькоПоля<...>`,
+        // `БезПолей<...>`, другой Record), а сам X — новый номинальный тип с
+        // именем `Модуль.X`, поэтому `Новый X(...)`, `ТаблицаЗначений<X>` и
+        // `ЭтоТипЗнч(v, X)` работают как у обычного Record'а.
+        // Идёт после обычных Record'ов: базовый Record может быть объявлен и
+        // ниже по тексту; цепочка алиасов (`X` через `Y`) — только снизу вверх.
+        foreach (var r in module.RecordsOrEmpty)
+        {
+            if (!r.IsAlias) continue;
+            var rtName = string.IsNullOrEmpty(_currentModuleName)
+                ? r.Name
+                : $"{_currentModuleName}.{r.Name}";
+            var before = _diagnostics.Count;
+            var rhs = ResolveTypeRefWithRecords(r.AliasType!, _moduleScope, null, recordMap);
+            if (rhs is RecordType source)
+            {
+                recordMap[r.Name] = new RecordType(rtName, source.Fields, null);
+                continue;
+            }
+            // Если `DerivedRecords.Resolve` уже отчитался (конфликт полей,
+            // не-структура во втором аргументе и т.п.), вторую диагностику про
+            // «должна быть Record'ом» не добавляем — она про следствие, а не
+            // про причину. Для «Любое»/generic-параметра диагноза нет — тогда
+            // именно здесь. Ключ — само выражение RHS резолвится один раз, в
+            // этой фазе, поэтому счётчик диагностик — честный признак.
+            if (_diagnostics.Count == before)
+                TypeErrorOrWarnOnce(r.AliasType!.Span,
+                    $"Правая часть объявления Record'а '{r.Name}' должна быть Record'ом, а не '{rhs}'.");
+            recordMap[r.Name] = new RecordType(rtName, Array.Empty<RecordField>(), null);
         }
 
         // Фаза B: методы

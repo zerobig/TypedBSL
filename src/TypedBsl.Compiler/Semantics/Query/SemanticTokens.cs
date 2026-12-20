@@ -62,6 +62,9 @@ public static class SemanticTokens
 
             case RecordDeclAst rd:
                 Add(tokens, rd.NameSpan, Struct);
+                // P2-15h: `Рекорд X = <тип>` — подсвечиваем выражение типа справа
+                // (поля такой записи в AST пусты, их даёт семантика).
+                CollectTypeRef(rd.AliasType, tokens);
                 // Поля Record — property, не параметры функции. Обходим вручную,
                 // чтобы не попасть в общий ChildrenOf (ParamAst → parameter).
                 foreach (var field in rd.Fields)

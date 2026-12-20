@@ -132,11 +132,16 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
         foreach (var fn in context.function())
             if (Visit(fn) is FuncDeclAst m) methods.Add(m);
 
+        // P2-15h: `Рекорд X = <тип>` — именованный производный Record:
+        // схема полей берётся из выражения типа (резолвит семантика).
+        var aliasType = context.typeExpr() is { } te ? Visit(te) as TypeRef : null;
+
         return new RecordDeclAst(
             span, name, fields,
             Methods: methods.Count > 0 ? methods : null,
             IsExport: isExport,
-            NameSpan: SpanOf(context.IDENTIFIER().Symbol));
+            NameSpan: SpanOf(context.IDENTIFIER().Symbol),
+            AliasType: aliasType);
     }
 
     private FuncDeclAst BuildFuncDecl(

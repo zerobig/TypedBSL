@@ -9,7 +9,7 @@
 |---|---|
 | `TypedBsl.Compiler` | Ядро: парсинг, семантика, lowering, кодогенерация. Не зависит от UI/LSP. |
 | `TypedBsl.Cli` | Консольная утилита (`typedbsl`): single-file и project-режимы. |
-| `TypedBsl.LanguageServer` | LSP-сервер (diagnostics, completion, hover, signature help, folding). |
+| `TypedBsl.LanguageServer` | LSP-сервер (diagnostics, completion, hover, signature help, folding, навигация: definition/references/rename/documentSymbol/callHierarchy/inlayHint/codeLens). |
 | `TypedBsl.Playground` | WASM-демо (Blazor): редактор + сгенерированный BSL. |
 
 ## Конвейер компиляции
@@ -89,7 +89,10 @@ AstBuilder  — дерево разбора → AST (TypedBsl.Compiler.Ast)
 - `Platform/` — платформенные данные 1С из JSON (`platform-types.json`,
   `platform-functions.json`, `platform-overrides.json`): `PlatformTypeRegistry`,
   `PlatformFunctionRegistry`, `PlatformTypeFactory` (шаблон-специализация).
-- `Query/` — запросы для LSP: `TypeInfoProvider` (тип в позиции), `TypeMembers`
+- `Query/` — запросы для LSP: `TypeInfoProvider` (тип в позиции; `TypeInfoProvider.Navigation.cs` —
+  переход к определению/типу, использования, переименование, иерархия вызовов),
+  `NavigationIndex`/`NavigationIndexBuilder` (вхождения имён с целью, по исходному AST),
+  `DocumentSymbols` (структура файла), `SelectionRanges`, `InlayHints`, `TypeMembers`
   (completion), `AstQuery`, `FoldingRanges`, `SignatureHelpData`.
 - Инфраструктура (в корне): `Symbol` (scope/символы), `Diagnostic`,
   `CommentAttachments`, `BinaryOpPrecedence`, `CrossModuleRecordUsage`,

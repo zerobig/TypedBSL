@@ -23,7 +23,7 @@ namespace TypedBsl.Compiler.Semantics.Query;
 /// Ограничение (P5-11): hover на type-аннотации (`Число` в `Y: Число`) — null,
 /// после LetDesugar аннотация исчезает.
 /// </summary>
-public sealed class TypeInfoProvider
+public sealed partial class TypeInfoProvider
 {
     private static readonly IAstPass[] QueryPipeline = new IAstPass[]
     {
@@ -38,6 +38,7 @@ public sealed class TypeInfoProvider
     private readonly SemanticAnalyzer _analyzer;
     private readonly ModuleAst _module;
     private readonly Func<string, IReadOnlyCollection<string>?>? _knownPlatformNames;
+    private readonly ProjectContext? _project;
 
     public IReadOnlyList<Diagnostic> Diagnostics { get; }
 
@@ -54,6 +55,7 @@ public sealed class TypeInfoProvider
         Func<string, IReadOnlyCollection<string>?>? knownPlatformNames = null)
     {
         _knownPlatformNames = knownPlatformNames;
+        _project = project;
         var passCtx = new PassContext(
             strict, ModuleKind.Server, sourceText: null, project, dispatcherModuleName);
         var diags = new List<Diagnostic>();

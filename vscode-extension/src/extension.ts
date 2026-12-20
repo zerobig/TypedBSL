@@ -55,6 +55,24 @@ export function activate(context: vscode.ExtensionContext): void {
         clientOptions
     );
 
+    // CodeLens «N использований» (server → Command `typedbsl.showReferences`)
+    // открывает врезку References: сервер присылает только позицию символа,
+    // локации запрашиваются у сервера встроенной командой VS Code.
+    context.subscriptions.push(
+        vscode.commands.registerCommand(
+            'typedbsl.showReferences',
+            async (uri: string, line: number, character: number) => {
+                const documentUri = vscode.Uri.parse(uri);
+                const position = new vscode.Position(line, character);
+                const locations =
+                    (await vscode.commands.executeCommand<vscode.Location[]>(
+                        'vscode.executeReferenceProvider', documentUri, position)) ?? [];
+                await vscode.commands.executeCommand(
+                    'editor.action.showReferences', documentUri, position, locations);
+            }
+        )
+    );
+
     // Не await: activate() не может быть async. LanguageClient сам
     // делает handshake, hover/completion ждут готовности.
     client.start();

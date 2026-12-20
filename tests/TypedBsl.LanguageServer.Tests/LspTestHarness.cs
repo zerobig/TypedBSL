@@ -20,16 +20,22 @@ public sealed class LspTestHarness
     public AnalysisCache Cache { get; }
     public ProjectLoader Loader { get; }
     public KnownPlatformNames KnownNames { get; }
+    public ProjectNavigation Navigation { get; }
+    public WorkspaceState Workspace { get; }
     public Uri Uri { get; } = new("file:///test.tbsl");
 
     public LspTestHarness(
         Func<string, IReadOnlyCollection<string>?>? knownPlatformNames = null,
-        KnownPlatformNames? knownNames = null)
+        KnownPlatformNames? knownNames = null,
+        Uri? uri = null)
     {
         Store = new DocumentStore();
         Cache = new AnalysisCache(knownPlatformNames);
         Loader = new ProjectLoader();
         KnownNames = knownNames ?? new KnownPlatformNames();
+        Navigation = new ProjectNavigation(Store);
+        Workspace = new WorkspaceState();
+        if (uri is not null) Uri = uri;
     }
 
     public DocumentUri DocumentUri => DocumentUri.From(Uri);
@@ -41,6 +47,14 @@ public sealed class LspTestHarness
         return entry;
     }
 
+    /// <summary>Открыть документ с другим URI (проектные тесты с несколькими модулями).</summary>
+    public DocumentStore.Entry OpenAt(Uri uri, string source, int version = 1)
+    {
+        var entry = Store.Set(uri, version, source, moduleName: null);
+        Cache.Invalidate(uri);
+        return entry;
+    }
+
     // ───────────── handlers (fresh, без кэша handler'а) ─────────────
 
     public HoverHandler Hover => new(Store, Cache, Loader);
@@ -48,6 +62,21 @@ public sealed class LspTestHarness
     public SignatureHelpHandler SignatureHelp => new(Store, Cache, Loader);
     public FoldingRangeHandler Folding => new(Store);
     public SemanticTokensHandler SemanticTokens => new(Store, Cache, Loader);
+
+    // Навигация.
+    public DefinitionHandler Definition => new(Store, Cache, Loader);
+    public DeclarationHandler Declaration => new(Store, Cache, Loader);
+    public TypeDefinitionHandler TypeDefinition => new(Store, Cache, Loader);
+    public ReferencesHandler References => new(Store, Cache, Loader, Navigation);
+    public DocumentHighlightHandler DocumentHighlight => new(Store, Cache, Loader);
+    public DocumentSymbolHandler DocumentSymbols => new(Store);
+    public RenameHandler Rename => new(Store, Cache, Loader, Navigation);
+    public PrepareRenameHandler PrepareRename => new(Store, Cache, Loader);
+    public CallHierarchyHandler CallHierarchy => new(Store, Cache, Loader, Navigation);
+    public SelectionRangeHandler SelectionRanges => new(Store);
+    public InlayHintsHandler InlayHints => new(Store, Cache, Loader);
+    public CodeLensHandler CodeLens => new(Store, Cache, Loader);
+    public WorkspaceSymbolsHandler WorkspaceSymbols => new(Loader, Workspace);
 
     // ───────────── convenience ─────────────
 
@@ -98,6 +127,100 @@ public sealed class LspTestHarness
         };
         return await SemanticTokens.Handle(p, CancellationToken.None);
     }
+
+    // ───────────── навигация ─────────────
+
+    public async Task<LocationOrLocationLinks?> DefinitionAtAsync(int lspLine, int lspCol)
+        => await Definition.Handle(new DefinitionParams
+        {
+            TextDocument = new TextDocumentIdentifier { Uri = DocumentUri },
+            Position = new Position(lspLine, lspCol),
+        }, CancellationToken.None);
+
+    public async Task<LocationOrLocationLinks?> DeclarationAtAsync(int lspLine, int lspCol)
+        => await Declaration.Handle(new DeclarationParams
+        {
+            TextDocument = new TextDocumentIdentifier { Uri = DocumentUri },
+            Position = new Position(lspLine, lspCol),
+        }, CancellationToken.None);
+
+    public async Task<LocationOrLocationLinks?> TypeDefinitionAtAsync(int lspLine, int lspCol)
+        => await TypeDefinition.Handle(new TypeDefinitionParams
+        {
+            TextDocument = new TextDocumentIdentifier { Uri = DocumentUri },
+            Position = new Position(lspLine, lspCol),
+        }, CancellationToken.None);
+
+    public async Task<LocationContainer?> ReferencesAtAsync(
+        int lspLine, int lspCol, bool includeDeclaration = true)
+        => await References.Handle(new ReferenceParams
+        {
+            TextDocument = new TextDocumentIdentifier { Uri = DocumentUri },
+            Position = new Position(lspLine, lspCol),
+            Context = new ReferenceContext { IncludeDeclaration = includeDeclaration },
+        }, CancellationToken.None);
+
+    public async Task<DocumentHighlightContainer?> HighlightsAtAsync(int lspLine, int lspCol)
+        => await DocumentHighlight.Handle(new DocumentHighlightParams
+        {
+            TextDocument = new TextDocumentIdentifier { Uri = DocumentUri },
+            Position = new Position(lspLine, lspCol),
+        }, CancellationToken.None);
+
+    public async Task<SymbolInformationOrDocumentSymbolContainer?> DocumentSymbolsAsync()
+        => await DocumentSymbols.Handle(new DocumentSymbolParams
+        {
+            TextDocument = new TextDocumentIdentifier { Uri = DocumentUri },
+        }, CancellationToken.None);
+
+    public async Task<WorkspaceEdit?> RenameAtAsync(int lspLine, int lspCol, string newName)
+        => await Rename.Handle(new RenameParams
+        {
+            TextDocument = new TextDocumentIdentifier { Uri = DocumentUri },
+            Position = new Position(lspLine, lspCol),
+            NewName = newName,
+        }, CancellationToken.None);
+
+    public async Task<RangeOrPlaceholderRange?> PrepareRenameAtAsync(int lspLine, int lspCol)
+        => await PrepareRename.Handle(new PrepareRenameParams
+        {
+            TextDocument = new TextDocumentIdentifier { Uri = DocumentUri },
+            Position = new Position(lspLine, lspCol),
+        }, CancellationToken.None);
+
+    public async Task<Container<CallHierarchyItem>?> CallHierarchyAtAsync(int lspLine, int lspCol)
+        => await CallHierarchy.Handle(new CallHierarchyPrepareParams
+        {
+            TextDocument = new TextDocumentIdentifier { Uri = DocumentUri },
+            Position = new Position(lspLine, lspCol),
+        }, CancellationToken.None);
+
+    public async Task<Container<CallHierarchyIncomingCall>?> IncomingCallsAsync(CallHierarchyItem item)
+        => await CallHierarchy.Handle(new CallHierarchyIncomingCallsParams { Item = item },
+            CancellationToken.None);
+
+    public async Task<Container<CallHierarchyOutgoingCall>?> OutgoingCallsAsync(CallHierarchyItem item)
+        => await CallHierarchy.Handle(new CallHierarchyOutgoingCallsParams { Item = item },
+            CancellationToken.None);
+
+    public async Task<Container<SelectionRange>?> SelectionRangesAtAsync(int lspLine, int lspCol)
+        => await SelectionRanges.Handle(new SelectionRangeParams
+        {
+            TextDocument = new TextDocumentIdentifier { Uri = DocumentUri },
+            Positions = new Container<Position>(new Position(lspLine, lspCol)),
+        }, CancellationToken.None);
+
+    public async Task<InlayHintContainer?> InlayHintsAsync()
+        => await InlayHints.Handle(new InlayHintParams
+        {
+            TextDocument = new TextDocumentIdentifier { Uri = DocumentUri },
+        }, CancellationToken.None);
+
+    public async Task<CodeLensContainer?> CodeLensAsync()
+        => await CodeLens.Handle(new CodeLensParams
+        {
+            TextDocument = new TextDocumentIdentifier { Uri = DocumentUri },
+        }, CancellationToken.None);
 }
 
 /// <summary>Извлечение markdown-текста из <see cref="Hover"/>.</summary>

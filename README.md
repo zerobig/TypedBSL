@@ -866,6 +866,32 @@ typedbsl --init [--project <dir|typedbsl.json>]
 
 Обе формы value-флагов поддерживаются: `--out file.bsl` и `--out=file.bsl`.
 
+## Редактор (LSP / VS Code)
+
+Language Server умеет: hover (тип выражения), completion, signature help,
+folding, semantic tokens, diagnostics и **навигацию**:
+
+| Команда | LSP-метод | Что делает |
+|---|---|---|
+| Перейти к определению (F12), Peek (Alt+F12) | `textDocument/definition` | переменная/параметр → объявление; функция → `Функция`; Record → `Рекорд`; поле/метод → поле/метод Record'а; имя типа в аннотации → Record; `Модуль.Ф` → файл другого модуля |
+| Перейти к объявлению | `textDocument/declaration` | то же (объявление = определение) |
+| Определение типа | `textDocument/typeDefinition` | выражение/переменная → `Рекорд` (у union — все альтернативы) |
+| Найти все использования (Shift+F12) | `textDocument/references` | вхождения в модуле + cross-module для функций/Records/их членов |
+| Подсветка вхождений | `textDocument/documentHighlight` | вхождения символа в файле |
+| Переименовать (F2) | `textDocument/rename` + `prepareRename` | валидация имени; cross-module для экспортируемых символов |
+| Структура файла (Outline, Ctrl+Shift+O) | `textDocument/documentSymbol` | Records с полями/методами, функции, переменные модуля |
+| Символ в рабочей области (Ctrl+T) | `workspace/symbol` | функции/Records/методы всех модулей проектов |
+| Иерархия вызовов | `callHierarchy/*` | входящие (в т.ч. из других модулей) и исходящие вызовы |
+| Расширить выделение (Shift+Alt+→) | `textDocument/selectionRange` | по AST |
+| Inlay hints | `textDocument/inlayHint` | выведенный тип неявных переменных, поля в `Новый Рекорд(…)` |
+| CodeLens «N использований» | `textDocument/codeLens` | клик открывает врезку References |
+
+Логика — в `src/TypedBsl.Compiler/Semantics/Query/` (`NavigationIndex`,
+`TypeInfoProvider.Navigation`, `DocumentSymbols`, `SelectionRanges`, `InlayHints`);
+хендлеры — в `src/TypedBsl.LanguageServer/Handlers/`. Расширение VS Code —
+`vscode-extension/`, его возможности — в
+[vscode-extension/README.md](vscode-extension/README.md).
+
 ## Документация
 
 - [Backlog](docs/backlog.md) — план развития

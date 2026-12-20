@@ -1,8 +1,8 @@
 {
   "name": "typedbsl",
   "displayName": "TypedBSL",
-  "description": "TypedBSL language support: hover, completion, diagnostics",
-  "version": "0.3.0",
+  "description": "TypedBSL language support: hover, completion, diagnostics, navigation, outline",
+  "version": "0.4.0",
   "publisher": "typedbsl",
   "engines": {
     "vscode": "^1.75.0"
@@ -12,6 +12,20 @@
   ],
   "main": "./out/extension.js",
   "contributes": {
+    "commands": [
+      {
+        "command": "typedbsl.showReferences",
+        "title": "TypedBSL: показать использования"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "typedbsl.showReferences",
+          "when": "false"
+        }
+      ]
+    },
     "languages": [
       {
         "id": "typedbsl",

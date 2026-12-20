@@ -30,13 +30,29 @@ var server = await LanguageServer.From(options =>
             });
             services.AddSingleton<ProjectLoader>();
             services.AddSingleton<DiagnosticsHandler>();
+            services.AddSingleton<ProjectNavigation>();
+            services.AddSingleton<WorkspaceState>();
         })
         .WithHandler<TextDocumentSyncHandler>()
         .WithHandler<HoverHandler>()
         .WithHandler<CompletionHandler>()
         .WithHandler<FoldingRangeHandler>()
         .WithHandler<SignatureHelpHandler>()
-        .WithHandler<SemanticTokensHandler>();
+        .WithHandler<SemanticTokensHandler>()
+        // Навигация: F12 / Alt+F12 / Shift+F12 / F2 / Ctrl+Shift+O / Ctrl+T / прочее.
+        .WithHandler<DefinitionHandler>()
+        .WithHandler<DeclarationHandler>()
+        .WithHandler<TypeDefinitionHandler>()
+        .WithHandler<ReferencesHandler>()
+        .WithHandler<DocumentHighlightHandler>()
+        .WithHandler<DocumentSymbolHandler>()
+        .WithHandler<RenameHandler>()
+        .WithHandler<PrepareRenameHandler>()
+        .WithHandler<WorkspaceSymbolsHandler>()
+        .WithHandler<CallHierarchyHandler>()
+        .WithHandler<SelectionRangeHandler>()
+        .WithHandler<InlayHintsHandler>()
+        .WithHandler<CodeLensHandler>();
 });
 
 await server.WaitForExit;

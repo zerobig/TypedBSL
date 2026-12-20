@@ -36,6 +36,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.activate = activate;
 exports.deactivate = deactivate;
 const path = __importStar(require("path"));
+const vscode = __importStar(require("vscode"));
 const node_1 = require("vscode-languageclient/node");
 let client;
 /// Целевая платформа vsce (совпадает с папками в bin/ и --target в vsce package).
@@ -74,6 +75,15 @@ function activate(context) {
         },
     };
     client = new node_1.LanguageClient('typedbsl', 'TypedBSL Language Server', serverOptions, clientOptions);
+    // CodeLens «N использований» (server → Command `typedbsl.showReferences`)
+    // открывает врезку References: сервер присылает только позицию символа,
+    // локации запрашиваются у сервера встроенной командой VS Code.
+    context.subscriptions.push(vscode.commands.registerCommand('typedbsl.showReferences', async (uri, line, character) => {
+        const documentUri = vscode.Uri.parse(uri);
+        const position = new vscode.Position(line, character);
+        const locations = (await vscode.commands.executeCommand('vscode.executeReferenceProvider', documentUri, position)) ?? [];
+        await vscode.commands.executeCommand('editor.action.showReferences', documentUri, position, locations);
+    }));
     // Не await: activate() не может быть async. LanguageClient сам
     // делает handshake, hover/completion ждут готовности.
     client.start();

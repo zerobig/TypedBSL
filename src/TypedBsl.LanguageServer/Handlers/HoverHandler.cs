@@ -3,6 +3,7 @@ using OmniSharp.Extensions.LanguageServer.Protocol.Document;
 using OmniSharp.Extensions.LanguageServer.Protocol.Models;
 using TypedBsl.Compiler.Semantics.Types;
 using TypedBsl.Compiler.Semantics.Analysis;
+using Range = OmniSharp.Extensions.LanguageServer.Protocol.Models.Range;
 
 namespace TypedBsl.LanguageServer;
 
@@ -41,6 +42,12 @@ public sealed class HoverHandler : HoverHandlerBase
         var line = request.Position.Line + 1;
         var col = request.Position.Character;
 
+        // Диапазон имени под курсором — чтобы VS Code подчеркнул слово,
+        // к которому относится подсказка (как в C#/TS).
+        var index = provider.GetNavigationIndex(doc.Ast);
+        var occurrence = index.FindAt(line, col) ?? (col > 0 ? index.FindAt(line, col - 1) : null);
+        Range? range = occurrence is null ? null : LspNavigation.ToRange(occurrence.Span);
+
         // Приоритет: сигнатура (для CallExpr) > тип.
         var signature = provider.GetSignatureAtPosition(line, col);
         if (signature is not null)
@@ -52,6 +59,7 @@ public sealed class HoverHandler : HoverHandlerBase
                     Kind = MarkupKind.Markdown,
                     Value = $"```typedbsl\n{signature}\n```",
                 }),
+                Range = range,
             });
         }
 
@@ -69,6 +77,7 @@ public sealed class HoverHandler : HoverHandlerBase
                 Kind = MarkupKind.Markdown,
                 Value = $"```typedbsl\n{TypeText.Format(type)}\n```",
             }),
+            Range = range,
         });
     }
 

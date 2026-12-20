@@ -25,16 +25,21 @@ public sealed class TextDocumentSyncHandler : TextDocumentSyncHandlerBase
     private readonly DiagnosticsHandler _diagnostics;
     private readonly ProjectLoader _loader;
     private readonly KnownPlatformNames _knownNames;
+    private readonly ProjectNavigation _navigation;
+    private readonly WorkspaceState _workspace;
 
     public TextDocumentSyncHandler(
         DocumentStore store, AnalysisCache cache, DiagnosticsHandler diagnostics,
-        ProjectLoader loader, KnownPlatformNames knownNames)
+        ProjectLoader loader, KnownPlatformNames knownNames,
+        ProjectNavigation navigation, WorkspaceState workspace)
     {
         _store = store;
         _cache = cache;
         _diagnostics = diagnostics;
         _loader = loader;
         _knownNames = knownNames;
+        _navigation = navigation;
+        _workspace = workspace;
     }
 
     private static readonly TextDocumentSelector TbslSelector =
@@ -52,6 +57,9 @@ public sealed class TextDocumentSyncHandler : TextDocumentSyncHandlerBase
         // Lazy scan (только при первом didOpen, если ещё не сканировали).
         _knownNames.EnsureInitialized(_loader.GetMetadataRoot(uri), token);
         _cache.Invalidate(uri);
+        // Корень проекта — для workspace/symbol (Ctrl+T) и проектного индекса.
+        _workspace.NoteDocument(uri, _loader);
+        _navigation.Invalidate();
         _diagnostics.Schedule(uri);
         return Unit.Task;
     }
@@ -66,6 +74,7 @@ public sealed class TextDocumentSyncHandler : TextDocumentSyncHandlerBase
         // Lazy scan (только при первом didOpen, если ещё не сканировали).
         _knownNames.EnsureInitialized(_loader.GetMetadataRoot(uri), token);
         _cache.Invalidate(uri);
+        _navigation.Invalidate();
         _diagnostics.Schedule(uri);
         return Unit.Task;
     }
@@ -76,6 +85,7 @@ public sealed class TextDocumentSyncHandler : TextDocumentSyncHandlerBase
         _knownNames.UpdateFile(uri.LocalPath, token);
         _loader.Rebuild(uri);
         _cache.InvalidateAll();
+        _navigation.Invalidate();
         _diagnostics.ScheduleAll();
         return Unit.Task;
     }
@@ -85,6 +95,7 @@ public sealed class TextDocumentSyncHandler : TextDocumentSyncHandlerBase
         var uri = request.TextDocument.Uri.ToUri();
         _store.Remove(uri);
         _cache.Invalidate(uri);
+        _navigation.Invalidate();
         return Unit.Task;
     }
 

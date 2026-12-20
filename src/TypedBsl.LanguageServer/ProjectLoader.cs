@@ -147,6 +147,15 @@ public sealed class ProjectLoader
         return string.IsNullOrEmpty(name) ? null : name;
     }
 
+    /// <summary>Проект по пути манифеста (<c>typedbsl.json</c>) — для
+    /// <c>workspace/symbol</c>, где нет открытого документа-точки отсчёта.
+    /// Кэш и перечитывание при изменении файла — как в <see cref="GetProject"/>.</summary>
+    public ProjectContext? GetProjectByManifest(string manifestPath)
+    {
+        if (string.IsNullOrEmpty(manifestPath) || !File.Exists(manifestPath)) return null;
+        return GetOrLoad(manifestPath);
+    }
+
     /// <summary>Сбросить кэш для проекта, содержащего URI. Вызывается на didSave.</summary>
     public void Rebuild(Uri uri)
     {

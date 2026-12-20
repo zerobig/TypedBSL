@@ -1104,16 +1104,25 @@ public sealed partial class SemanticAnalyzer
                     .Select(a => ResolveTypeRef(a, scope, typeVars, typeVarBounds))
                     .ToArray());
 
+        // P2-15g: строковый литерал — не тип; допустим только как имя поля в
+        // аргументах БезПолей/ТолькоПоля (там его разбирает DerivedRecords.Resolve).
+        if (tref is StringLiteralTypeRef literal)
+        {
+            TypeErrorOrWarnOnce(literal.Span,
+                $"Строковый литерал '{literal.Value}' не является типом: он допустим только " +
+                $"как имя поля в {DerivedRecords.WithoutFields}/{DerivedRecords.OnlyFields}.");
+            return Type.Unknown;
+        }
+
         if (tref is NamedTypeRef badq
             && badq.Name.Parts.Count > 1
             && (badq.Name.Parts[0] == "Неопределено" || badq.Name.Parts[0] == "Null"))
         {
-            var msg = $"'{badq.Name.Parts[0]}' не может быть квалифицированным именем типа";
             // Дедуп: params резолвятся дважды (CollectModuleDeclarations +
-            // CheckFunction), плюс рекурсия из UnionTypeRef — без проверки
+            // CheckFunction), плюс рекурсия из UnionTypeRef — без дедупа
             // одна ошибка в аннотации даёт 2+ диагностики подряд.
-            if (!_diagnostics.Any(d => d.Span == badq.Span && d.Message == msg))
-                TypeErrorOrWarn(badq.Span, msg);
+            TypeErrorOrWarnOnce(badq.Span,
+                $"'{badq.Name.Parts[0]}' не может быть квалифицированным именем типа");
             return Type.Unknown;
         }
 
@@ -1127,6 +1136,12 @@ public sealed partial class SemanticAnalyzer
                     : null;
                 return new TypeVarType(name, bound);
             }
+
+            // P2-15g: производные Record'ы — БезПолей/ТолькоПоля/Расширить.
+            if (DerivedRecords.IsConstructor(name))
+                return DerivedRecords.Resolve(named,
+                    arg => ResolveTypeRef(arg, scope, typeVars, typeVarBounds),
+                    TypeErrorOrWarnOnce);
 
             // P2-14: ОпределяемыйТип.X → union подтипов из метаданных.
             // Резолвится здесь (не в TypeConversion): требуется MetadataIndex.
@@ -1224,6 +1239,12 @@ public sealed partial class SemanticAnalyzer
             if (typeVars is not null && typeVars.Contains(name))
                 return new TypeVarType(name);
 
+            // P2-15g: производные Record'ы — БезПолей/ТолькоПоля/Расширить.
+            if (DerivedRecords.IsConstructor(name))
+                return DerivedRecords.Resolve(named,
+                    arg => ResolveTypeRefWithRecords(arg, scope, typeVars, records),
+                    TypeErrorOrWarnOnce);
+
             if (name.Equals("Массив", StringComparison.OrdinalIgnoreCase)
                 && named.TypeArgsOrEmpty.Count == 1)
             {
@@ -1275,10 +1296,9 @@ public sealed partial class SemanticAnalyzer
         if (resolved is UnknownType or TypeVarType)
             return new NamedType("ТаблицаЗначений");
 
-        var msg = $"Схема строки 'ТаблицаЗначений<...>' должна быть Record'ом, а не '{resolved}'.";
         // Дедуп: params резолвятся дважды (CollectModuleDeclarations + CheckFunction).
-        if (!_diagnostics.Any(d => d.Span == schemaRef.Span && d.Message == msg))
-            TypeErrorOrWarn(schemaRef.Span, msg);
+        TypeErrorOrWarnOnce(schemaRef.Span,
+            $"Схема строки 'ТаблицаЗначений<...>' должна быть Record'ом, а не '{resolved}'.");
         return new NamedType("ТаблицаЗначений");
     }
 

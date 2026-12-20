@@ -113,6 +113,14 @@ public sealed class ProjectSymbolTable
                 if (typeVars is not null && typeVars.Contains(name))
                     return new TypeVarType(name);
 
+                // P2-15g: производные Record'ы — БезПолей/ТолькоПоля/Расширить
+                // (как в SemanticAnalyzer; диагностики здесь не собираем — их
+                // выдаёт семантический анализ самого модуля).
+                if (DerivedRecords.IsConstructor(name))
+                    return DerivedRecords.Resolve(named,
+                        arg => Resolve(arg, currentModule, typeVars),
+                        static (_, _) => { });
+
                 // P2-14: ОпределяемыйТип.X → union подтипов из метаданных.
                 if (name.StartsWith("ОпределяемыйТип.", StringComparison.OrdinalIgnoreCase)
                     && context.Metadata is { } metadata

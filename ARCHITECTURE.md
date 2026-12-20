@@ -76,7 +76,9 @@ AstBuilder  — дерево разбора → AST (TypedBsl.Compiler.Ast)
   `FunctionType`, `UnknownType`, `TypeConversion`), `RecordType`, `StructType`,
   `ArrayType`, `MapType`, `TableType`, `ValueTableType` (`ТаблицаЗначений<Record>`),
   `PlatformType`, `UnionType`, `TypeVarType`,
-  а также `TypeCompat` (совместимость) и `TypeUnifier`.
+  а также `TypeCompat` (совместимость), `TypeUnifier` и `DerivedRecords`
+  (производные Record'ы: `БезПолей<Point, "А">`, `ТолькоПоля<Point, "А">`,
+  `Расширить<Point, {Цвет: Строка}>` / `Расширить<Point, Размер>`).
 - `Analysis/` — семантический анализ: `SemanticAnalyzer` (типизация выражений,
   member access, вызовы, narrowing), `FreeVarCollector` (свободные переменные),
   `Defunctionalizer` (специализация HoF).

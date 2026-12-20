@@ -79,6 +79,26 @@ public class HoverTests
     }
 
     [Fact]
+    public async Task Hover_On_Derived_Record_Table_Parameter_Shows_Derived_Name()
+    {
+        // P2-15g: производный Record в схеме — каноническое имя в подсказке
+        // (`БезПолей<Point, "А">`).
+        var h = new LspTestHarness();
+        h.Open("""
+        Рекорд Point(А: Число, Б: Строка) КонецРекорда
+
+        Процедура Тест(ТЗ: ТаблицаЗначений<БезПолей<Point, "А">>)
+            ТЗ.Добавить();
+        КонецПроцедуры
+        """);
+        // "ТЗ" в "ТЗ.Добавить()" (LSP 3, 5).
+        var hover = await h.HoverAtAsync(3, 5);
+        var text = hover.Markdown();
+        Assert.NotNull(text);
+        Assert.Contains("ТаблицаЗначений<БезПолей<Point, \"А\">>", text);
+    }
+
+    [Fact]
     public async Task Hover_On_Call_Shows_Signature()
     {
         var h = new LspTestHarness();

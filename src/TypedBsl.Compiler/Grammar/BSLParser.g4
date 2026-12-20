@@ -151,7 +151,11 @@ typeArgs         : '<' typeExprList '>';
 typeParams       : '<' typeParam (COMMA typeParam)* '>';
 typeParam        : IDENTIFIER (COLON typeExpr)?;
 typeExpr         : typeExprSimple (BAR typeExprSimple)*;
+// P2-15g: `STRING` — имя поля строковым литералом в аргументах конструкторов
+// производных Record'ов (`БезПолей<Point, "А">`). Само по себе типом не
+// является: семантика ругается на литерал в обычной позиции типа.
 typeExprSimple   : qualifiedName typeArgs?
+                 | STRING
                  | LPAREN typeExprList? RPAREN ARROW typeExpr
                  | LBRACE structTypeFieldList? RBRACE
                  | LPAREN typeExpr RPAREN

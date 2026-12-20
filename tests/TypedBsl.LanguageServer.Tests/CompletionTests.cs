@@ -531,4 +531,46 @@ public class CompletionTests
         Assert.Contains("Колонки", labels);
     }
 
+    // ───────────── Производные Record'ы (P2-15g) ─────────────
+
+    [Fact]
+    public async Task Completion_After_Derived_Record_Row_Returns_Remaining_Fields()
+    {
+        // Строка схемы `БезПолей<Point, "А">` — производный Record: видно
+        // оставшееся поле и не видно исключённое.
+        var h = new LspTestHarness();
+        h.Open("""
+        Рекорд Point(А: Число, Б: Строка) КонецРекорда
+
+        Процедура Тест(ТЗ: ТаблицаЗначений<БезПолей<Point, "А">>)
+            Стр = ТЗ.Добавить();
+            Стр.
+        КонецПроцедуры
+        """);
+        // `    Стр.` — 8 символов, cursor после точки (LSP 4, 8).
+        var list = await h.CompletionAtAsync(4, 8);
+        var labels = Labels(list);
+        Assert.Contains("Б", labels);
+        Assert.DoesNotContain("А", labels);
+    }
+
+    [Fact]
+    public async Task Completion_After_Extended_Record_Row_Returns_Added_Fields()
+    {
+        var h = new LspTestHarness();
+        h.Open("""
+        Рекорд Point(А: Число) КонецРекорда
+
+        Процедура Тест(ТЗ: ТаблицаЗначений<Расширить<Point, {Цвет: Строка}>>)
+            Стр = ТЗ.Добавить();
+            Стр.
+        КонецПроцедуры
+        """);
+        // `    Стр.` — 8 символов, cursor после точки (LSP 4, 8).
+        var list = await h.CompletionAtAsync(4, 8);
+        var labels = Labels(list);
+        Assert.Contains("А", labels);
+        Assert.Contains("Цвет", labels);
+    }
+
 }

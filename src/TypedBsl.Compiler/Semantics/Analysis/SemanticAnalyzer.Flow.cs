@@ -1253,9 +1253,24 @@ public sealed partial class SemanticAnalyzer
     private void Warn(SourceSpan span, string message)
         => _diagnostics.Add(new Diagnostic(span, message, DiagnosticSeverity.Warning));
 
+    private const string NonStrictSuffix = " (non-strict: use --strict to fail on this)";
+
     private void TypeErrorOrWarn(SourceSpan span, string message)
     {
         if (_strict) Error(span, message);
-        else Warn(span, message + " (non-strict: use --strict to fail on this)");
+        else Warn(span, message + NonStrictSuffix);
+    }
+
+    /// <summary>
+    /// <see cref="TypeErrorOrWarn"/> с дедупликацией по (span, итоговый текст):
+    /// аннотации параметров резолвятся дважды (CollectModuleDeclarations +
+    /// CheckFunction), без дедупа одна ошибка в аннотации давала бы две
+    /// диагностики.
+    /// </summary>
+    private void TypeErrorOrWarnOnce(SourceSpan span, string message)
+    {
+        var effective = _strict ? message : message + NonStrictSuffix;
+        if (!_diagnostics.Any(d => d.Span == span && d.Message == effective))
+            TypeErrorOrWarn(span, message);
     }
 }

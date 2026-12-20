@@ -946,6 +946,11 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
             return new StructTypeRef(span, fields);
         }
 
+        // P2-15g: "А" — строковый литерал в позиции типа (имя поля в
+        // аргументах БезПолей/ТолькоПоля; в обычной аннотации — диагностика).
+        if (context.STRING() is { } str)
+            return new StringLiteralTypeRef(span, UnquoteStringLiteral(str.GetText()));
+
         // Name<Args>?
         if (context.qualifiedName() is { } qn)
         {
@@ -961,6 +966,17 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Снимает кавычки со строкового литерала (<c>"А"</c> → <c>А</c>) и
+    /// раскрывает удвоенные кавычки BSL (<c>""</c> → <c>"</c>).
+    /// </summary>
+    private static string UnquoteStringLiteral(string text)
+    {
+        if (text.Length >= 2 && text[0] == '"' && text[^1] == '"')
+            return text[1..^1].Replace("\"\"", "\"");
+        return text;
     }
 
     // ───────────── case (pattern matching) ─────────────

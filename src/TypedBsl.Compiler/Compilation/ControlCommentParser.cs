@@ -18,7 +18,7 @@ public sealed record ControlCommentResult(
 ///   - всё после — токены `--key=value`, разделённые пробелами;
 ///   - может быть несколько строк подряд — склеиваются;
 ///   - комментарий должен стоять до первого code-элемента (декларация,
-///     statement, `#Использовать` считается code-элементом);
+///     statement, `#Область` считается code-элементом);
 ///     иначе — warning, содержимое игнорируется;
 ///   - `--module-type` и `--module-name` — известные ключи;
 ///   - неизвестные ключи — warning, не ошибка (forward-compat).
@@ -48,7 +48,7 @@ public static class ControlCommentParser
             }
             if (line.StartsWith("#"))
             {
-                // #Использовать, #Область — code-элемент, стоп
+                // #Область — code-элемент, стоп
                 consumed = true;
                 continue;
             }

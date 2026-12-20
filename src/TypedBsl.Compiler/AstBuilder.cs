@@ -25,7 +25,6 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
         var records = new List<RecordDeclAst>();
         var funcs = new List<FuncDeclAst>();
         var stmts = new List<StmtAst>();
-        var usings = new List<string>();
 
         var children = context.children;
         if (children is not null)
@@ -35,15 +34,6 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
                 if (child is null) continue;
                 switch (child)
                 {
-                    case BSLParser.ModuleAnnotationsContext ma:
-                        foreach (var use in ma.use())
-                        {
-                            var usedLib = use.usedLib();
-                            var name = usedLib.PREPROC_STRING()?.GetText()?.Trim('"')
-                                    ?? usedLib.PREPROC_IDENTIFIER()?.GetText();
-                            if (!string.IsNullOrEmpty(name)) usings.Add(name);
-                        }
-                        break;
                     case BSLParser.ModuleVarsContext mv:
                         foreach (var mvItem in mv.moduleVar())
                             foreach (var decl in mvItem.moduleVarsList().moduleVarDeclaration())
@@ -74,7 +64,6 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
         var body = new BlockStmtAst(span, stmts);
         return new ModuleAst(
             span, vars, funcs, body,
-            Usings: usings.Count > 0 ? usings : null,
             Records: records.Count > 0 ? records : null);
     }
 
@@ -361,11 +350,15 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
             var (args, seps) = ExtractCallArgs(ac.methodCall().doCall());
             current = new CallExprAst(SpanOf(current.Span, ac), member, args, seps);
         }
-        // incompleteAccess — parse-error case, пропускаем
+
+        // incompleteAccess (trailing dot, `Модуль.`): обращение недописано.
+        // Синтетический вызов без аргументов помечаем Incomplete — семантика
+        // не считает его вызовом и не выдаёт ложное «функция не найдена».
+        var incomplete = context.incompleteAccess() is not null;
 
         var call = current is CallExprAst c
             ? c
-            : new CallExprAst(SpanOf(context), current, Array.Empty<ExprAst?>());
+            : new CallExprAst(SpanOf(context), current, Array.Empty<ExprAst?>(), Incomplete: incomplete);
 
         return new CallStmtAst(SpanOf(context), call);
     }
@@ -712,10 +705,12 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
         IReadOnlyList<ExprAst?> args = Array.Empty<ExprAst?>();
         IReadOnlyList<SourceSpan> separators = Array.Empty<SourceSpan>();
 
-        if (context.typeName() is { } tn)
+        // Имя типа — qualified: `Новый Point(...)` (одна часть) или
+        // `Новый Модели.Point(...)` (cross-module Record).
+        if (context.qualifiedName() is { } qn)
         {
-            typeName = new QualifiedName(new[] { tn.GetText() });
-            typeNameSpan = SpanOf(tn);
+            typeName = new QualifiedName(qn.typeNamePart().Select(t => t.GetText()).ToArray());
+            typeNameSpan = SpanOf(qn);
         }
 
         if (context.doCall() is { } dc)

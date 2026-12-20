@@ -32,6 +32,7 @@ public static class ArgumentParser
         var noDirectives = false;
         var showVersion = false;
         var showHelp = false;
+        var init = false;
         var moduleKind = ModuleKind.Server;
         var warnings = new List<string>();
 
@@ -122,6 +123,11 @@ public static class ArgumentParser
                     showVersion = true;
                     break;
 
+                case "--init":
+                    RejectInlineValue(inlineValue, "--init", warnings);
+                    init = true;
+                    break;
+
                 case "-h":
                 case "--help":
                     showHelp = true;
@@ -153,7 +159,7 @@ public static class ArgumentParser
             sourcePath, outputPath, projectPath, outputDir, genExternInput,
             showTree, showTokens, diagnosticsOnly, force, strict, lint,
             noDirectives, moduleKind, showVersion, showHelp,
-            warnings, null);
+            warnings, null, init);
     }
 
     public static string Version

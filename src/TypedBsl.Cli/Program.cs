@@ -32,9 +32,59 @@ if (parsed.ShowHelp)
     return 0;
 }
 
+// ─── init mode: создать/дополнить typedbsl.json по *.tbsl в каталоге проекта ───
+if (parsed.Init)
+{
+    if (parsed.SourcePath is not null || parsed.OutputPath is not null
+        || parsed.OutputDir is not null || parsed.GenExternInput is not null)
+    {
+        Console.Error.WriteLine(
+            "Error: --init cannot be combined with a source file, --out, --out-dir " +
+            "or --gen-extern. Use --project <dir|typedbsl.json> to pick the manifest location.");
+        return 2;
+    }
+
+    var manifestPath = ResolveInitManifestPath(parsed.ProjectPath);
+    try
+    {
+        var init = ProjectInitializer.Initialize(manifestPath);
+
+        foreach (var w in init.Warnings)
+            Console.Error.WriteLine($"Warning: {w}");
+
+        if (init.Created)
+            Console.WriteLine($"Initialized {manifestPath} ({init.Added.Count} module(s)).");
+        else if (init.Added.Count > 0)
+            Console.WriteLine($"Updated {manifestPath}: {init.Added.Count} module(s) added.");
+        else
+            Console.WriteLine(
+                $"{manifestPath} is up to date ({init.Manifest.Modules.Count} module(s)).");
+
+        foreach (var e in init.Added)
+            Console.WriteLine($"  + {e.File} ({e.Name}{(e.External ? ", external" : "")})");
+
+        return 0;
+    }
+    catch (Exception ex) when (ex is System.IO.IOException
+        or System.Text.Json.JsonException
+        or UnauthorizedAccessException)
+    {
+        Console.Error.WriteLine($"Error: cannot initialize {manifestPath}: {ex.Message}");
+        return 2;
+    }
+}
+
 // ─── gen-extern mode ───
 if (parsed.GenExternInput is not null)
 {
+    if (parsed.ProjectPath is not null && parsed.OutputPath is null)
+    {
+        Console.Error.WriteLine(
+            "Error: --project with --gen-extern requires --out <file.d.tbsl>: " +
+            "declaration must be saved to register it in typedbsl.json.");
+        return 2;
+    }
+
     var bslSource = File.ReadAllText(parsed.GenExternInput);
     var moduleName = InferModuleName(parsed.GenExternInput);
     var gen = new ExternDeclarationGenerator().Generate(bslSource, moduleName);
@@ -43,9 +93,50 @@ if (parsed.GenExternInput is not null)
         Console.Error.WriteLine($"Unknown type (left unannotated): {u}");
 
     if (parsed.OutputPath is not null)
+    {
+        // Каталог декларации (например, extern/) может ещё не существовать.
+        var outDir = Path.GetDirectoryName(Path.GetFullPath(parsed.OutputPath));
+        if (!string.IsNullOrEmpty(outDir)) Directory.CreateDirectory(outDir);
         File.WriteAllText(parsed.OutputPath, gen.Declaration);
+    }
     else
         Console.Write(gen.Declaration);
+
+    // --project — сразу прописать декларацию в typedbsl.json (идемпотентно),
+    // чтобы модуль участвовал в выводе типов без ручной правки манифеста.
+    if (parsed.ProjectPath is not null)
+    {
+        try
+        {
+            var projectFull = Path.GetFullPath(parsed.ProjectPath);
+            var manifest = ProjectManifest.Load(projectFull);
+            var manifestDir = Path.GetDirectoryName(projectFull)!;
+            // OutputPath не null: проверено выше (--project требует --out).
+            var relFile = Path.GetRelativePath(
+                manifestDir, Path.GetFullPath(parsed.OutputPath!)).Replace('\\', '/');
+
+            if (manifest.RegisterExternalDeclaration(relFile, moduleName))
+            {
+                manifest.Save(projectFull);
+                Console.Error.WriteLine(
+                    $"Registered external module '{moduleName}' ({relFile}) in typedbsl.json.");
+            }
+            else
+            {
+                Console.Error.WriteLine(
+                    $"External module '{moduleName}' ({relFile}) is already registered in typedbsl.json.");
+            }
+        }
+        catch (Exception ex) when (ex is System.IO.IOException
+            or System.Text.Json.JsonException
+            or InvalidOperationException
+            or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"Error: cannot register in typedbsl.json: {ex.Message}");
+            return 2;
+        }
+    }
+
     return 0;
 }
 
@@ -123,8 +214,7 @@ if (parsed.ProjectPath is not null)
                 $"  • Add '{rt.Name}.bsl' as a Common Module in your config ({flags}).");
         }
         Console.Error.WriteLine(
-            "  • Runtime modules do NOT need `#Использовать` in user modules — " +
-            "the compiler wires them automatically.");
+            "  • Runtime modules are wired automatically — nothing to add to user modules.");
     }
 
     return 0;
@@ -239,6 +329,18 @@ static string InferModuleName(string path)
     return Path.GetFileNameWithoutExtension(path);
 }
 
+static string ResolveInitManifestPath(string? projectPath)
+{
+    if (string.IsNullOrEmpty(projectPath))
+        return Path.Combine(Directory.GetCurrentDirectory(), "typedbsl.json");
+
+    // Для --init --project — это «куда»: каталог (тогда + typedbsl.json) или файл манифеста.
+    var isDirectory = projectPath.EndsWith('\\') || projectPath.EndsWith('/')
+        || Directory.Exists(projectPath);
+    var full = Path.GetFullPath(projectPath);
+    return isDirectory ? Path.Combine(full, "typedbsl.json") : full;
+}
+
 static void PrintHelp()
 {
     Console.WriteLine("TypedBsl compiler — type-checked BSL with lambdas, generics and higher-order functions.");
@@ -246,12 +348,17 @@ static void PrintHelp()
     Console.WriteLine("Usage:");
     Console.WriteLine("  typedbsl [options] [input.tbsl]");
     Console.WriteLine("  typedbsl --project typedbsl.json --out-dir <dir> [options]");
+    Console.WriteLine("  typedbsl --init [--project <dir|typedbsl.json>]");
     Console.WriteLine();
     Console.WriteLine("Options:");
     Console.WriteLine("  --out <path>          Single-file mode: write generated BSL to file");
     Console.WriteLine("  --out-dir <dir>       Project mode: output directory (required with --project)");
     Console.WriteLine("  --project <path>      Project mode: path to typedbsl.json");
+    Console.WriteLine("                        (with --init: target directory or manifest path)");
+    Console.WriteLine("  --init                Create or extend typedbsl.json from *.tbsl/*.d.tbsl");
+    Console.WriteLine("                        found in the project directory (existing entries kept)");
     Console.WriteLine("  --gen-extern <file>   Generate .d.tbsl declaration from a BSL module (reads bsldoc)");
+    Console.WriteLine("                        With --out and --project also registers it in typedbsl.json");
     Console.WriteLine($"  --module-type <t>     {ModuleKindExtensions.ValidKindNames}");
     Console.WriteLine("                        (default: server). Single-file only.");
     Console.WriteLine("                        In project mode, kind comes from manifest/control comment.");

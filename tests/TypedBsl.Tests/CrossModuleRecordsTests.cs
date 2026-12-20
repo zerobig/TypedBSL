@@ -11,7 +11,7 @@ using TypedBsl.Compiler.Semantics.Analysis;
 public class CrossModuleRecordsTests
 {
     private static ProjectContext MakeProject(
-        (string Name, string Source, string[] Usings)[] modules,
+        (string Name, string Source)[] modules,
         ModuleKind kind = ModuleKind.ServerCommon)
     {
         var ctx = new ProjectContext(isStrict: true, "/tmp/irrelevant");
@@ -20,7 +20,7 @@ public class CrossModuleRecordsTests
             var parse = new BslParserService().Parse(m.Source);
             Assert.True(parse.Success, string.Join("; ", parse.Errors));
             var ast = new AstBuilder().Build(parse.Tree) with { ModuleName = m.Name };
-            ctx.AddModule(new ModuleInfo(m.Name, "/tmp/" + m.Name, kind, ast, m.Usings));
+            ctx.AddModule(new ModuleInfo(m.Name, "/tmp/" + m.Name, kind, ast));
         }
         ctx.SetSymbols(ProjectSymbolTable.Build(ctx));
         return ctx;
@@ -57,14 +57,13 @@ public class CrossModuleRecordsTests
     {
         var ctx = MakeProject(new[]
         {
-            ("A", "Record Point(X: Число, Y: Число) Экспорт;", Array.Empty<string>()),
+            ("A", "Record Point(X: Число, Y: Число) Экспорт;"),
             ("B", """
-            #Использовать "A"
             Процедура Тест()
-                P = Новый Point(1, 2);
+                P = Новый A.Point(1, 2);
                 N: Число = P.X + P.Y;
             КонецПроцедуры
-            """, new[] { "A" }),
+            """),
         });
 
         Assert.Empty(AnalyzeModule(ctx, "B"));
@@ -78,7 +77,7 @@ public class CrossModuleRecordsTests
             ("A", """
             Record ПараметрыПолученияФайла(ИдентификаторФормы: УникальныйИдентификатор | Неопределено) Экспорт
             Record ПараметрыДанныхФайла(ПараметрыПолученияФайла: ПараметрыПолученияФайла | Неопределено) Экспорт
-            """, Array.Empty<string>()),
+            """),
             ("B", """
             Функция ДанныеФайла(ДополнительныеПараметры: A.ПараметрыДанныхФайла | Неопределено): УникальныйИдентификатор | Неопределено
                 Если ДополнительныеПараметры <> Неопределено И ДополнительныеПараметры.ПараметрыПолученияФайла <> Неопределено Тогда
@@ -86,7 +85,7 @@ public class CrossModuleRecordsTests
                 КонецЕсли;
                 Возврат Неопределено;
             КонецФункции
-            """, Array.Empty<string>()),
+            """),
         });
 
         Assert.Empty(AnalyzeModule(ctx, "B"));
@@ -101,7 +100,7 @@ public class CrossModuleRecordsTests
             ("A", """
             Record ПараметрыПолученияФайла(ИдентификаторФормы: УникальныйИдентификатор | Неопределено)
             Record ПараметрыДанныхФайла(ПараметрыПолученияФайла: ПараметрыПолученияФайла | Неопределено) Экспорт
-            """, Array.Empty<string>()),
+            """),
             ("B", """
             Функция ДанныеФайла(ДополнительныеПараметры: A.ПараметрыДанныхФайла | Неопределено): УникальныйИдентификатор | Неопределено
                 Если ДополнительныеПараметры <> Неопределено И ДополнительныеПараметры.ПараметрыПолученияФайла <> Неопределено Тогда
@@ -109,7 +108,7 @@ public class CrossModuleRecordsTests
                 КонецЕсли;
                 Возврат Неопределено;
             КонецФункции
-            """, Array.Empty<string>()),
+            """),
         });
 
         Assert.Empty(AnalyzeModule(ctx, "B"));
@@ -120,13 +119,12 @@ public class CrossModuleRecordsTests
     {
         var ctx = MakeProject(new[]
         {
-            ("A", "Record Point(X: Число, Y: Число) Экспорт;", Array.Empty<string>()),
+            ("A", "Record Point(X: Число, Y: Число) Экспорт;"),
             ("B", """
-            #Использовать "A"
             Процедура Тест()
-                P = Новый Point(1, "два");
+                P = Новый A.Point(1, "два");
             КонецПроцедуры
-            """, new[] { "A" }),
+            """),
         });
 
         Assert.Contains(AnalyzeModule(ctx, "B"), d =>
@@ -138,14 +136,13 @@ public class CrossModuleRecordsTests
     {
         var ctx = MakeProject(new[]
         {
-            ("A", "Record Point(X: Число, Y: Число) Экспорт;", Array.Empty<string>()),
+            ("A", "Record Point(X: Число, Y: Число) Экспорт;"),
             ("B", """
-            #Использовать "A"
             Процедура Тест()
-                P: Point = Новый Point(1, 2);
+                P: A.Point = Новый A.Point(1, 2);
                 N: Число = P.X;
             КонецПроцедуры
-            """, new[] { "A" }),
+            """),
         });
 
         Assert.Empty(AnalyzeModule(ctx, "B"));
@@ -156,35 +153,36 @@ public class CrossModuleRecordsTests
     {
         var ctx = MakeProject(new[]
         {
-            ("A", "Record Point(X: Число);", Array.Empty<string>()),  // без Экспорт
+            ("A", "Record Point(X: Число);"),  // без Экспорт
             ("B", """
-            #Использовать "A"
             Процедура Тест()
-                P = Новый Point(1);
+                P = Новый A.Point(1);
             КонецПроцедуры
-            """, new[] { "A" }),
+            """),
         });
 
-        // Не виден → Не Новый → NamedType("Point"), runtime fallback
+        // Не виден → Не Новый → NamedType("A.Point"), runtime fallback
         // Type checker не знает про record, ошибки нет
         Assert.DoesNotContain(AnalyzeModule(ctx, "B"),
             d => d.Message.Contains("Argument"));
     }
 
     [Fact]
-    public void Without_Using_Record_Not_Resolved()
+    public void Unqualified_Foreign_Record_Not_Resolved()
     {
+        // Неквалифицированное имя чужого Record не резолвится: cross-module
+        // Record пишется как `A.Point` (импортов в языке нет).
         var ctx = MakeProject(new[]
         {
-            ("A", "Record Point(X: Число) Экспорт;", Array.Empty<string>()),
+            ("A", "Record Point(X: Число) Экспорт;"),
             ("B", """
             Процедура Тест()
                 P = Новый Point(1);
             КонецПроцедуры
-            """, Array.Empty<string>()),
+            """),
         });
 
-        // Без #Использовать — Point не Record, NamedType("Point"), код эмитится как Новый Point(...)
+        // Point не Record, NamedType("Point"), код эмитится как Новый Point(...)
         var diags = AnalyzeModule(ctx, "B");
         // Проверки аргументов нет, но и ошибки нет
         Assert.DoesNotContain(diags, d => d.Message.Contains("Argument"));
@@ -201,14 +199,13 @@ public class CrossModuleRecordsTests
                     Возврат this.X + this.Y;
                 КонецФункции
             КонецРекорда
-            """, Array.Empty<string>()),
+            """),
             ("B", """
-            #Использовать "A"
             Функция Тест(): Число
-                P = Новый Point(1, 2);
+                P = Новый A.Point(1, 2);
                 Возврат P.Sum();
             КонецФункции
-            """, new[] { "A" }),
+            """),
         });
 
         Assert.Empty(AnalyzeModule(ctx, "B"));
@@ -219,18 +216,19 @@ public class CrossModuleRecordsTests
     }
 
     [Fact]
-    public void EtoTipZnch_CrossModuleIdentifier_Resolves_To_Qualified_Literal()
+    public void EtoTipZnch_CrossModuleQualified_Resolves_To_Qualified_Literal()
     {
+        // Квалифицированный Record в ЭтоТипЗнч(P, A.Point) должен стать
+        // литералом "A.Point" (иначе codegen эмитит `A.Point` как выражение).
         var ctx = MakeProject(new[]
         {
-            ("A", "Record Point(X: Число) Экспорт;", Array.Empty<string>()),
+            ("A", "Record Point(X: Число) Экспорт;"),
             ("B", """
-            #Использовать "A"
             Функция Тест(): Булево
-                P = Новый Point(1);
-                Возврат ЭтоТипЗнч(P, Point);
+                P = Новый A.Point(1);
+                Возврат ЭтоТипЗнч(P, A.Point);
             КонецФункции
-            """, new[] { "A" }),
+            """),
         });
 
         Assert.Empty(AnalyzeModule(ctx, "B"));
@@ -250,7 +248,7 @@ public class CrossModuleRecordsTests
                 P = Новый Point(1);
                 N: Число = P.X;
             КонецПроцедуры
-            """, Array.Empty<string>()),
+            """),
         });
 
         Assert.Empty(AnalyzeModule(ctx, "B"));
@@ -266,13 +264,12 @@ public class CrossModuleRecordsTests
     {
         var ctx = MakeProject(new[]
         {
-            ("A", "Record Point(X: Число, Y: Число) Экспорт;", Array.Empty<string>()),
+            ("A", "Record Point(X: Число, Y: Число) Экспорт;"),
             ("B", """
-            #Использовать "A"
             Функция Тест(P: A.Point): Число
                 Возврат P.X;
             КонецФункции
-            """, new[] { "A" }),
+            """),
         });
 
         Assert.Empty(AnalyzeModule(ctx, "B"));
@@ -285,13 +282,12 @@ public class CrossModuleRecordsTests
         // Если P: A.Point → NamedType("A.Point"), то P.NonExistent → Unknown, ошибки нет.
         var ctx = MakeProject(new[]
         {
-            ("A", "Record Point(X: Число, Y: Число) Экспорт;", Array.Empty<string>()),
+            ("A", "Record Point(X: Число, Y: Число) Экспорт;"),
             ("B", """
-            #Использовать "A"
             Функция Тест(P: A.Point): Число
                 Возврат P.NonExistent;
             КонецФункции
-            """, new[] { "A" }),
+            """),
         });
 
         Assert.Contains(AnalyzeModule(ctx, "B"), d =>
@@ -305,19 +301,17 @@ public class CrossModuleRecordsTests
         // Cross-module union — самая ценная комбинация.
         var ctx = MakeProject(new[]
         {
-            ("A", "Record Point(X: Число) Экспорт;", Array.Empty<string>()),
-            ("C", "Record Circle(R: Число) Экспорт;", Array.Empty<string>()),
+            ("A", "Record Point(X: Число) Экспорт;"),
+            ("C", "Record Circle(R: Число) Экспорт;"),
             ("B", """
-            #Использовать "A"
-            #Использовать "C"
             Функция Описать(S: A.Point | C.Circle): Строка
-                Если ЭтоТипЗнч(S, Point) Тогда
+                Если ЭтоТипЗнч(S, A.Point) Тогда
                     Возврат "Точка " + S.X;
                 Иначе
                     Возврат "Круг " + S.R;
                 КонецЕсли;
             КонецФункции
-            """, new[] { "A", "C" }),
+            """),
         });
 
         Assert.Empty(AnalyzeModule(ctx, "B"));
@@ -347,7 +341,7 @@ public class CrossModuleRecordsTests
                 A1 = Новый A(5);
                 Возврат A1.WithRaise().Value();
             КонецФункции
-            """, Array.Empty<string>()),
+            """),
         });
 
         Assert.Empty(AnalyzeModule(ctx, "B"));
@@ -358,21 +352,20 @@ public class CrossModuleRecordsTests
     [Fact]
     public void CrossModule_Record_As_Field_Type_Resolves()
     {
-        // Record Container(Inner: Point) в B, Point — из A.
+        // Record Container(Inner: A.Point) в B, Point — из A.
         // Если поле резолвится в RecordType(A.Point), то Container.Inner.X — валидно.
-        // Если в NamedType("Point") — Container.Inner.X → Unknown, ошибки нет (не различит).
+        // Если в NamedType("A.Point") — Container.Inner.X → Unknown, ошибки нет (не различит).
         // Ключевой тест: Container.Inner.NonExistent должен дать ошибку.
         var ctx = MakeProject(new[]
         {
-            ("A", "Record Point(X: Число) Экспорт;", Array.Empty<string>()),
+            ("A", "Record Point(X: Число) Экспорт;"),
             ("B", """
-            #Использовать "A"
-            Record Container(Inner: Point) Экспорт
+            Record Container(Inner: A.Point) Экспорт
 
             Функция Тест(C: Container): Число
                 Возврат C.Inner.NonExistent;
             КонецФункции
-            """, new[] { "A" }),
+            """),
         });
 
         Assert.Contains(AnalyzeModule(ctx, "B"), d =>
@@ -390,17 +383,16 @@ public class CrossModuleRecordsTests
             ("A", """
             Record Ok(Value: Число) Экспорт
             Record Err(Message: Строка) Экспорт
-            """, Array.Empty<string>()),
+            """),
             ("B", """
-            #Использовать "A"
 
-            Функция F(R: Ok | Err): Число
+            Функция F(R: A.Ok | A.Err): Число
                 Возврат Выбор R
-                    Когда Ok  => R.Value
-                    Когда Err => 0
+                    Когда A.Ok  => R.Value
+                    Когда A.Err => 0
                 КонецВыбора;
             КонецФункции
-            """, new[] { "A" }),
+            """),
         });
 
         Assert.Empty(AnalyzeModule(ctx, "B"));
@@ -416,11 +408,9 @@ public class CrossModuleRecordsTests
     {
         var ctx = MakeProject(new[]
         {
-            ("A", "Record Point(X: Число) Экспорт;", Array.Empty<string>()),
-            ("C", "Record Circle(R: Число) Экспорт;", Array.Empty<string>()),
+            ("A", "Record Point(X: Число) Экспорт;"),
+            ("C", "Record Circle(R: Число) Экспорт;"),
             ("B", """
-            #Использовать "A"
-            #Использовать "C"
 
             Функция F(S: A.Point | C.Circle): Число
                 Возврат Выбор S
@@ -428,7 +418,7 @@ public class CrossModuleRecordsTests
                     Когда C.Circle => S.R
                 КонецВыбора;
             КонецФункции
-            """, new[] { "A", "C" }),
+            """),
         });
 
         Assert.Empty(AnalyzeModule(ctx, "B"));
@@ -439,11 +429,9 @@ public class CrossModuleRecordsTests
     {
         var ctx = MakeProject(new[]
         {
-            ("A", "Record Point(X: Число) Экспорт;", Array.Empty<string>()),
-            ("C", "Record Circle(R: Число) Экспорт;", Array.Empty<string>()),
+            ("A", "Record Point(X: Число) Экспорт;"),
+            ("C", "Record Circle(R: Число) Экспорт;"),
             ("B", """
-            #Использовать "A"
-            #Использовать "C"
 
             Функция F(S: A.Point | C.Circle): Число
                 Если ЭтоТипЗнч(S, A.Point) Тогда
@@ -451,7 +439,7 @@ public class CrossModuleRecordsTests
                 КонецЕсли;
                 Возврат 0;
             КонецФункции
-            """, new[] { "A", "C" }),
+            """),
         });
 
         Assert.Empty(AnalyzeModule(ctx, "B"));
@@ -464,17 +452,16 @@ public class CrossModuleRecordsTests
     {
         var ctx = MakeProject(new[]
         {
-            ("A", "Record Point(X: Число) Экспорт;", Array.Empty<string>()),
+            ("A", "Record Point(X: Число) Экспорт;"),
             ("B", """
-            #Использовать "A"
 
-            Функция F(M: Соответствие<Строка, Point>): Число
+            Функция F(M: Соответствие<Строка, A.Point>): Число
                 Для Каждого Пара Из M Цикл
                     Возврат Пара.Значение.X;
                 КонецЦикла;
                 Возврат 0;
             КонецФункции
-            """, new[] { "A" }),
+            """),
         });
 
         Assert.Empty(AnalyzeModule(ctx, "B"));
@@ -488,9 +475,8 @@ public class CrossModuleRecordsTests
         // Если NamedType("A.Point") → Unknown, ошибки нет.
         var ctx = MakeProject(new[]
         {
-            ("A", "Record Point(X: Число) Экспорт;", Array.Empty<string>()),
+            ("A", "Record Point(X: Число) Экспорт;"),
             ("B", """
-            #Использовать "A"
 
             Функция F(M: Соответствие<Строка, A.Point>): Число
                 Для Каждого Пара Из M Цикл
@@ -498,7 +484,7 @@ public class CrossModuleRecordsTests
                 КонецЦикла;
                 Возврат 0;
             КонецФункции
-            """, new[] { "A" }),
+            """),
         });
 
         Assert.Contains(AnalyzeModule(ctx, "B"), d =>
@@ -527,7 +513,7 @@ public class CrossModuleRecordsTests
                     ПараметрыПолученияФайла: ПараметрыПолученияФайла | Неопределено
                 ) Экспорт
             КонецРекорда
-            """, Array.Empty<string>()),
+            """),
         });
         var parse = new BslParserService().Parse("""
         Функция ДанныеФайла(Знач ДополнительныеПараметры: а.ПараметрыДанныхФайла | Неопределено = Неопределено): Структура | Неопределено Экспорт
@@ -551,8 +537,8 @@ public class CrossModuleRecordsTests
             Функция Сложить(А: Число, Б: Число): Число Экспорт
                 Возврат А + Б;
             КонецФункции
-            """, Array.Empty<string>()),
-            ("B", "Процедура П() КонецПроцедуры", Array.Empty<string>()),
+            """),
+            ("B", "Процедура П() КонецПроцедуры"),
         });
 
         var analyzer = new SemanticAnalyzer(strict: true, projectContext: ctx);
@@ -567,8 +553,8 @@ public class CrossModuleRecordsTests
     {
         var ctx = MakeProject(new[]
         {
-            ("A", "Функция Скрытая(): Число Возврат 0; КонецФункции", Array.Empty<string>()),
-            ("B", "Процедура П() КонецПроцедуры", Array.Empty<string>()),
+            ("A", "Функция Скрытая(): Число Возврат 0; КонецФункции"),
+            ("B", "Процедура П() КонецПроцедуры"),
         });
 
         var analyzer = new SemanticAnalyzer(strict: true, projectContext: ctx);

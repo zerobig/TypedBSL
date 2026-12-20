@@ -4,6 +4,7 @@ using TypedBsl.Compiler.Semantics;
 using Xunit;
 using TypedBsl.Compiler.Semantics.Types;
 using TypedBsl.Compiler.Semantics.Analysis;
+using TypedBsl.Compiler.Semantics.Query;
 
 namespace TypedBsl.Tests.Compilation;
 
@@ -28,6 +29,14 @@ public class ErrorRecoveryTests
         }
     }
 
+    private static T? FindFirst<T>(AstNode node) where T : AstNode
+    {
+        if (node is T t) return t;
+        foreach (var child in AstQuery.ChildrenOf(node))
+            if (FindFirst<T>(child) is { } found) return found;
+        return null;
+    }
+
     // ───────────── Trailing dot ─────────────
 
     [Fact]
@@ -39,6 +48,38 @@ public class ErrorRecoveryTests
         КонецФункции
         """);
         Assert.NotNull(ast);   // AstBuilder не упал
+    }
+
+    [Fact]
+    public void Trailing_Dot_In_Call_Statement_Marks_Call_Incomplete()
+    {
+        // `Модуль.` — callStatement с incompleteAccess: AstBuilder помечает
+        // синтетический CallExprAst флагом Incomplete, чтобы семантика не
+        // считала его вызовом (иначе P2-13 — «функция 'Модуль' не найдена»).
+        var (ast, _) = TryBuild("""
+        Функция F()
+            Модуль.
+        КонецФункции
+        """);
+        Assert.NotNull(ast);
+        var call = FindFirst<CallStmtAst>(ast!)!.Call;
+        Assert.True(call.Incomplete);
+        Assert.Empty(call.Arguments);
+        Assert.IsType<IdentifierExprAst>(call.Target);
+    }
+
+    [Fact]
+    public void Normal_Call_Statement_Is_Not_Incomplete()
+    {
+        var (ast, _) = TryBuild("""
+        Функция F()
+            Модуль.Метод();
+        КонецФункции
+        """);
+        Assert.NotNull(ast);
+        var call = FindFirst<CallStmtAst>(ast!)!.Call;
+        Assert.False(call.Incomplete);
+        Assert.IsType<MemberAccessExprAst>(call.Target);
     }
 
     [Fact]

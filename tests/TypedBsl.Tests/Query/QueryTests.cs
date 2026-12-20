@@ -1,5 +1,6 @@
 using TypedBsl.Compiler;
 using TypedBsl.Compiler.Ast;
+using TypedBsl.Compiler.Compilation;
 using TypedBsl.Compiler.Compilation.Project;
 using TypedBsl.Compiler.Semantics;
 using TypedBsl.Compiler.Semantics.Query;
@@ -671,6 +672,40 @@ public class QueryTests
         {
             try { Directory.Delete(dir, recursive: true); } catch { }
         }
+    }
+
+    [Fact]
+    public void Member_Completions_After_Module_Name()
+    {
+        // `Модуль.|` — имя модуля не переменная (в scope его нет), поэтому
+        // TypeOf вернул бы Unknown. Члены — экспортированные функции модуля из
+        // symbol table проекта (E1/E2, включая external-декларации). Импортов
+        // в языке нет: видимость модулей — по манифесту.
+        var ctx = new ProjectContext(isStrict: true, Path.GetTempPath());
+        var extParse = new BslParserService().Parse("""
+        Функция ИзСтроки(СтрокаJSON: Строка): Строка Экспорт
+        КонецФункции
+        """);
+        var extAst = new AstBuilder().Build(extParse.Tree) with { ModuleName = "_JSON" };
+        ctx.AddModule(new ModuleInfo(
+            "_JSON", "extern/_JSON.d.tbsl", ModuleKind.Server, extAst,
+            External: true, Target: "CommonModule._JSON"));
+        ctx.SetSymbols(ProjectSymbolTable.Build(ctx));
+
+        var source = """
+        Процедура Тест()
+            _JSON.
+        КонецПроцедуры
+        """;
+        var parse = new BslParserService().Parse(source);
+        var module = new AstBuilder().Build(parse.Tree);
+        var p = new TypeInfoProvider(module, strict: true, project: ctx);
+
+        var members = p.GetMemberCompletionsAtPosition(2, 10);
+        var fn = Assert.Single(members, m => m.Name == "ИзСтроки");
+        Assert.Equal(MemberKind.Method, fn.Kind);
+        // Примитивы в сигнатуре — как у методов Record: `PrimitiveType.ToString()`.
+        Assert.Equal("ИзСтроки(СтрокаJSON: String): String", fn.Signature);
     }
 
     [Fact]

@@ -148,14 +148,14 @@ public sealed class RecordResolvePass : IAstPass
             case CallExprAst c when c.Target is IdentifierExprAst id
                 && id.Name.Equals("ЭтоТипЗнч", StringComparison.OrdinalIgnoreCase)
                 && c.Arguments.Count >= 2
-                && c.Arguments[1] is IdentifierExprAst nameId
-                && usage.EtoTipZnchIdentifiers.TryGetValue(nameId.Span, out var etoQual):
+                && c.Arguments[1] is { } nameArg
+                && usage.EtoTipZnchIdentifiers.TryGetValue(nameArg.Span, out var etoQual):
                 {
                     var newArgs = new List<ExprAst?>(c.Arguments.Count);
                     foreach (var a in c.Arguments)
                     {
-                        if (a is IdentifierExprAst aid && aid.Span == nameId.Span)
-                            newArgs.Add(new LiteralExprAst(nameId.Span, "\"" + etoQual + "\"", LiteralKind.String));
+                        if (a is not null && a.Span == nameArg.Span)
+                            newArgs.Add(new LiteralExprAst(nameArg.Span, "\"" + etoQual + "\"", LiteralKind.String));
                         else
                             newArgs.Add(a is null ? null : RewriteExpr(a, usage));
                     }

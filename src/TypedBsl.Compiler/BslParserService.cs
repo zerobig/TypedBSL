@@ -35,7 +35,49 @@ public sealed class BslParserService
         // грамматику.
         listener.Errors.AddRange(ValidateSemicolons(tree));
 
+        // `#Использовать` удалена из языка — отдельное понятное сообщение.
+        RewriteLegacyUseErrors(source, listener.Errors);
+
         return new ParseResult(tree, tokens, treeText, listener.Errors);
+    }
+
+    // ───────────── `#Использовать` удалена из языка ─────────────
+
+    /// <summary>
+    /// Директивы <c>#Использовать</c> в языке больше нет: все модули манифеста
+    /// видны друг другу (<c>Модуль.Метод(...)</c>), импортов нет. Грамматика
+    /// даёт на неё generic syntax error — заменяем сообщение на понятное:
+    /// что делать (удалить директиву) и почему.
+    /// </summary>
+    private static void RewriteLegacyUseErrors(string source, List<ParseError> errors)
+    {
+        var lines = source.Split('\n');
+        for (var i = 0; i < lines.Length; i++)
+        {
+            if (!IsLegacyUseDirective(lines[i].Trim())) continue;
+
+            var lineNumber = i + 1;
+            errors.RemoveAll(e => e.Line == lineNumber);
+            errors.Add(new ParseError(lineNumber, 0,
+                "#Использовать больше не поддерживается: модули проекта видны по " +
+                "манифесту (typedbsl.json) — обращайтесь к ним как 'Модуль.Метод(...)'. " +
+                "Удалите директиву."));
+        }
+    }
+
+    private static bool IsLegacyUseDirective(string trimmedLine)
+    {
+        if (!trimmedLine.StartsWith('#')) return false;
+        var rest = trimmedLine[1..].TrimStart();
+        return HasDirectiveKeyword(rest, "Использовать") || HasDirectiveKeyword(rest, "Use");
+    }
+
+    private static bool HasDirectiveKeyword(string rest, string keyword)
+    {
+        if (!rest.StartsWith(keyword, StringComparison.OrdinalIgnoreCase)) return false;
+        if (rest.Length == keyword.Length) return true;
+        var next = rest[keyword.Length];
+        return !(char.IsLetter(next) || next == '_');
     }
 
     // ───────────── Пост-проверка `;` (разделитель, а не терминатор) ─────────────

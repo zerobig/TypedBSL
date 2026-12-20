@@ -31,13 +31,10 @@ file: shebang? moduleAnnotations? preprocessor* moduleVars? preprocessor* (recor
 // moduleAnnotations
 preproc_native   : HASH PREPROC_NATIVE;
 preproc_stack    : HASH PREPROC_STACK;
-usedLib          : (PREPROC_STRING | PREPROC_IDENTIFIER);
-use              : HASH PREPROC_USE_KEYWORD usedLib;
 
 moduleAnnotations
     :
-     ((preproc_native | preproc_stack) use*)
-     | (use+ (preproc_native | preproc_stack)? use*)
+     (preproc_native | preproc_stack)+
     ;
 
 // preprocessor
@@ -316,8 +313,7 @@ member
         | (IDENTIFIER | globalMethodCall)
         | waitExpression
     );
-newExpression    : NEW_KEYWORD typeName doCall? | NEW_KEYWORD doCall;
-typeName         : IDENTIFIER;
+newExpression    : NEW_KEYWORD qualifiedName doCall? | NEW_KEYWORD doCall;
 methodCall       : methodName doCall;
 globalMethodCall : methodName doCall;
 methodName       : IDENTIFIER;

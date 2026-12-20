@@ -121,19 +121,24 @@ public sealed class KnownPlatformNames
     private readonly object _initLock = new();
     private volatile bool _initialized;
     private string? _source;
+    private string? _root;
 
     /// <summary>
     /// Lazy init: при первом вызове — <c>Configuration.xml</c> (приоритет),
-    /// fallback — scan <c>.tbsl</c>/<c>.bsl</c>. Повторные вызовы — no-op.
+    /// fallback — scan <c>.tbsl</c>/<c>.bsl</c>. Повторные вызовы с тем же
+    /// корнем — no-op. Смена корня (манифест перечитан, поле <c>metadata</c>
+    /// указывает на другую выгрузку) — индекс пересобирается с нуля.
     /// </summary>
     public void EnsureInitialized(string projectRoot, CancellationToken ct = default)
     {
-        if (_initialized) return;
+        var root = Path.GetFullPath(projectRoot);
+        if (_initialized && IsInitializedFrom(root)) return;
         lock (_initLock)
         {
-            if (_initialized) return;
-
-            var root = Path.GetFullPath(projectRoot);
+            if (_initialized && IsInitializedFrom(root)) return;
+            // Иначе имена старой конфигурации остались бы в индексе навсегда
+            // (объединение с новыми, а не замена).
+            if (_initialized) ResetIndex();
 
             // 1. Metadata — точный список всех объектов конфигурации.
             var configPath = MetadataLoader.FindConfigurationXml(root);
@@ -142,6 +147,7 @@ public sealed class KnownPlatformNames
             {
                 MergeFromMetadata(meta);
                 _source = "metadata:" + configPath;
+                _root = root;
                 _initialized = true;
                 Log($"init: {_source}, {_byRoot.Sum(kv => kv.Value.Count)} names");
                 return;
@@ -150,9 +156,23 @@ public sealed class KnownPlatformNames
             // 2. Fallback — scan использований в коде.
             RunScan(root, ct);
             _source = "scan:" + root;
+            _root = root;
             _initialized = true;
             Log($"init: {_source}, {_byRoot.Sum(kv => kv.Value.Count)} names");
         }
+    }
+
+    private bool IsInitializedFrom(string root)
+        => _root is not null && string.Equals(_root, root, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Сброс индекса перед пересборкой из другого корня.</summary>
+    private void ResetIndex()
+    {
+        foreach (var set in _byRoot.Values) set.Clear();
+        _perFile.Clear();
+        _source = null;
+        _root = null;
+        _initialized = false;
     }
 
     private void MergeFromMetadata(Dictionary<string, HashSet<string>> meta)

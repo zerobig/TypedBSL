@@ -60,10 +60,8 @@ public sealed record ModuleAst(
     IReadOnlyList<FuncDeclAst> Declarations,
     BlockStmtAst TopLevelStatements,
     MethodContext DefaultContext = MethodContext.Unknown,
-    IReadOnlyList<string>? Usings = null,
     string? ModuleName = null,
     IReadOnlyList<RecordDeclAst>? Records = null) : AstNode(Span)
 {
-    public IReadOnlyList<string> UsingsOrEmpty => Usings ?? Array.Empty<string>();
     public IReadOnlyList<RecordDeclAst> RecordsOrEmpty => Records ?? Array.Empty<RecordDeclAst>();
 }

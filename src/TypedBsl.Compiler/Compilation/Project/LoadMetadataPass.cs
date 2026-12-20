@@ -6,8 +6,12 @@ namespace TypedBsl.Compiler.Compilation.Project;
 
 /// <summary>
 /// Загружает метаданные (реквизиты, значения перечислений) из выгрузки Designer:
-/// walk-up от ManifestDirectory до Configuration.xml, потом Catalogs/*.xml,
+/// walk-up от каталога выгрузки до Configuration.xml, потом Catalogs/*.xml,
 /// Documents/*.xml, Enums/*.xml.
+///
+/// Каталог выгрузки — поле <c>metadata</c> манифеста
+/// (<see cref="ProjectContext.MetadataDirectory"/>), а если оно не задано —
+/// walk-up от <see cref="ProjectContext.ManifestDirectory"/>.
 ///
 /// Не ошибка, если Configuration.xml нет (single-file / тестовый проект):
 /// Metadata = null, обогащение wildcard-PlatformType не выполняется.
@@ -18,7 +22,8 @@ public sealed class LoadMetadataPass : IProjectPass
 
     public ProjectPassResult Run(ProjectContext context)
     {
-        var index = MetadataLoader.LoadFromProject(context.ManifestDirectory);
+        var startDirectory = context.MetadataDirectory ?? context.ManifestDirectory;
+        var index = MetadataLoader.LoadFromProject(startDirectory);
         if (index is not null)
             context.SetMetadata(index);
         return new ProjectPassResult(Array.Empty<Diagnostic>());

@@ -1,5 +1,4 @@
 ﻿using TypedBsl.Compiler.Ast;
-using TypedBsl.Compiler.Compilation.Project;
 using TypedBsl.Compiler.Semantics;
 using BslType = TypedBsl.Compiler.Semantics.Types.Type;
 using TypedBsl.Compiler.Semantics.Analysis;
@@ -44,17 +43,13 @@ public sealed class MatchDesugarPass : IAstPass
     {
         var diagnostics = new List<Diagnostic>();
         var counter = new Counter();
-        // ProjectContext доступен через ctx.Project (тот же accessor,
-        // что используется в SemanticAnalyzePass.Run). Get<T> — keyed
-        // store для CommentAttachments, для ProjectContext не работает.
-        var project = ctx.Project;
 
         var newDecls = new List<FuncDeclAst>();
         foreach (var f in module.Declarations)
-            newDecls.Add(DesugarFunc(f, module, project, diagnostics, counter));
+            newDecls.Add(DesugarFunc(f, module, diagnostics, counter));
 
         var newTopLevel = DesugarBlock(
-            module.TopLevelStatements, module, project, diagnostics, counter);
+            module.TopLevelStatements, module, diagnostics, counter);
 
         return new PassResult(
             module with
@@ -70,48 +65,48 @@ public sealed class MatchDesugarPass : IAstPass
     // ───────────── func / block / stmt ─────────────
 
     private FuncDeclAst DesugarFunc(
-        FuncDeclAst f, ModuleAst module, ProjectContext? project,
+        FuncDeclAst f, ModuleAst module,
         List<Diagnostic> diags, Counter counter)
     {
-        var newBody = DesugarBlock(f.Body, module, project, diags, counter);
+        var newBody = DesugarBlock(f.Body, module, diags, counter);
         return f with { Body = newBody };
     }
 
     private BlockStmtAst DesugarBlock(
-        BlockStmtAst block, ModuleAst module, ProjectContext? project,
+        BlockStmtAst block, ModuleAst module,
         List<Diagnostic> diags, Counter counter)
     {
         var newStmts = new List<StmtAst>();
         foreach (var s in block.Statements)
-            newStmts.AddRange(DesugarStmt(s, module, project, diags, counter));
+            newStmts.AddRange(DesugarStmt(s, module, diags, counter));
         return block with { Statements = newStmts };
     }
 
     private IReadOnlyList<StmtAst> DesugarStmt(
-        StmtAst stmt, ModuleAst module, ProjectContext? project,
+        StmtAst stmt, ModuleAst module,
         List<Diagnostic> diags, Counter counter)
     {
         switch (stmt)
         {
             case AssignmentStmtAst a when a.Value is CaseExprAst c:
-                return DesugarCaseCore(a.Span, c, module, project,
+                return DesugarCaseCore(a.Span, c, module,
                     tmp => new AssignmentStmtAst(a.Span, a.Target, tmp),
                     diags, counter);
 
             case ReturnStmtAst r when r.Value is CaseExprAst c:
-                return DesugarCaseCore(r.Span, c, module, project,
+                return DesugarCaseCore(r.Span, c, module,
                     tmp => new ReturnStmtAst(r.Span, tmp),
                     diags, counter);
 
             case IfStmtAst i:
                 CheckNoNestedCase(i.Condition, diags);
-                return new[] { DesugarIf(i, module, project, diags, counter) };
+                return new[] { DesugarIf(i, module, diags, counter) };
 
             case WhileStmtAst w:
                 CheckNoNestedCase(w.Condition, diags);
                 return new[]
                 {
-                    w with { Body = DesugarBlock(w.Body, module, project, diags, counter) }
+                    w with { Body = DesugarBlock(w.Body, module, diags, counter) }
                 };
 
             case ForStmtAst fs:
@@ -119,14 +114,14 @@ public sealed class MatchDesugarPass : IAstPass
                 CheckNoNestedCase(fs.To, diags);
                 return new[]
                 {
-                    fs with { Body = DesugarBlock(fs.Body, module, project, diags, counter) }
+                    fs with { Body = DesugarBlock(fs.Body, module, diags, counter) }
                 };
 
             case ForEachStmtAst fe:
                 CheckNoNestedCase(fe.In, diags);
                 return new[]
                 {
-                    fe with { Body = DesugarBlock(fe.Body, module, project, diags, counter) }
+                    fe with { Body = DesugarBlock(fe.Body, module, diags, counter) }
                 };
 
             case TryStmtAst t:
@@ -134,14 +129,14 @@ public sealed class MatchDesugarPass : IAstPass
                 {
                     t with
                     {
-                        TryBody = DesugarBlock(t.TryBody, module, project, diags, counter),
-                        ExceptBody = DesugarBlock(t.ExceptBody, module, project, diags, counter),
+                        TryBody = DesugarBlock(t.TryBody, module, diags, counter),
+                        ExceptBody = DesugarBlock(t.ExceptBody, module, diags, counter),
                     }
                 };
 
             case LabelStmtAst lbl when lbl.Inner is not null:
                 {
-                    var inner = DesugarStmt(lbl.Inner, module, project, diags, counter);
+                    var inner = DesugarStmt(lbl.Inner, module, diags, counter);
                     var innerStmt = inner.Count == 1
                         ? inner[0]
                         : new BlockStmtAst(lbl.Inner.Span, inner);
@@ -166,18 +161,18 @@ public sealed class MatchDesugarPass : IAstPass
     }
 
     private IfStmtAst DesugarIf(
-        IfStmtAst i, ModuleAst module, ProjectContext? project,
+        IfStmtAst i, ModuleAst module,
         List<Diagnostic> diags, Counter counter)
     {
-        var thenBody = DesugarBlock(i.ThenBody, module, project, diags, counter);
+        var thenBody = DesugarBlock(i.ThenBody, module, diags, counter);
         var elseIfs = new List<(ExprAst, BlockStmtAst)>();
         foreach (var (cond, body) in i.ElseIfs)
         {
             CheckNoNestedCase(cond, diags);
-            elseIfs.Add((cond, DesugarBlock(body, module, project, diags, counter)));
+            elseIfs.Add((cond, DesugarBlock(body, module, diags, counter)));
         }
         var elseBody = i.ElseBody is not null
-            ? DesugarBlock(i.ElseBody, module, project, diags, counter)
+            ? DesugarBlock(i.ElseBody, module, diags, counter)
             : null;
         return i with { ThenBody = thenBody, ElseIfs = elseIfs, ElseBody = elseBody };
     }
@@ -185,7 +180,7 @@ public sealed class MatchDesugarPass : IAstPass
     // ───────────── case core ─────────────
 
     private IReadOnlyList<StmtAst> DesugarCaseCore(
-        SourceSpan span, CaseExprAst caseExpr, ModuleAst module, ProjectContext? project,
+        SourceSpan span, CaseExprAst caseExpr, ModuleAst module,
         Func<ExprAst, StmtAst> makeFinal,
         List<Diagnostic> diags, Counter counter)
     {
@@ -203,7 +198,7 @@ public sealed class MatchDesugarPass : IAstPass
         if (selectorInit is not null) result.Add(selectorInit);
 
         // If-цепочка: temp = body в каждой ветке
-        var ifStmt = BuildIfChain(caseExpr, selector, module, project,
+        var ifStmt = BuildIfChain(caseExpr, selector, module,
             body => new AssignmentStmtAst(body.Span, tempId, body),
             diags, counter);
         result.Add(ifStmt);
@@ -228,34 +223,34 @@ public sealed class MatchDesugarPass : IAstPass
     }
 
     private IfStmtAst BuildIfChain(
-        CaseExprAst caseExpr, ExprAst selector, ModuleAst module, ProjectContext? project,
+        CaseExprAst caseExpr, ExprAst selector, ModuleAst module,
         Func<ExprAst, StmtAst> makeTarget,
         List<Diagnostic> diags, Counter counter)
     {
         var branches = caseExpr.Branches;
         var first = branches[0];
-        var firstCond = BuildCondition(selector, first.Pattern, module, project);
-        var firstBody = BuildBodyBlock(first.Body, makeTarget, module, project, diags, counter);
+        var firstCond = BuildCondition(selector, first.Pattern, module);
+        var firstBody = BuildBodyBlock(first.Body, makeTarget, module, diags, counter);
 
         var elseIfs = new List<(ExprAst, BlockStmtAst)>();
         for (int i = 1; i < branches.Count; i++)
         {
             var b = branches[i];
-            var cond = BuildCondition(selector, b.Pattern, module, project);
-            var body = BuildBodyBlock(b.Body, makeTarget, module, project, diags, counter);
+            var cond = BuildCondition(selector, b.Pattern, module);
+            var body = BuildBodyBlock(b.Body, makeTarget, module, diags, counter);
             elseIfs.Add((cond, body));
         }
 
         BlockStmtAst? elseBody = null;
         if (caseExpr.Else is not null)
-            elseBody = BuildBodyBlock(caseExpr.Else, makeTarget, module, project, diags, counter);
+            elseBody = BuildBodyBlock(caseExpr.Else, makeTarget, module, diags, counter);
 
         return new IfStmtAst(caseExpr.Span, firstCond, firstBody, elseIfs, elseBody);
     }
 
     private BlockStmtAst BuildBodyBlock(
         ExprAst body, Func<ExprAst, StmtAst> makeTarget,
-        ModuleAst module, ProjectContext? project,
+        ModuleAst module,
         List<Diagnostic> diags, Counter counter)
     {
         var stmts = new List<StmtAst>();
@@ -264,7 +259,7 @@ public sealed class MatchDesugarPass : IAstPass
             // Nested Case — рекурсивно, с тем же makeTarget в листьях
             var (nestedSel, nestedInit) = PrepareSelector(nested.Selector, counter);
             if (nestedInit is not null) stmts.Add(nestedInit);
-            var nestedIf = BuildIfChain(nested, nestedSel, module, project,
+            var nestedIf = BuildIfChain(nested, nestedSel, module,
                 makeTarget, diags, counter);
             stmts.Add(nestedIf);
         }
@@ -279,7 +274,7 @@ public sealed class MatchDesugarPass : IAstPass
     // ───────────── condition ─────────────
 
     private ExprAst BuildCondition(
-        ExprAst selector, CasePatternAst pattern, ModuleAst module, ProjectContext? project)
+        ExprAst selector, CasePatternAst pattern, ModuleAst module)
     {
         switch (pattern)
         {
@@ -308,7 +303,7 @@ public sealed class MatchDesugarPass : IAstPass
                     }
 
                     // Record (local или cross-module) → ЭтоТипЗнч(selector, Ok | "A.Ok")
-                    var recordArg = ResolveRecordArg(name, module, project);
+                    var recordArg = ResolveRecordArg(name, module);
                     return new CallExprAst(
                         tp.Span,
                         new IdentifierExprAst(tp.Span, "ЭтоТипЗнч"),
@@ -320,9 +315,10 @@ public sealed class MatchDesugarPass : IAstPass
         }
     }
 
-    private static ExprAst ResolveRecordArg(string name, ModuleAst module, ProjectContext? project)
+    private static ExprAst ResolveRecordArg(string name, ModuleAst module)
     {
-        // Qualified (A.Point) — литерал напрямую.
+        // Qualified (A.Point) — литерал напрямую: cross-module Record пишется
+        // квалифицированно (модули видны по манифесту, импортов нет).
         if (name.Contains('.'))
             return new LiteralExprAst(
                 SourceSpan.None, "\"" + name + "\"", LiteralKind.String);
@@ -331,20 +327,6 @@ public sealed class MatchDesugarPass : IAstPass
         // развернёт его в литерал с qualified name.
         if (module.RecordsOrEmpty.Any(r => r.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
             return new IdentifierExprAst(SourceSpan.None, name);
-
-        // Cross-module Record — литерал "A.Ok".
-        // ВАЖНО: rt.Name (qualified name), НЕ rt.ToString() — ToString() включает
-        // "{fields}"-суффикс, runtime-маркер = голый qualified name.
-        if (project?.Symbols is not null && module.ModuleName is not null)
-        {
-            var usings = project.ByName.TryGetValue(module.ModuleName, out var mi)
-                ? mi.Usings
-                : module.UsingsOrEmpty;
-            var resolved = project.Symbols.ResolveUnqualified(module.ModuleName, usings, name);
-            if (resolved is NameResolution.Resolved { Type: RecordType rt })
-                return new LiteralExprAst(
-                    SourceSpan.None, "\"" + rt.Name + "\"", LiteralKind.String);
-        }
 
         return new IdentifierExprAst(SourceSpan.None, name);
     }

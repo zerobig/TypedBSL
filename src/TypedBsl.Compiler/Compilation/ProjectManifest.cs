@@ -6,12 +6,29 @@ namespace TypedBsl.Compiler.Compilation;
 
 /// <summary>
 /// Модель манифеста проекта: <c>typedbsl.json</c> в корне.
-/// Парсится, но пока не используется в pipeline — пойдёт в слое B.
+/// Читается <see cref="Project.LoadProjectPass"/>; создаётся и дополняется
+/// <c>typedbsl --init</c> (<see cref="Project.ProjectInitializer"/>).
 /// </summary>
 public sealed class ProjectManifest
 {
+    /// <summary>Версия формата манифеста, которую понимает компилятор.</summary>
+    public const int CurrentVersion = 1;
+
+    /// <summary>
+    /// Версия формата манифеста (не версия проекта). Манифест с версией новее
+    /// <see cref="CurrentVersion"/> — ошибка загрузки (<see cref="Project.LoadProjectPass"/>),
+    /// отсутствие поля трактуется как <see cref="CurrentVersion"/>.
+    /// </summary>
     [JsonPropertyName("version")]
-    public int Version { get; set; } = 1;
+    public int Version { get; set; } = CurrentVersion;
+
+    /// <summary>
+    /// Необязательный путь к выгрузке конфигурации 1С (каталог с
+    /// <c>Configuration.xml</c>) относительно каталога манифеста. Если не задан —
+    /// поиск walk-up от каталога манифеста (<see cref="Project.LoadMetadataPass"/>).
+    /// </summary>
+    [JsonPropertyName("metadata")]
+    public string? Metadata { get; set; }
 
     [JsonPropertyName("modules")]
     public List<ModuleEntry> Modules { get; set; } = new();
@@ -20,6 +37,12 @@ public sealed class ProjectManifest
     {
         WriteIndented = true,
         PropertyNameCaseInsensitive = true,
+        // Кириллица в путях/именах модулей — как есть, а не \uXXXX: манифест
+        // пишется для людей (его создаёт `--init` и правит разработчик).
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        // Необязательные поля (`external: false`, `kind: null`, `target: null`)
+        // не пишем: иначе Save() засоряет манифест дефолтами у обычных модулей.
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault,
     };
 
     public static ProjectManifest Parse(string json)
@@ -30,6 +53,78 @@ public sealed class ProjectManifest
         => Parse(File.ReadAllText(path));
 
     public string Serialize() => JsonSerializer.Serialize(this, Options);
+
+    /// <summary>Записывает манифест обратно в файл (переформатирует JSON целиком).</summary>
+    public void Save(string path) => File.WriteAllText(path, Serialize());
+
+    /// <summary>
+    /// Идемпотентно регистрирует внешнюю декларацию (<c>.d.tbsl</c>) в манифесте:
+    /// запись с тем же <c>file</c> помечается <c>external: true</c> (недостающие
+    /// поля дополняются), а если записи нет — добавляется новая. Повторный вызов
+    /// с теми же данными ничего не меняет (E7: генератор не плодит дубликаты).
+    /// </summary>
+    /// <param name="file">Путь к декларации относительно <c>typedbsl.json</c>.</param>
+    /// <param name="name">Имя общего модуля в 1С — им же идёт обращение
+    /// <c>&lt;name&gt;.Метод(...)</c>.</param>
+    /// <returns><c>true</c> — манифест изменён и его нужно сохранить.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// Имя модуля уже занято другой записью: дубликат имён ломает загрузку проекта.
+    /// </exception>
+    public bool RegisterExternalDeclaration(
+        string file, string name, string? kind = null, string? target = null)
+    {
+        var normalized = NormalizeFile(file);
+        var existing = FindByFile(file);
+
+        if (existing is not null)
+        {
+            var changed = false;
+            if (!existing.External) { existing.External = true; changed = true; }
+            if (string.IsNullOrEmpty(existing.Name)) { existing.Name = name; changed = true; }
+            if (existing.Kind is null && kind is not null) { existing.Kind = kind; changed = true; }
+            if (existing.Target is null && target is not null) { existing.Target = target; changed = true; }
+            return changed;
+        }
+
+        var conflict = Modules.FirstOrDefault(
+            m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (conflict is not null)
+            throw new InvalidOperationException(
+                $"Module name '{name}' is already declared in typedbsl.json " +
+                $"(file: '{conflict.File}'). Имя внешней декларации должно совпадать " +
+                "с именем общего модуля в 1С (`<name>.Метод(...)`).");
+
+        Modules.Add(new ModuleEntry
+        {
+            File = normalized,
+            Name = name,
+            External = true,
+            Kind = kind,
+            Target = target,
+        });
+        return true;
+    }
+
+    /// <summary>Есть ли в манифесте запись для файла (пути сравниваются без учёта
+    /// разделителей и регистра).</summary>
+    public bool ContainsFile(string file) => FindByFile(file) is not null;
+
+    private ModuleEntry? FindByFile(string file)
+    {
+        var normalized = NormalizeFile(file);
+        return Modules.FirstOrDefault(
+            m => NormalizeFile(m.File).Equals(normalized, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Пути в манифесте — в POSIX-виде (<c>extern/_JSON.d.tbsl</c>),
+    /// с точностью до регистра и разделителей.</summary>
+    private static string NormalizeFile(string file)
+    {
+        var normalized = file.Replace('\\', '/');
+        while (normalized.StartsWith("./", StringComparison.Ordinal))
+            normalized = normalized[2..];
+        return normalized;
+    }
 }
 
 public sealed class ModuleEntry

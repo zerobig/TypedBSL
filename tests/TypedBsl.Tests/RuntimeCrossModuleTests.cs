@@ -45,16 +45,14 @@ public class RuntimeCrossModuleTests
     {
         var (ctx, _) = MakeProject(new[]
         {
-            ("A", "Функция Применить(Ф: (Число) => Число, X: Число): Число Экспорт Возврат Ф(X); КонецФункции",
-                Array.Empty<string>()),
+            ("A", "Функция Применить(Ф: (Число) => Число, X: Число): Число Экспорт Возврат Ф(X); КонецФункции"),
             ("B", """
-            #Использовать "A"
             Функция Тест(): Число
                 Перем R: Число;
                 R = A.Применить(x => x * 2, 5);
                 Возврат R;
             КонецФункции
-            """, new[] { "A" }),
+            """),
         });
 
         var bAst = ctx.ByName["B"].Ast;
@@ -72,16 +70,14 @@ public class RuntimeCrossModuleTests
     {
         var (ctx, _) = MakeProject(new[]
         {
-            ("A", "Функция Применить(Ф: (Число) => Число, X: Число): Число Экспорт Возврат Ф(X); КонецФункции",
-                Array.Empty<string>()),
+            ("A", "Функция Применить(Ф: (Число) => Число, X: Число): Число Экспорт Возврат Ф(X); КонецФункции"),
             ("B", """
-            #Использовать "A"
             Функция Тест(): Число
                 Перем R: Число;
                 R = A.Применить(x => x * 2, 5);
                 Возврат R;
             КонецФункции
-            """, new[] { "A" }),
+            """),
         });
 
         var bAst = ctx.ByName["B"].Ast;
@@ -98,16 +94,14 @@ public class RuntimeCrossModuleTests
     {
         var (ctx, _) = MakeProject(new[]
         {
-        ("A", "Функция Применить(Ф: (Число) => Число, X: Число): Число Экспорт Возврат Ф(X); КонецФункции",
-            Array.Empty<string>()),
+        ("A", "Функция Применить(Ф: (Число) => Число, X: Число): Число Экспорт Возврат Ф(X); КонецФункции"),
         ("B", """
-        #Использовать "A"
         Функция Тест(): Число
             Перем R: Число;
             R = A.Применить(x => x * 2, 5);
             Возврат R;
         КонецФункции
-        """, new[] { "A" }),
+        """),
     });
 
         var bAst = ctx.ByName["B"].Ast;
@@ -142,21 +136,18 @@ public class RuntimeCrossModuleTests
         // к интринсику, а попытка вызвать метод модуля.
         var (ctx, _) = MakeProject(new[]
         {
-            ("Коллекции", "Функция Удвоить(X: Число): Число Экспорт Возврат X * 2; КонецФункции",
-                Array.Empty<string>()),
+            ("Коллекции", "Функция Удвоить(X: Число): Число Экспорт Возврат X * 2; КонецФункции"),
             ("B", """
-            #Использовать "Коллекции"
             Функция Тест(): Массив
                 Перем R: Массив;
                 R = Коллекции.Преобразовать([1, 2], x => x * 2);
                 Возврат R;
             КонецФункции
-            """, new[] { "Коллекции" }),
+            """),
         });
 
         var result = RunModule(
             """
-            #Использовать "Коллекции"
             Функция Тест(): Массив
                 Перем R: Массив;
                 R = Коллекции.Преобразовать([1, 2], x => x * 2);
@@ -187,7 +178,7 @@ public class RuntimeCrossModuleTests
     // ───────────── helpers ─────────────
 
     private static (ProjectContext Ctx, Dictionary<string, ModuleAst> Asts) MakeProject(
-        (string Name, string Source, string[] Usings)[] modules)
+        (string Name, string Source)[] modules)
     {
         var ctx = new ProjectContext(isStrict: true, "/tmp/irrelevant");
         var asts = new Dictionary<string, ModuleAst>(StringComparer.OrdinalIgnoreCase);
@@ -201,8 +192,7 @@ public class RuntimeCrossModuleTests
                 Name: m.Name,
                 FilePath: "/tmp/" + m.Name + ".tbsl",
                 Kind: ModuleKind.ServerCommon,
-                Ast: ast,
-                Usings: m.Usings);
+                Ast: ast);
             ctx.AddModule(info);
             asts[m.Name] = ast;
         }

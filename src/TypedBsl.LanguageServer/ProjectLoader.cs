@@ -12,14 +12,33 @@ namespace TypedBsl.LanguageServer;
 /// вызывается на didSave. На didChange — не пересчитываем (local-only
 /// diagnostics работают и на unsaved).
 ///
+/// Манифест перечитывается и сам, без перезапуска сервера: в кэше хранится
+/// штамп файла (mtime + размер), и если `typedbsl.json` изменился на диске
+/// (правка в редакторе, `typedbsl --init` в терминале, git checkout) — контекст
+/// перезагружается на следующем же запросе, а подписчики
+/// <see cref="ProjectReloaded"/> сбрасывают производные кэши.
+///
 /// Ограничение (MVP): свежий unsaved модуль даёт локальные типы в hover,
-/// но его экспорты и `#Использовать` не видны из других модулей до didSave.
+/// но его экспорты не видны из других модулей до didSave.
 /// </summary>
 public sealed class ProjectLoader
 {
-    private readonly Dictionary<string, ProjectContext> _cache =
+    /// <summary>Кэш проекта + штамп манифеста на момент загрузки (по нему
+    /// определяется, что файл изменился на диске).</summary>
+    private sealed record CacheEntry(ProjectContext Context, DateTime WrittenUtc, long Length);
+
+    private readonly Dictionary<string, CacheEntry> _cache =
         new(StringComparer.OrdinalIgnoreCase);
     private readonly object _lock = new();
+
+    /// <summary>
+    /// Проект перечитан, потому что <c>typedbsl.json</c> изменился на диске
+    /// (правка в редакторе, <c>typedbsl --init</c> в терминале, git). didSave по
+    /// <c>.tbsl</c> идёт другим путём — <see cref="Rebuild"/>. Событие
+    /// поднимается вне блокировки; подписчики сбрасывают производные кэши
+    /// (<c>TypeInfoProvider</c>) и переопубликовывают diagnostics.
+    /// </summary>
+    public event Action? ProjectReloaded;
 
     /// <summary>ProjectContext для URI или null, если manifest не найден
     /// (single-file режим).</summary>
@@ -27,20 +46,7 @@ public sealed class ProjectLoader
     {
         var manifestPath = FindManifest(uri.LocalPath);
         if (manifestPath is not null)
-        {
-            lock (_lock)
-            {
-                if (_cache.TryGetValue(manifestPath, out var cached))
-                    return cached;
-            }
-
-            var loaded = Load(manifestPath);
-            lock (_lock)
-            {
-                _cache[manifestPath] = loaded;
-            }
-            return loaded;
-        }
+            return GetOrLoad(manifestPath);
 
         // Single-file (без typedbsl.json): грузим только метаданные из
         // Configuration.xml (walk-up), чтобы определяемые типы (P2-14) резолвились
@@ -53,16 +59,58 @@ public sealed class ProjectLoader
         lock (_lock)
         {
             if (_cache.TryGetValue(key, out var cached))
-                return cached;
+                return cached.Context;
         }
 
         var ctx = new ProjectContext(isStrict: false, configDir);
         new LoadMetadataPass().Run(ctx);
         lock (_lock)
         {
-            _cache[key] = ctx;
+            _cache[key] = new CacheEntry(ctx, DateTime.MinValue, -1);
         }
         return ctx;
+    }
+
+    /// <summary>Кэш по штампу манифеста: не изменился — отдаём контекст, изменился —
+    /// перечитываем и поднимаем <see cref="ProjectReloaded"/>.</summary>
+    private ProjectContext GetOrLoad(string manifestPath)
+    {
+        // Штамп читаем ДО загрузки: если файл изменится между снимком штампа и
+        // чтением, в кэше останется устаревший штамп → перечитаем на следующем
+        // запросе. Обратный порядок навсегда закэшировал бы старый контекст.
+        var (writtenUtc, length) = ReadStamp(manifestPath);
+
+        bool wasCached;
+        lock (_lock)
+        {
+            wasCached = _cache.TryGetValue(manifestPath, out var entry);
+            if (wasCached && entry!.WrittenUtc == writtenUtc && entry.Length == length)
+                return entry.Context;
+        }
+
+        var loaded = Load(manifestPath);
+        lock (_lock)
+        {
+            _cache[manifestPath] = new CacheEntry(loaded, writtenUtc, length);
+        }
+
+        // Событие — только для «перечитывания» (был кэш, стал неактуален);
+        // первичная загрузка подписчиков не дёргает.
+        if (wasCached) ProjectReloaded?.Invoke();
+        return loaded;
+    }
+
+    private static (DateTime WrittenUtc, long Length) ReadStamp(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            return info.Exists ? (info.LastWriteTimeUtc, info.Length) : (DateTime.MinValue, -1);
+        }
+        catch
+        {
+            return (DateTime.MinValue, -1);
+        }
     }
 
     private static string? FindConfigDir(string filePath)
@@ -108,6 +156,17 @@ public sealed class ProjectLoader
         {
             _cache.Remove(manifestPath);
         }
+    }
+
+    /// <summary>
+    /// Корень для поиска метаданных: каталог выгрузки конфигурации из поля
+    /// <c>metadata</c> манифеста (если задан и существует — см.
+    /// <see cref="ProjectContext.MetadataDirectory"/>), иначе — корень проекта.
+    /// </summary>
+    public string GetMetadataRoot(Uri uri)
+    {
+        var ctx = GetProject(uri);
+        return ctx?.MetadataDirectory ?? GetProjectRoot(uri);
     }
 
     /// <summary>

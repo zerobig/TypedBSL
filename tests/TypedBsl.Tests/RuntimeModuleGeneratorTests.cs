@@ -31,8 +31,7 @@ public class RuntimeModuleGeneratorTests
     }
 
     private static ModuleInfo Info(string name, ModuleKind kind)
-        => new(name, "/tmp/" + name + ".tbsl", kind,
-               Ast: null!, Usings: Array.Empty<string>());
+        => new(name, "/tmp/" + name + ".tbsl", kind, Ast: null!);
 
     private static string N(string s) => s.Replace("\r\n", "\n");
 

@@ -21,7 +21,7 @@
 AstBuilder  — дерево разбора → AST (TypedBsl.Compiler.Ast)
   │
   ├─ Project mode: ProjectPipeline (Compilation/Project)
-  │    LoadProject → ValidateImports → LoadMetadata → BuildProjectSymbols →
+  │    LoadProject → LoadMetadata → ValidateRuntime → BuildProjectSymbols →
   │    per-module: CompilationPipeline → RuntimeModuleGenerator
   │
   └─ Single-file: CompilationPipeline (Compilation)

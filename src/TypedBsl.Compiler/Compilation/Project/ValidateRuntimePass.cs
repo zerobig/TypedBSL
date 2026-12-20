@@ -5,17 +5,10 @@ using TypedBsl.Compiler.Semantics.Analysis;
 namespace TypedBsl.Compiler.Compilation.Project;
 
 /// <summary>
-/// Две проверки, связанные с runtime-модулями:
-///
-/// 1. Пользователь не должен объявлять модуль с именем
-///    <c>__typedbsl_runtime_server</c> / <c>__typedbsl_runtime_client</c>.
-///    Компилятор использует эти имена для собственных нужд.
-///
-/// 2. Пользователь не должен писать <c>#Использовать "__typedbsl_runtime_server"</c>.
-///    Runtime-модуль подключается компилятором автоматически; в исходнике
-///    `#Использовать` на него не нужен и создаёт цикл: runtime знает все
-///    модули, модуль импортирует runtime — компилятор обрывает цикл
-///    исключением этих имён из графа, но лучше предупредить.
+/// Проверка, связанная с runtime-модулями: пользователь не должен объявлять
+/// модуль с именем <c>__typedbsl_runtime_server</c> / <c>__typedbsl_runtime_client</c>.
+/// Компилятор использует эти имена для собственных нужд (runtime-модули
+/// генерируются автоматически).
 /// </summary>
 public sealed class ValidateRuntimePass : IProjectPass
 {
@@ -40,19 +33,6 @@ public sealed class ValidateRuntimePass : IProjectPass
                     $"Module name '{m.Name}' is reserved for the runtime. " +
                     "Rename your module in typedbsl.json.",
                     DiagnosticSeverity.Error));
-            }
-
-            foreach (var used in m.Usings)
-            {
-                if (ReservedNames.Contains(used))
-                {
-                    diagnostics.Add(new Diagnostic(
-                        SourceSpan.None,
-                        $"Module '{m.Name}' uses '{used}', but runtime modules are " +
-                        "attached automatically; no `#Использовать` needed. " +
-                        "Remove this line.",
-                        DiagnosticSeverity.Warning));
-                }
             }
         }
 

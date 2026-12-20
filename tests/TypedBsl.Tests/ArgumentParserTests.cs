@@ -72,4 +72,38 @@ public class ArgumentParserTests
         Assert.NotNull(r.Error);
         Assert.Contains("Unknown flag", r.Error);
     }
+
+    [Fact]
+    public void Init_Flag_Parsed()
+    {
+        var r = ArgumentParser.Parse(new[] { "--init" });
+        Assert.Null(r.Error);
+        Assert.True(r.Init);
+        Assert.Null(r.ProjectPath);
+    }
+
+    [Fact]
+    public void Init_With_Project_Target()
+    {
+        var r = ArgumentParser.Parse(new[] { "--init", "--project", "src/typedbsl.json" });
+        Assert.Null(r.Error);
+        Assert.True(r.Init);
+        Assert.Equal("src/typedbsl.json", r.ProjectPath);
+    }
+
+    [Fact]
+    public void Init_Inline_Value_Warns_But_Parses()
+    {
+        var r = ArgumentParser.Parse(new[] { "--init=1" });
+        Assert.Null(r.Error);
+        Assert.True(r.Init);
+        Assert.Contains(r.Warnings, w => w.Contains("--init"));
+    }
+
+    [Fact]
+    public void Init_Is_False_By_Default()
+    {
+        var r = ArgumentParser.Parse(new[] { "f.tbsl" });
+        Assert.False(r.Init);
+    }
 }

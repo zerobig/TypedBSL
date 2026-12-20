@@ -53,6 +53,18 @@ public static class ModuleKindExtensions
         return kind is not (ModuleKind)(-1);
     }
 
+    /// <summary>
+    /// Каноническое имя kind для манифеста (обратное к <see cref="TryParse"/>).
+    /// <c>form</c> неотличим от <c>server</c> после разбора — вернётся <c>server</c>.
+    /// </summary>
+    public static string ToKindName(this ModuleKind kind) => kind switch
+    {
+        ModuleKind.Client => "client",
+        ModuleKind.ServerCommon => "server-common",
+        ModuleKind.ClientCommon => "client-common",
+        _ => "server",
+    };
+
     public static MethodContext DefaultContext(this ModuleKind kind) => kind switch
     {
         ModuleKind.Client or ModuleKind.ClientCommon => MethodContext.Client,

@@ -301,7 +301,6 @@ PREPROC_RPAREN: RPAREN;
 PREPROC_STRING: '"' (~["\n\r])* '"';
 PREPROC_NATIVE: 'NATIVE';
 PREPROC_STACK: 'STACK';
-PREPROC_USE_KEYWORD: ('ИСПОЛЬЗОВАТЬ' | 'USE') -> pushMode(USE_MODE);
 PREPROC_REGION: ('ОБЛАСТЬ' | 'REGION') -> pushMode(REGION_MODE);
 PREPROC_END_REGION: 'КОНЕЦОБЛАСТИ' | 'ENDREGION';
 PREPROC_NOT_KEYWORD: NOT_KEYWORD;
@@ -359,13 +358,6 @@ LABEL_IDENTIFIER : IDENTIFIER -> type(IDENTIFIER), popMode;
 mode REGION_MODE;
 REGION_WHITE_SPACE: PREPROC_WHITE_SPACE -> channel(HIDDEN), type(WHITE_SPACE);
 REGION_IDENTIFIER : IDENTIFIER -> type(PREPROC_IDENTIFIER), popMode;
-
-mode USE_MODE;
-fragment USE_LETTER: LETTER | '-';
-fragment USE_SEGMENT: (USE_LETTER | DIGIT)+;
-USE_WHITE_SPACE: PREPROC_WHITE_SPACE -> channel(HIDDEN), type(WHITE_SPACE);
-USE_STRING : PREPROC_STRING -> type(PREPROC_STRING), popMode;
-USE_IDENTIFIER : USE_SEGMENT ('/' USE_SEGMENT)* -> type(PREPROC_IDENTIFIER), popMode;
 
 mode DOT_MODE;
 // Перевод строки и комментарии — для обращения, перенесённого на следующую строку после точки.

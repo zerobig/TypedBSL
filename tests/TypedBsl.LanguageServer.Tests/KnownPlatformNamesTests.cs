@@ -93,4 +93,53 @@ public class KnownPlatformNamesTests
             Directory.Delete(dir, recursive: true);
         }
     }
+
+    [Fact]
+    public void EnsureInitialized_Rebuilds_Index_When_Root_Changes()
+    {
+        // Манифест перечитан и поле metadata указало на другую выгрузку
+        // конфигурации: индекс пересобирается с нуля, а не дополняется —
+        // имена старой конфигурации не должны «прилипать» к completion.
+        var root = Path.Combine(Path.GetTempPath(), "ls_reroot_" + Guid.NewGuid().ToString("N"));
+        var dir1 = Path.Combine(root, "dump1");
+        var dir2 = Path.Combine(root, "dump2");
+        Directory.CreateDirectory(dir1);
+        Directory.CreateDirectory(dir2);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir1, "Configuration.xml"), """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.18">
+                  <Configuration uuid="00000000-0000-0000-0000-000000000000">
+                    <ChildObjects><Catalog>Номенклатура</Catalog></ChildObjects>
+                  </Configuration>
+                </MetaDataObject>
+                """);
+            File.WriteAllText(Path.Combine(dir2, "Configuration.xml"), """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.18">
+                  <Configuration uuid="00000000-0000-0000-0000-000000000000">
+                    <ChildObjects><Catalog>Контрагенты</Catalog></ChildObjects>
+                  </Configuration>
+                </MetaDataObject>
+                """);
+
+            var known = new KnownPlatformNames();
+            known.EnsureInitialized(dir1);
+            Assert.Contains("Номенклатура", known.GetTypePrefixNames("СправочникСсылка")!);
+
+            // Повторный вызов с тем же корнем — no-op (индекс не пересобирается).
+            known.EnsureInitialized(dir1);
+            Assert.Contains("Номенклатура", known.GetTypePrefixNames("СправочникСсылка")!);
+
+            known.EnsureInitialized(dir2);
+            var names = known.GetTypePrefixNames("СправочникСсылка")!;
+            Assert.Contains("Контрагенты", names);
+            Assert.DoesNotContain("Номенклатура", names);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
 }

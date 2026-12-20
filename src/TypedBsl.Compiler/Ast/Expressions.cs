@@ -9,11 +9,19 @@ public sealed record MemberAccessExprAst(
     string Member,
     SourceSpan? MemberSpan = null) : ExprAst(Span);
 public sealed record IndexAccessExprAst(SourceSpan Span, ExprAst Target, ExprAst Index) : ExprAst(Span);
+/// <summary>
+/// Вызов. <c>Incomplete</c> — синтетический вызов из <c>callStatement</c> с
+/// trailing dot (<c>Модуль.</c>, <c>X.</c>, <c>X.Поле.</c>, правило
+/// <c>incompleteAccess</c>): это не вызов, а недописанное обращение. Семантика
+/// типизирует такой узел как обращение к <c>Target</c> и не выдаёт «функция не
+/// найдена» (P4-21a, P2-13).
+/// </summary>
 public sealed record CallExprAst(
     SourceSpan Span,
     ExprAst Target,
     IReadOnlyList<ExprAst?> Arguments,
-    IReadOnlyList<SourceSpan>? ArgumentSeparators = null) : ExprAst(Span);
+    IReadOnlyList<SourceSpan>? ArgumentSeparators = null,
+    bool Incomplete = false) : ExprAst(Span);
 public sealed record BinaryExprAst(SourceSpan Span, ExprAst Left, BinaryOp Op, ExprAst Right) : ExprAst(Span);
 public sealed record UnaryExprAst(SourceSpan Span, UnaryOp Op, ExprAst Operand) : ExprAst(Span);
 public sealed record TernaryExprAst(SourceSpan Span, ExprAst Condition, ExprAst Then, ExprAst Else) : ExprAst(Span);

@@ -50,7 +50,7 @@ public sealed class TextDocumentSyncHandler : TextDocumentSyncHandlerBase
         var name = _loader.GetModuleName(uri);
         _store.Set(uri, request.TextDocument.Version ?? 0, request.TextDocument.Text, name);
         // Lazy scan (только при первом didOpen, если ещё не сканировали).
-        _knownNames.EnsureInitialized(_loader.GetProjectRoot(uri), token);
+        _knownNames.EnsureInitialized(_loader.GetMetadataRoot(uri), token);
         _cache.Invalidate(uri);
         _diagnostics.Schedule(uri);
         return Unit.Task;
@@ -64,7 +64,7 @@ public sealed class TextDocumentSyncHandler : TextDocumentSyncHandlerBase
         var name = _loader.GetModuleName(uri);
         _store.Set(uri, request.TextDocument.Version ?? 0, last.Text, name);
         // Lazy scan (только при первом didOpen, если ещё не сканировали).
-        _knownNames.EnsureInitialized(_loader.GetProjectRoot(uri), token);
+        _knownNames.EnsureInitialized(_loader.GetMetadataRoot(uri), token);
         _cache.Invalidate(uri);
         _diagnostics.Schedule(uri);
         return Unit.Task;

@@ -1,6 +1,4 @@
-// typedbsl --module-type=server-common --module-name=Отчёты
-#Использовать "Модели"
-#Использовать "Сотрудники"
+﻿// typedbsl --module-type=server-common --module-name=Отчёты
 
 // Отчёты и запросы. Запрос, РезультатЗапроса, ТаблицаЗначений —
 // серверные типы. Они доступны только в server-common модулях

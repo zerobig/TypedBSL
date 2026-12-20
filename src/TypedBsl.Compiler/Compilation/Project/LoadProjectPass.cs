@@ -14,6 +14,11 @@ namespace TypedBsl.Compiler.Compilation.Project;
 /// Приоритеты атрибутов модуля:
 ///   name: manifest.name → control comment --module-name → error
 ///   kind: manifest.kind → control comment --module-type → Server (default)
+///
+/// Версия формата: <c>version</c> новее <see cref="ProjectManifest.CurrentVersion"/> —
+/// ошибка (манифест создан более новым компилятором); отсутствие — версия 1.
+/// Поле <c>metadata</c> (необязательное) задаёт каталог выгрузки конфигурации,
+/// он попадает в <see cref="ProjectContext.MetadataDirectory"/>.
 /// </summary>
 public sealed class LoadProjectPass : IProjectPass
 {
@@ -33,6 +38,33 @@ public sealed class LoadProjectPass : IProjectPass
         {
             diagnostics.Add(Error($"Failed to load typedbsl.json: {ex.Message}"));
             return new ProjectPassResult(diagnostics);
+        }
+
+        if (manifest.Version > ProjectManifest.CurrentVersion)
+        {
+            diagnostics.Add(Error(
+                $"Unsupported typedbsl.json version {manifest.Version} " +
+                $"(supported: {ProjectManifest.CurrentVersion}). Update typedbsl."));
+            return new ProjectPassResult(diagnostics);
+        }
+
+        if (!string.IsNullOrEmpty(manifest.Metadata))
+        {
+            // Путь относительный от каталога манифеста: выгрузка конфигурации часто
+            // лежит рядом с проектом (../Конфигурация), а не внутри него.
+            var metadataDirectory = Path.GetFullPath(
+                Path.Combine(context.ManifestDirectory, manifest.Metadata));
+            if (Directory.Exists(metadataDirectory))
+            {
+                context.SetMetadataDirectory(metadataDirectory);
+            }
+            else
+            {
+                diagnostics.Add(new Diagnostic(
+                    SourceSpan.None,
+                    $"Metadata path not found: {manifest.Metadata}",
+                    DiagnosticSeverity.Warning));
+            }
         }
 
         foreach (var entry in manifest.Modules)
@@ -127,7 +159,6 @@ public sealed class LoadProjectPass : IProjectPass
                 FilePath: filePath,
                 Kind: kind,
                 Ast: ast with { ModuleName = name },
-                Usings: ast.UsingsOrEmpty,
                 ConfigPath: entry.ConfigPath,
                 SourceText: sourceText,
                 External: entry.External,

@@ -34,6 +34,17 @@ public sealed class DiagnosticsHandler : IDisposable
         _cache = cache;
         _server = server;
         _loader = loader;
+        // Манифест может измениться и без didSave по .tbsl (правка typedbsl.json,
+        // `typedbsl --init` в терминале, git checkout): ProjectLoader перечитал
+        // проект — значит TypeInfoProvider'ы (в них зашит старый ProjectContext)
+        // и diagnostics открытых модулей устарели.
+        _loader.ProjectReloaded += OnProjectReloaded;
+    }
+
+    private void OnProjectReloaded()
+    {
+        _cache.InvalidateAll();
+        ScheduleAll();
     }
 
     public void Schedule(Uri uri)

@@ -91,15 +91,17 @@ public sealed partial class SemanticAnalyzer
     /// <summary>
     /// P2-13: обращение к имени, которого нет ни в scope (локальные, параметры,
     /// переменные и функции модуля, Records), ни среди платформенных глобалов
-    /// (<c>Метаданные</c>, <c>ПараметрыСеанса</c>, корни менеджеров) и импортов
-    /// модулей. В 1С — runtime error «Переменная не определена»; без диагностики
-    /// опечатка (<c>НеОписаниеТипов</c> вместо <c>ОписаниеТипов</c>) давала
-    /// <c>Unknown</c> и молча проходила проверки совместимости.
+    /// (<c>Метаданные</c>, <c>ПараметрыСеанса</c>, корни менеджеров). В 1С —
+    /// runtime error «Переменная не определена»; без диагностики опечатка
+    /// (<c>НеОписаниеТипов</c> вместо <c>ОписаниеТипов</c>) давала <c>Unknown</c>
+    /// и молча проходила проверки совместимости.
     /// </summary>
     private void ReportUndefinedIdentifier(IdentifierExprAst id, Scope scope)
     {
         if (PlatformTypeRegistry.IsKnownGlobalName(id.Name)) return;
-        if (IsImportedModuleName(id.Name, scope)) return;
+        // Модуль проекта (манифест / `.d.tbsl`) — не переменная: обращение
+        // `Модуль.Член` резолвится по манифесту, отдельной диагностики нет.
+        if (IsProjectModuleName(id.Name, scope)) return;
 
         var message = $"Переменная '{id.Name}' не определена.";
         // Дедуп (P4-13): один и тот же узел может обходиться дважды (narrowing,
@@ -776,6 +778,15 @@ public sealed partial class SemanticAnalyzer
 
     private Type TypeOfCall(CallExprAst c, Scope scope)
     {
+        // Trailing dot (`Модуль.`, `X.`, `X.Поле.`) — incompleteAccess (P4-21a):
+        // `callStatement` без `accessCall` приходит сюда синтетическим вызовом
+        // без аргументов. Это не вызов, а недописанное обращение — типизируем
+        // как обращение к самому target и молчим. Иначе P2-13 выдаёт ложное
+        // «Функция или процедура 'Модуль' не найдена» (имени модуля в scope нет —
+        // оно не переменная), а Record-проверка — «must be created via Новый».
+        if (c.Incomplete)
+            return TypeOf(c.Target, scope);
+
         // P2-8: мутаторы колонок таблицы значений (`ТЗ.Колонки.Добавить(...)`) —
         // регистрируем тип колонки по `ОписаниеТипов` (аналог P4-9 для массивов).
         RecordTableColumnHint(c, scope);
@@ -800,48 +811,16 @@ public sealed partial class SemanticAnalyzer
             && IntrinsicRegistry.TryGet(intrId.Name, out var kind))
             return TypeOfIntrinsicCall(kind, c, scope);
 
-        // 2. Cross-module: Модуль.Функция(args) — только если Модуль в usings
-        //    и не затенён локальной переменной.
+        // 2. Cross-module: Модуль.Функция(args) — модуль из манифеста
+        //    (обычный или external-декларация), если имя не затенено локальной
+        //    переменной. Импортов в языке нет: видимость — по манифесту.
         if (c.Target is MemberAccessExprAst crossModule
             && crossModule.Target is IdentifierExprAst moduleId
-            && IsImportedModuleName(moduleId.Name, scope))
+            && IsProjectModuleName(moduleId.Name, scope))
             return HandleCrossModuleCall(moduleId.Name, crossModule.Member, c, scope);
 
-        // 3. Cross-module unqualified: Функция(args) где локально не объявлена
-        if (c.Target is IdentifierExprAst unqId
-            && scope.Lookup(unqId.Name) is null
-            && _projectContext?.Symbols is not null
-            && _currentModuleName is not null)
-        {
-            var resolution = _projectContext.Symbols.ResolveUnqualified(
-                _currentModuleName, GetCurrentUsings(), unqId.Name);
-
-            if (resolution is NameResolution.Resolved resolved
-                && resolved.Type is FunctionType rft)
-            {
-                if (HasLambdaArg(c) && _currentDispatcherModuleName is null)
-                {
-                    Error(c.Span,
-                        $"Cross-module HoF with lambda is not supported yet. " +
-                        $"Function '{unqId.Name}' is imported from '{resolved.Module}'.");
-                    foreach (var a in c.Arguments)
-                        if (a is not null) TypeOf(a, scope);
-                    return Type.Unknown;
-                }
-                return CheckFunctionCallArgs(rft, c.Arguments, scope, c.Span);
-            }
-            if (resolution is NameResolution.Ambiguous ambiguous)
-            {
-                Error(c.Span,
-                    $"Ambiguous reference to '{unqId.Name}': " +
-                    $"found in modules {string.Join(", ", ambiguous.Modules)}.");
-                return Type.Unknown;
-            }
-            // NotFound — падаем в общий путь ниже (Unknown, без ошибки)
-        }
-
-        // 3.5. Платформенные функции 1С (СтрДлина, СтрШаблон, Год, ...)
-        // Локальные функции и cross-module импорты выигрывают (проверены выше).
+        // 3. Платформенные функции 1С (СтрДлина, СтрШаблон, Год, ...)
+        // Локальные функции выигрывают (проверены выше).
         if (c.Target is IdentifierExprAst platId
             && scope.Lookup(platId.Name) is null
             && PlatformFunctionRegistry.TryGet(platId.Name, out var pf))
@@ -1291,12 +1270,13 @@ public sealed partial class SemanticAnalyzer
                     if (c.Arguments.Count >= 1 && c.Arguments[0] is { } objArg)
                         TypeOf(objArg, scope);
 
-                    // Argument 2: identifier Record'а ИЛИ строковое выражение
+                    // Argument 2: identifier Record'а (`Point`), квалифицированный
+                    // Record (`A.Point`) ИЛИ строковое выражение
                     if (c.Arguments.Count >= 2 && c.Arguments[1] is { } nameArg)
                     {
                         if (nameArg is IdentifierExprAst id)
                         {
-                            var rt = ResolveRecordType(id.Name, scope, emitAmbiguityError: false);
+                            var rt = ResolveRecordType(id.Name, scope);
                             if (rt is null)
                             {
                                 Error(id.Span,
@@ -1307,18 +1287,21 @@ public sealed partial class SemanticAnalyzer
                             {
                                 // Cross-module: имя "A.Point", текущий модуль ≠ "A" —
                                 // RecordResolvePass перепишет identifier в литерал "A.Point"
-                                var recordModule = ExtractModulePart(rt.Name);
-                                if (recordModule is not null
-                                    && !recordModule.Equals(_currentModuleName, StringComparison.OrdinalIgnoreCase))
-                                {
-                                    _crossModuleRecords.EtoTipZnchIdentifiers[id.Span] = rt.Name;
-                                }
+                                RecordCrossModuleEtoTipZnch(id.Span, rt);
                                 // Local — codegen EmitEtoTipZnch сам развернёт в литерал через _recordNames
                             }
                         }
+                        else if (nameArg is MemberAccessExprAst ma
+                            && ResolveTypeArg(ma, scope) is { } qualifiedRt)
+                        {
+                            // Квалифицированный cross-module Record (`A.Point`):
+                            // аргумент должен стать литералом "A.Point" — иначе
+                            // codegen эмитит `A.Point` как выражение (невалидный BSL).
+                            RecordCrossModuleEtoTipZnch(ma.Span, qualifiedRt);
+                        }
                         else
                         {
-                            // Не identifier — проверяем как выражение строкового типа
+                            // Не имя Record'а — проверяем как выражение строкового типа
                             var argType = TypeOf(nameArg, scope, Type.String);
                             if (!TypeCompat.IsCompatible(Type.String, argType))
                                 TypeErrorOrWarn(nameArg.Span,

@@ -167,7 +167,7 @@ public sealed partial class SemanticAnalyzer
     private RecordType? ResolveTypeArg(ExprAst arg, Scope scope)
     {
         if (arg is IdentifierExprAst id)
-            return ResolveRecordType(id.Name, scope, emitAmbiguityError: false);
+            return ResolveRecordType(id.Name, scope);
 
         if (arg is MemberAccessExprAst m)
         {
@@ -785,7 +785,7 @@ public sealed partial class SemanticAnalyzer
     /// <summary>
     /// Резолвит паттерн в Record или primitive-тип.
     /// Qualified (A.Point) → через ProjectContext.Symbols.ResolveQualified.
-    /// Unqualified (Point) → через ResolveRecordType (scope + imports).
+    /// Unqualified (Point) → через ResolveRecordType (локальный Record).
     /// </summary>
     private Type? ResolveCasePattern(TypeCasePatternAst p, Scope scope)
     {
@@ -802,7 +802,7 @@ public sealed partial class SemanticAnalyzer
         }
 
         var name = p.TypeName.ToString();
-        var rec = ResolveRecordType(name, scope, emitAmbiguityError: false);
+        var rec = ResolveRecordType(name, scope);
         if (rec is not null) return rec;
         var fromName = TypeConversion.FromName(name);
         if (fromName is PrimitiveType) return fromName;
@@ -1099,22 +1099,18 @@ public sealed partial class SemanticAnalyzer
     private static bool HasLambdaArg(CallExprAst c)
     => c.Arguments.Any(a => a is LambdaExprAst);
 
-    private bool IsImportedModuleName(string name, Scope scope)
+    /// <summary>
+    /// Имя — модуль проекта из манифеста (<c>typedbsl.json</c>): обычный модуль
+    /// или external-декларация (E1/E2). Импортов в языке нет: все модули
+    /// манифеста видны друг другу, вызов <c>Модуль.Член(...)</c> резолвится по
+    /// манифесту. Локальная переменная/параметр с тем же именем выигрывает у
+    /// модуля — обращение идёт по типу переменной.
+    /// </summary>
+    private bool IsProjectModuleName(string name, Scope scope)
     {
-        // Локальная переменная/параметр с тем же именем выигрывает у импорта
         if (scope.Lookup(name) is not null) return false;
-        if (_projectContext is null) return false;
-        if (_currentModuleName is null) return false;
-        if (!_projectContext.ByName.TryGetValue(_currentModuleName, out var m)) return false;
-        return m.Usings.Contains(name, StringComparer.OrdinalIgnoreCase);
+        return _projectContext?.ByName.ContainsKey(name) == true;
     }
-
-    private IReadOnlyList<string> GetCurrentUsings()
-        => _projectContext is not null
-           && _currentModuleName is not null
-           && _projectContext.ByName.TryGetValue(_currentModuleName, out var m)
-            ? m.Usings
-            : Array.Empty<string>();
 
     private static string? ExtractModulePart(string qualifiedName)
     {
@@ -1123,33 +1119,47 @@ public sealed partial class SemanticAnalyzer
     }
 
     /// <summary>
-    /// Резолвинг имени в RecordType: сначала локально, потом через импорты.
-    /// Возвращает <c>null</c>, если имя не Record (или не найдено).
-    /// Ambiguous импорты → <c>null</c> (ошибка выдана в <see cref="TypeOfNew"/>).
+    /// Cross-module Record в <c>ЭтоТипЗнч(Obj, Point)</c> / <c>ЭтоТипЗнч(Obj, A.Point)</c>:
+    /// запоминает span аргумента, чтобы RecordResolvePass переписал его в
+    /// литерал "A.Point". Локальный Record не трогаем — codegen разворачивает
+    /// имя сам (через <c>_recordNames</c>).
     /// </summary>
-    private RecordType? ResolveRecordType(string name, Scope scope, bool emitAmbiguityError = true)
+    private void RecordCrossModuleEtoTipZnch(SourceSpan argSpan, RecordType rt)
+    {
+        var recordModule = ExtractModulePart(rt.Name);
+        if (recordModule is not null
+            && !recordModule.Equals(_currentModuleName, StringComparison.OrdinalIgnoreCase))
+        {
+            _crossModuleRecords.EtoTipZnchIdentifiers[argSpan] = rt.Name;
+        }
+    }
+
+    /// <summary>
+    /// Резолвинг имени в RecordType: локальный Record (имя в scope) либо
+    /// квалифицированный cross-module <c>A.Point</c> (модуль — из манифеста,
+    /// импортов нет). Возвращает <c>null</c>, если имя не Record (или не найдено).
+    /// </summary>
+    private RecordType? ResolveRecordType(string name, Scope scope)
     {
         // Если имя есть в scope (переменная, параметр, функция) — это НЕ
-        // Record-call. Cross-module поиск не имеет смысла: имя занято.
-        // Без этой проверки `X.` (incompleteAccess → Call(X, [])) где X —
-        // локальная переменная, а в импортах есть Record X — даёт false
+        // Record-call: без этой проверки `X.` (incompleteAccess → Call(X, []))
+        // где X — локальная переменная, а в модуле есть Record X — даёт false
         // error «Record 'X' must be created via 'Новый X(...)'».
         var sym = scope.Lookup(name);
         if (sym is not null)
             return sym.Type as RecordType;
 
-        if (_projectContext?.Symbols is null || _currentModuleName is null)
+        if (_projectContext?.Symbols is null)
             return null;
 
-        var resolution = _projectContext.Symbols.ResolveUnqualified(
-            _currentModuleName, GetCurrentUsings(), name);
-
-        if (resolution is NameResolution.Resolved resolved && resolved.Type is RecordType rt)
-            return rt;
-
-        if (emitAmbiguityError && resolution is NameResolution.Ambiguous ambiguous)
+        // Cross-module: `A.Point` → RecordType(A.Point) (P1-5).
+        var dot = name.LastIndexOf('.');
+        if (dot > 0)
         {
-            // Ошибка выдаётся в TypeOfNew / TypeOfCall — здесь только возвращаем null
+            var moduleName = name[..dot];
+            var recordName = name[(dot + 1)..];
+            if (_projectContext.Symbols.ResolveQualified(moduleName, recordName) is RecordType qualified)
+                return qualified;
         }
 
         return null;
@@ -1196,6 +1206,18 @@ public sealed partial class SemanticAnalyzer
         }
 
         return CheckFunctionCallArgs(ft, c.Arguments, scope, c.Span);
+    }
+
+    /// <summary>
+    /// Экспортированные члены модуля проекта (имя → тип: функции и Records) —
+    /// для LSP completion после <c>Модуль.</c>. Модуль известен из манифеста
+    /// (E1/E2), в т.ч. external-декларации; импортов в языке нет — имена
+    /// видны всегда. <c>null</c> — модуля нет в проекте.
+    /// </summary>
+    public IReadOnlyDictionary<string, Type>? ResolveModuleMembers(string moduleName)
+    {
+        if (_projectContext?.ByName.ContainsKey(moduleName) != true) return null;
+        return _projectContext.Symbols?.ExportedSymbols(moduleName);
     }
 
     /// <summary>

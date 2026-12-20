@@ -31,41 +31,16 @@ public sealed class ProjectSymbolTable
         => _byModule.TryGetValue(module, out var syms)
            && syms.TryGetValue(name, out var t) ? t : null;
 
-    /// <summary>
-    /// Разрешение неквалифицированного имени из модуля <paramref name="callerModule"/>
-    /// с учётом его usings. Локальное имя выигрывает у импортированного
-    /// (совпадает с поведением `using static` в C#).
-    /// При коллизии в импортах (два модуля дают имя, локального нет) —
-    /// возвращает <see cref="NameResolution.Ambiguous"/>, чтобы caller выдал диагностику.
-    /// </summary>
-    public NameResolution ResolveUnqualified(
-        string callerModule, IReadOnlyList<string> usings, string name)
-    {
-        if (_byModule.TryGetValue(callerModule, out var local)
-            && local.TryGetValue(name, out var localType))
-            return new NameResolution.Resolved(localType, callerModule);
-
-        string? foundModule = null;
-        BslType? foundType = null;
-
-        foreach (var usedModule in usings)
-        {
-            if (!_byModule.TryGetValue(usedModule, out var syms)) continue;
-            if (!syms.TryGetValue(name, out var t)) continue;
-
-            if (foundType is not null)
-                return new NameResolution.Ambiguous(new[] { foundModule!, usedModule });
-            foundModule = usedModule;
-            foundType = t;
-        }
-
-        return foundType is not null
-            ? new NameResolution.Resolved(foundType, foundModule!)
-            : new NameResolution.NotFound();
-    }
-
     public bool IsExported(string module, string name)
         => _exports.TryGetValue(module, out var e) && e.Contains(name);
+
+    /// <summary>
+    /// Экспортированные символы модуля (имя → тип): функции и Records. Нужны
+    /// LSP для completion после <c>Модуль.</c> — включая external-декларации
+    /// (E1/E2). <c>null</c> — такого модуля в проекте нет.
+    /// </summary>
+    public IReadOnlyDictionary<string, BslType>? ExportedSymbols(string module)
+        => _byModule.TryGetValue(module, out var syms) ? syms : null;
 
     /// <summary>Тип значения по умолчанию параметра (для констант-литералов).</summary>
     private static BslType ResolveDefaultValueType(ExprAst? defaultValue)
@@ -115,12 +90,12 @@ public sealed class ProjectSymbolTable
         }
 
         // ─── Хелпер: резолвинг TypeRef с учётом records ───
-        // currentModule: для поиска локальных records.
-        // usings: для поиска импортированных records.
+        // currentModule: для поиска локальных records (квалифицированные
+        // `A.Point` ищутся по полному имени и от модуля не зависят).
         // typeVars: generic-параметры текущей функции (если есть).
 
         BslType Resolve(
-            TypeRef? tref, string currentModule, IReadOnlyList<string> usings,
+            TypeRef? tref, string currentModule,
             IReadOnlySet<string>? typeVars)
         {
             if (tref is null) return BslType.Unknown;
@@ -128,7 +103,7 @@ public sealed class ProjectSymbolTable
             if (tref is UnionTypeRef union)
                 return UnionType.Normalize(
                     union.Alternatives
-                        .Select(a => Resolve(a, currentModule, usings, typeVars))
+                        .Select(a => Resolve(a, currentModule, typeVars))
                         .ToArray());
 
             if (tref is NamedTypeRef named)
@@ -149,15 +124,15 @@ public sealed class ProjectSymbolTable
                     && named.TypeArgsOrEmpty.Count == 1)
                 {
                     return new ArrayType(Resolve(
-                        named.TypeArgsOrEmpty[0], currentModule, usings, typeVars));
+                        named.TypeArgsOrEmpty[0], currentModule, typeVars));
                 }
 
                 // Соответствие<K, V> — рекурсивно
                 if (name.Equals("Соответствие", StringComparison.OrdinalIgnoreCase)
                     && named.TypeArgsOrEmpty.Count == 2)
                 {
-                    var k = Resolve(named.TypeArgsOrEmpty[0], currentModule, usings, typeVars);
-                    var v = Resolve(named.TypeArgsOrEmpty[1], currentModule, usings, typeVars);
+                    var k = Resolve(named.TypeArgsOrEmpty[0], currentModule, typeVars);
+                    var v = Resolve(named.TypeArgsOrEmpty[1], currentModule, typeVars);
                     return new MapType(k, v);
                 }
 
@@ -174,13 +149,6 @@ public sealed class ProjectSymbolTable
                 // Локальный record
                 if (recordsByQualified.TryGetValue($"{currentModule}.{name}", out var local))
                     return local;
-
-                // Импортированный record
-                foreach (var used in usings)
-                {
-                    if (recordsByQualified.TryGetValue($"{used}.{name}", out var imported))
-                        return imported;
-                }
             }
 
             return typeVars is not null
@@ -201,7 +169,7 @@ public sealed class ProjectSymbolTable
                 {
                     if (f.Type is null) continue;
                     newFields.Add(new RecordField(
-                        f.Name, Resolve(f.Type, m.Name, m.Usings, null)));
+                        f.Name, Resolve(f.Type, m.Name, null)));
                 }
 
                 var existing = recordsByQualified[qualified];
@@ -229,11 +197,11 @@ public sealed class ProjectSymbolTable
                     foreach (var md in r.Methods)
                     {
                         var paramTypes = md.Params
-                            .Select(p => Resolve(p.Type, m.Name, m.Usings, null))
+                            .Select(p => Resolve(p.Type, m.Name, null))
                             .ToArray();
                         var returnType = md.ReturnType is null
                             ? BslType.Undefined
-                            : Resolve(md.ReturnType, m.Name, m.Usings, null);
+                            : Resolve(md.ReturnType, m.Name, null);
                         methods[md.Name] = new FunctionType(paramTypes, returnType);
                         methodParamNames[md.Name] = md.Params.Select(p => p.Name).ToArray();
                     }
@@ -270,11 +238,11 @@ public sealed class ProjectSymbolTable
                         {
                             if (existing.Methods?.ContainsKey(md.Name) != true) continue;
                             var paramTypes = md.Params
-                                .Select(p => Resolve(p.Type, m.Name, m.Usings, null))
+                                .Select(p => Resolve(p.Type, m.Name, null))
                                 .ToArray();
                             var returnType = md.ReturnType is null
                                 ? BslType.Undefined
-                                : Resolve(md.ReturnType, m.Name, m.Usings, null);
+                                : Resolve(md.ReturnType, m.Name, null);
                             methods[md.Name] = new FunctionType(paramTypes, returnType);
                             methodParamNames[md.Name] = md.Params.Select(p => p.Name).ToArray();
                         }
@@ -313,16 +281,16 @@ public sealed class ProjectSymbolTable
                 {
                     typeVarBounds = new Dictionary<string, BslType>(StringComparer.Ordinal);
                     foreach (var (bname, boundRef) in f.GenericParamBoundsOrEmpty)
-                        typeVarBounds[bname] = Resolve(boundRef, m.Name, m.Usings, typeVars: null);
+                        typeVarBounds[bname] = Resolve(boundRef, m.Name, typeVars: null);
                 }
 
                 var paramTypes = f.Params
                     .Select(p => p.Type is not null
-                        ? Resolve(p.Type, m.Name, m.Usings, typeVars)
+                        ? Resolve(p.Type, m.Name, typeVars)
                         : ResolveDefaultValueType(p.DefaultValue))
                     .ToArray();
                 var returnType = f.IsFunction
-                    ? Resolve(f.ReturnType, m.Name, m.Usings, typeVars)
+                    ? Resolve(f.ReturnType, m.Name, typeVars)
                     : BslType.Undefined;
 
                 // Если функция generic — типы содержат TypeVarType("T", bound).
@@ -349,10 +317,3 @@ public sealed class ProjectSymbolTable
     }
 }
 
-/// <summary>Результат разрешения имени: успех, отсутствие, коллизия.</summary>
-public abstract record NameResolution
-{
-    public sealed record Resolved(BslType Type, string Module) : NameResolution;
-    public sealed record NotFound : NameResolution;
-    public sealed record Ambiguous(IReadOnlyList<string> Modules) : NameResolution;
-}

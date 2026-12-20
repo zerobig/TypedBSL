@@ -107,6 +107,15 @@ public static class TypeMembers
         return $"{name}({string.Join(", ", parts)}): {ft.Return}";
     }
 
+    /// <summary>
+    /// Сигнатура экспортированной функции модуля для completion после
+    /// <c>Модуль.|</c>: <c>Ф(П: Тип): Возврат</c> (имена параметров — из
+    /// объявления, если известны).
+    /// </summary>
+    public static string BuildFunctionSignature(
+        string name, FunctionType ft, IReadOnlyList<string>? paramNames = null)
+        => BuildRecordMethodSignature(name, ft, paramNames);
+
     private static string ParamName(IReadOnlyList<string>? names, int i)
         => names is not null && i < names.Count ? names[i] : $"a{i}";
 

@@ -121,4 +121,44 @@ public class ParserServiceTests
         """);
         Assert.True(result.Success, string.Join("; ", result.Errors));
     }
+
+    // ───────────── `#Использовать` удалена из языка ─────────────
+
+    [Fact]
+    public void Legacy_Use_Directive_Reports_Hint()
+    {
+        // Директивы больше нет: модули манифеста видны друг другу. Вместо
+        // generic syntax error — понятное сообщение, что делать.
+        var result = new BslParserService().Parse("""
+        #Использовать "A"
+        Функция Тест() КонецФункции
+        """);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, e =>
+            e.Line == 1 && e.Message.Contains("#Использовать больше не поддерживается"));
+    }
+
+    [Fact]
+    public void Legacy_Use_Directive_English_Reports_Hint()
+    {
+        var result = new BslParserService().Parse("""
+        #Use "A"
+        Функция Тест() КонецФункции
+        """);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, e =>
+            e.Line == 1 && e.Message.Contains("#Использовать больше не поддерживается"));
+    }
+
+    [Fact]
+    public void Region_Directive_Is_Not_Treated_As_Legacy_Use()
+    {
+        // `#Область` — живая директива; подмена сообщения не должна её задевать.
+        var result = new BslParserService().Parse("""
+        #Область Тест
+        Функция Тест() КонецФункции
+        #КонецОбласти
+        """);
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+    }
 }

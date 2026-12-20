@@ -1167,15 +1167,8 @@ public sealed partial class SemanticAnalyzer
             if (sym is not null && sym.Kind == SymbolKind.Record)
                 return sym.Type;
 
-            // Cross-module Record через импорты
-            if (_projectContext?.Symbols is not null && _currentModuleName is not null)
-            {
-                var resolution = _projectContext.Symbols.ResolveUnqualified(
-                    _currentModuleName, GetCurrentUsings(), name);
-                if (resolution is NameResolution.Resolved resolved
-                    && resolved.Type is RecordType rt)
-                    return rt;
-            }
+            // Cross-module Record пишется квалифицированно (`A.Point`, P1-5) —
+            // обработано выше; неквалифицированных импортов в языке нет.
         }
         var result = typeVars is not null
             ? TypeConversion.FromRefWithTypeVars(tref, typeVars, typeVarBounds)

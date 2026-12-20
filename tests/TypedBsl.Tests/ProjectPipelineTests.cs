@@ -72,7 +72,6 @@ public class ProjectPipelineTests
         КонецФункции
         """);
         p.Write("Main.tbsl", """
-        #Использовать "_JSON"
         Функция Разобрать(): Строка Экспорт
             Возврат _JSON.ИзСтроки("{}");
         КонецФункции
@@ -99,7 +98,6 @@ public class ProjectPipelineTests
         КонецФункции
         """);
         p.Write("Main.tbsl", """
-        #Использовать "_JSON"
         Функция Разобрать(): Число Экспорт
             Возврат _JSON.ИзСтроки("{}");
         КонецФункции
@@ -107,6 +105,91 @@ public class ProjectPipelineTests
 
         var result = new ProjectPipeline().Run(p.ManifestPath, isStrict: true);
         Assert.True(result.HasErrors);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Trailing_Dot_After_External_Module_Name_No_NotFound_Warning(bool isStrict)
+    {
+        // P2-13/P4-21a: `_JSON.` — недописанное обращение (incompleteAccess),
+        // а не вызов функции `_JSON()`. Раньше давало ложное
+        // «Функция или процедура '_JSON' не найдена».
+        using var p = new TempProject("""
+        { "version": 1, "modules": [
+            { "file": "extern/_JSON.d.tbsl", "name": "_JSON", "external": true, "kind": "server-common" },
+            { "file": "Main.tbsl", "name": "Main", "kind": "server-common" }
+        ] }
+        """);
+        p.Write("extern/_JSON.d.tbsl", """
+        Функция ИзСтроки(СтрокаJSON: Строка): Строка Экспорт
+        КонецФункции
+        """);
+        p.Write("Main.tbsl", """
+        Функция Разобрать() Экспорт
+            _JSON.
+        КонецФункции
+        """);
+
+        var result = new ProjectPipeline().Run(p.ManifestPath, isStrict: isStrict);
+        Assert.DoesNotContain(result.Diagnostics, d => d.Message.Contains("не найдена"));
+    }
+
+    [Fact]
+    public void External_Module_Call_Is_Typed_Without_Any_Directive()
+    {
+        // `_JSON.ИзСтроки(...)` без директив: модуль известен из манифеста
+        // (external-декларация), импортов в языке нет. Возврат — Строка по
+        // декларации, поэтому `Функция Разобрать(): Строка` валидна в strict.
+        using var p = new TempProject("""
+        { "version": 1, "modules": [
+            { "file": "extern/_JSON.d.tbsl", "name": "_JSON", "external": true, "kind": "server-common" },
+            { "file": "Main.tbsl", "name": "Main", "kind": "server-common" }
+        ] }
+        """);
+        p.Write("extern/_JSON.d.tbsl", """
+        Функция ИзСтроки(СтрокаJSON: Строка): Строка Экспорт
+        КонецФункции
+        """);
+        p.Write("Main.tbsl", """
+        Функция Разобрать(): Строка Экспорт
+            Возврат _JSON.ИзСтроки("{}");
+        КонецФункции
+        """);
+
+        var result = new ProjectPipeline().Run(p.ManifestPath, isStrict: true);
+        Assert.False(result.HasErrors, string.Join("; ", result.Diagnostics));
+        Assert.DoesNotContain(result.Diagnostics, d => d.Message.Contains("не определена"));
+    }
+
+    [Fact]
+    public void Registered_External_Declaration_Works_In_Pipeline()
+    {
+        // Полный путь генератора: декларация регистрируется в манифесте
+        // (RegisterExternalDeclaration + Save) и сразу участвует в выводе типов.
+        using var p = new TempProject("""
+        { "version": 1, "modules": [
+            { "file": "Main.tbsl", "name": "Main", "kind": "server-common" }
+        ] }
+        """);
+        p.Write("extern/_JSON.d.tbsl", """
+        Функция ИзСтроки(СтрокаJSON: Строка): Строка Экспорт
+        КонецФункции
+        """);
+        p.Write("Main.tbsl", """
+        Функция Разобрать(): Строка Экспорт
+            Возврат _JSON.ИзСтроки("{}");
+        КонецФункции
+        """);
+
+        var manifest = ProjectManifest.Load(p.ManifestPath);
+        Assert.True(manifest.RegisterExternalDeclaration("extern/_JSON.d.tbsl", "_JSON"));
+        manifest.Save(p.ManifestPath);
+
+        var result = new ProjectPipeline().Run(p.ManifestPath, isStrict: true);
+        Assert.False(result.HasErrors, string.Join("; ", result.Diagnostics));
+        Assert.DoesNotContain(result.Modules, m => m.Name == "_JSON");
+        Assert.Contains(result.Modules, m => m.Name == "Main");
     }
 
     [Fact]
@@ -143,7 +226,6 @@ public class ProjectPipelineTests
         КонецФункции
         """);
         p.Write("B.tbsl", """
-        #Использовать "A"
         Функция Тест(): Число Экспорт
             Перем R: Число;
             R = A.Удвоить(5);
@@ -172,7 +254,6 @@ public class ProjectPipelineTests
         КонецФункции
         """);
         p.Write("B.tbsl", """
-        #Использовать "A"
         Функция Тест(): Число Экспорт
             Перем R: Число;
             R = A.Удвоить("hi");
@@ -186,8 +267,9 @@ public class ProjectPipelineTests
     }
 
     [Fact]
-    public void Missing_Using_Is_Error()
+    public void Legacy_Using_Directive_Is_Error_With_Hint()
     {
+        // `#Использовать` удалена из языка: модули манифеста видны друг другу.
         using var p = new TempProject("""
         { "version": 1, "modules": [
             { "file": "A.tbsl", "name": "A" }
@@ -200,12 +282,15 @@ public class ProjectPipelineTests
 
         var result = new ProjectPipeline().Run(p.ManifestPath);
         Assert.True(result.HasErrors);
-        Assert.Contains(result.Diagnostics, d => d.Message.Contains("uses 'Nope'"));
+        Assert.Contains(result.Diagnostics, d =>
+            d.Message.Contains("#Использовать больше не поддерживается"));
     }
 
     [Fact]
-    public void Circular_Dependency_Is_Error()
+    public void Modules_Call_Each_Other_Without_Imports()
     {
+        // Импортов нет — нет и графа импортов: взаимные вызовы модулей
+        // (A → B и B → A) разрешены, как в 1С.
         using var p = new TempProject("""
         { "version": 1, "modules": [
             { "file": "A.tbsl", "name": "A" },
@@ -213,17 +298,19 @@ public class ProjectPipelineTests
         ] }
         """);
         p.Write("A.tbsl", """
-        #Использовать "B"
-        Функция T(): Число Экспорт Возврат 1; КонецФункции
+        Функция T(): Число Экспорт
+            Возврат B.U() + 1;
+        КонецФункции
         """);
         p.Write("B.tbsl", """
-        #Использовать "A"
-        Функция U(): Число Экспорт Возврат 2; КонецФункции
+        Функция U(): Число Экспорт
+            Возврат 2;
+        КонецФункции
         """);
 
-        var result = new ProjectPipeline().Run(p.ManifestPath);
-        Assert.True(result.HasErrors);
-        Assert.Contains(result.Diagnostics, d => d.Message.Contains("Circular"));
+        var result = new ProjectPipeline().Run(p.ManifestPath, isStrict: true);
+        Assert.False(result.HasErrors, string.Join("; ", result.Diagnostics));
+        Assert.Contains("B.U() + 1", result.Modules.Single(m => m.Name == "A").Code);
     }
 
     [Fact]
@@ -263,7 +350,6 @@ public class ProjectPipelineTests
         КонецФункции
         """);
         p.Write("B.tbsl", """
-        #Использовать "A"
         Функция Тест(): Число Экспорт
             Перем R: Число;
             R = A.Применить(x => x * 2, 5);
@@ -299,7 +385,6 @@ public class ProjectPipelineTests
     КонецФункции
     """);
         p.Write("B.tbsl", """
-    #Использовать "A"
     Функция Тест(): Число Экспорт
         Перем R: Число;
         R = A.Применить(x => x * 2, 5);
@@ -412,29 +497,6 @@ public class ProjectPipelineTests
     }
 
     [Fact]
-    public void Using_Runtime_Module_Is_Warning()
-    {
-        using var p = new TempProject("""
-    { "version": 1, "modules": [
-        { "file": "A.tbsl", "name": "A" }
-    ] }
-    """);
-        p.Write("A.tbsl", """
-    #Использовать "__typedbsl_runtime_server"
-    Функция F(): Число Экспорт
-        Возврат 1;
-    КонецФункции
-    """);
-
-        var result = new ProjectPipeline().Run(p.ManifestPath);
-        // Не ошибка — warning, компиляция продолжается
-        Assert.False(result.HasErrors);
-        Assert.Contains(result.Diagnostics, d =>
-            d.Severity == DiagnosticSeverity.Warning &&
-            d.Message.Contains("attached automatically"));
-    }
-
-    [Fact]
     public void Runtime_Modules_Come_First_In_Output()
     {
         using var p = new TempProject("""
@@ -450,7 +512,6 @@ public class ProjectPipelineTests
     КонецФункции
     """);
         p.Write("B.tbsl", """
-    #Использовать "A"
     Функция Тест(): Число Экспорт
         Перем R: Число;
         R = A.Т(x => x * 2);

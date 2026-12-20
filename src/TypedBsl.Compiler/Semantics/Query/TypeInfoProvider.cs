@@ -189,8 +189,10 @@ public sealed class TypeInfoProvider
     /// span <c>P.X</c> у base <c>P</c>, см. P4-18). Из него берём
     /// <c>.Target</c> — базовый identifier.
     ///
-    /// <b>Не поддерживается</b> (MVP): cursor после <c>P.</c> без member
-    /// (buffer не парсится — `P.` невалидный синтаксис). Error recovery — P4-21.
+    /// <b>Trailing dot</b> (<c>P.|</c>): <c>incompleteAccess</c> (P4-21a) даёт
+    /// узел-получатель без правой части, base берётся из fallback-цепочки
+    /// (col, col-1, col-2). Имя модуля проекта (<c>Модуль.|</c>) — не переменная:
+    /// члены берутся из symbol table проекта (E1/E2), импорт не требуется (E3).
     /// </summary>
     public IReadOnlyList<MemberInfo> GetMemberCompletionsAtPosition(int line, int col)
     {
@@ -255,6 +257,27 @@ public sealed class TypeInfoProvider
         {
             return enumInfo.Properties
                 .Select(kv => new MemberInfo(kv.Key, TypeConversion.FromName(kv.Value), MemberKind.Field))
+                .ToList();
+        }
+
+        // Модуль проекта (`Модуль.|`), в т.ч. external-декларация (E1/E2):
+        // экспортированные функции и Records из symbol table проекта. Имя
+        // модуля — не переменная (в scope его нет), поэтому TypeOf(Identifier)
+        // дал бы Unknown и пустой список. Видимость модулей — по манифесту,
+        // импортов в языке нет.
+        if (baseExpr is IdentifierExprAst moduleId
+            && scope.Lookup(moduleId.Name) is null
+            && _analyzer.ResolveModuleMembers(moduleId.Name) is { Count: > 0 } moduleMembers)
+        {
+            return moduleMembers
+                .Select(kv => kv.Value is FunctionType fn
+                    ? new MemberInfo(
+                        kv.Key, fn, MemberKind.Method,
+                        Signature: TypeMembers.BuildFunctionSignature(
+                            kv.Key, fn,
+                            _analyzer.ResolveCrossModuleSignature(moduleId.Name, kv.Key)?.ParamNames))
+                    : new MemberInfo(kv.Key, kv.Value, MemberKind.Field))
+                .OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase)
                 .ToList();
         }
 

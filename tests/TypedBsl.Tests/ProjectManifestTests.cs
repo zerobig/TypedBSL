@@ -51,4 +51,162 @@ public class ProjectManifestTests
         """);
         Assert.Equal("Документ.Заказ.Форма", m.Modules[0].ConfigPath);
     }
+
+    [Fact]
+    public void External_And_Target_Parsed()
+    {
+        var m = ProjectManifest.Parse("""
+        {
+            "version": 1,
+            "modules": [
+                { "file": "extern/_JSON.d.tbsl", "name": "_JSON", "external": true,
+                  "target": "CommonModule._JSON" }
+            ]
+        }
+        """);
+        Assert.True(m.Modules[0].External);
+        Assert.Equal("CommonModule._JSON", m.Modules[0].Target);
+    }
+
+    [Fact]
+    public void Metadata_Path_Parsed_And_Roundtripped()
+    {
+        var m = ProjectManifest.Parse("""
+        { "version": 1, "metadata": "../SSL_3_2_1_619.xml", "modules": [] }
+        """);
+        Assert.Equal("../SSL_3_2_1_619.xml", m.Metadata);
+
+        var json = m.Serialize();
+        Assert.Contains("\"metadata\"", json);
+        Assert.Equal("../SSL_3_2_1_619.xml", ProjectManifest.Parse(json).Metadata);
+    }
+
+    [Fact]
+    public void Metadata_Omitted_When_Not_Set_And_Version_Defaults_To_Current()
+    {
+        var m = ProjectManifest.Parse("""{ "version": 1, "modules": [] }""");
+        Assert.Null(m.Metadata);
+        Assert.Equal(ProjectManifest.CurrentVersion, m.Version);
+        Assert.DoesNotContain("\"metadata\"", m.Serialize());
+    }
+
+    [Fact]
+    public void Version_Missing_Is_Current()
+    {
+        // Старые манифесты без version (examples) читаются как версия 1.
+        var m = ProjectManifest.Parse("""{ "modules": [] }""");
+        Assert.Equal(ProjectManifest.CurrentVersion, m.Version);
+    }
+
+    [Fact]
+    public void ContainsFile_Ignores_Separators_And_Case()
+    {
+        var m = ProjectManifest.Parse("""
+        { "version": 1, "modules": [
+            { "file": "extern/_JSON.d.tbsl", "name": "_JSON", "external": true }
+        ] }
+        """);
+
+        Assert.True(m.ContainsFile("extern/_JSON.d.tbsl"));
+        Assert.True(m.ContainsFile(@"extern\_JSON.D.TBSL"));
+        Assert.False(m.ContainsFile("extern/other.d.tbsl"));
+    }
+
+    // ───────────── Сериализация (Save) ─────────────
+
+    [Fact]
+    public void Serialize_Omits_Defaults_And_Nulls()
+    {
+        var m = ProjectManifest.Parse("""
+        {
+            "version": 1,
+            "modules": [
+                { "file": "common/Модели.tbsl", "kind": "server-common", "name": "Модели" },
+                { "file": "extern/_JSON.d.tbsl", "name": "_JSON", "external": true }
+            ]
+        }
+        """);
+
+        var json = m.Serialize();
+
+        // У обычного модуля не появляются «шумные» external/target/config-path.
+        Assert.DoesNotContain("\"external\": false", json);
+        Assert.DoesNotContain("\"target\"", json);
+        Assert.DoesNotContain("\"config-path\"", json);
+        Assert.Contains("\"external\": true", json);
+
+        // Roundtrip сохраняет всё значимое.
+        var again = ProjectManifest.Parse(json);
+        Assert.Equal(2, again.Modules.Count);
+        Assert.False(again.Modules[0].External);
+        Assert.Equal("server-common", again.Modules[0].Kind);
+        Assert.True(again.Modules[1].External);
+        Assert.Equal("_JSON", again.Modules[1].Name);
+    }
+
+    [Fact]
+    public void Serialize_Keeps_Cyrillic_Readable()
+    {
+        var m = ProjectManifest.Parse("""
+        { "version": 1, "modules": [ { "file": "common/Модели.tbsl", "name": "Модели" } ] }
+        """);
+
+        var json = m.Serialize();
+
+        Assert.Contains("\"file\": \"common/Модели.tbsl\"", json);
+        Assert.Contains("\"name\": \"Модели\"", json);
+        Assert.DoesNotContain("\\u04", json);
+    }
+
+    // ───────────── Регистрация внешних деклараций (E7) ─────────────
+
+    [Fact]
+    public void RegisterExternal_Adds_Entry_And_Is_Idempotent()
+    {
+        var m = ProjectManifest.Parse("""
+        { "version": 1, "modules": [
+            { "file": "Main.tbsl", "name": "Main", "kind": "server-common" }
+        ] }
+        """);
+
+        Assert.True(m.RegisterExternalDeclaration("extern/_JSON.d.tbsl", "_JSON"));
+        Assert.Equal(2, m.Modules.Count);
+        var e = m.Modules[1];
+        Assert.Equal("extern/_JSON.d.tbsl", e.File);
+        Assert.Equal("_JSON", e.Name);
+        Assert.True(e.External);
+
+        // Повторный вызов (в т.ч. с виндовыми разделителями) — не дубликат.
+        Assert.False(m.RegisterExternalDeclaration("extern\\_JSON.d.tbsl", "_JSON"));
+        Assert.Equal(2, m.Modules.Count);
+    }
+
+    [Fact]
+    public void RegisterExternal_Marks_Existing_Entry_As_External()
+    {
+        var m = ProjectManifest.Parse("""
+        { "version": 1, "modules": [
+            { "file": "extern/_JSON.d.tbsl", "name": "_JSON" }
+        ] }
+        """);
+
+        Assert.True(m.RegisterExternalDeclaration("extern/_JSON.d.tbsl", "_JSON"));
+        Assert.Single(m.Modules);
+        Assert.True(m.Modules[0].External);
+    }
+
+    [Fact]
+    public void RegisterExternal_Name_Taken_By_Other_File_Throws()
+    {
+        var m = ProjectManifest.Parse("""
+        { "version": 1, "modules": [
+            { "file": "common/_JSON.tbsl", "name": "_JSON" }
+        ] }
+        """);
+
+        var ex = Assert.Throws<InvalidOperationException>(
+            () => m.RegisterExternalDeclaration("extern/_JSON.d.tbsl", "_JSON"));
+        Assert.Contains("_JSON", ex.Message);
+        Assert.Single(m.Modules);
+    }
 }

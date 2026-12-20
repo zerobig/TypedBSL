@@ -133,8 +133,10 @@ public class ProjectLoadTests
     }
 
     [Fact]
-    public void Usings_Captured_From_Parser()
+    public void Legacy_Using_Directive_Is_Parse_Error_With_Hint()
     {
+        // `#Использовать` удалена из языка: модули манифеста видны друг другу.
+        // Вместо generic syntax error — понятная подсказка, что делать.
         using var p = new TempProject();
         p.Write("typedbsl.json", """
         { "version": 1, "modules": [
@@ -148,57 +150,11 @@ public class ProjectLoadTests
         Функция U() КонецФункции
         """);
 
-        var ctx = Load(p);
-        var b = ctx.ByName["B"];
-        Assert.Equal(new[] { "A" }, b.Usings);
-    }
-
-    // ───────────── ValidateImportsPass ─────────────
-
-    [Fact]
-    public void Missing_Using_Is_Error()
-    {
-        using var p = new TempProject();
-        p.Write("typedbsl.json", """
-        { "version": 1, "modules": [
-            { "file": "A.tbsl", "name": "A" }
-        ] }
-        """);
-        p.Write("A.tbsl", """
-        #Использовать "Nope"
-        Функция T() КонецФункции
-        """);
-
-        var ctx = Load(p);
-        var result = new ValidateImportsPass().Run(ctx);
-        Assert.Contains(result.Diagnostics, d =>
-            d.Message.Contains("uses 'Nope'"));
-    }
-
-    [Fact]
-    public void Circular_Dependency_Is_Error()
-    {
-        using var p = new TempProject();
-        p.Write("typedbsl.json", """
-        { "version": 1, "modules": [
-            { "file": "A.tbsl", "name": "A" },
-            { "file": "B.tbsl", "name": "B" }
-        ] }
-        """);
-        p.Write("A.tbsl", """
-        #Использовать "B"
-        Функция T() КонецФункции
-        """);
-        p.Write("B.tbsl", """
-        #Использовать "A"
-        Функция U() КонецФункции
-        """);
-
-        var ctx = Load(p);
-        var result = new ValidateImportsPass().Run(ctx);
+        var ctx = new ProjectContext(false, p.Root);
+        var result = new LoadProjectPass().Run(ctx);
         Assert.Contains(result.Diagnostics, d =>
             d.Severity == DiagnosticSeverity.Error &&
-            d.Message.Contains("Circular dependency"));
+            d.Message.Contains("#Использовать больше не поддерживается"));
     }
 
     // ───────────── ProjectSymbolTable ─────────────
@@ -254,90 +210,74 @@ public class ProjectLoadTests
         Assert.Equal(TypedBsl.Compiler.Semantics.Types.Type.Number, ft.Parameters[0]);
         Assert.Equal(TypedBsl.Compiler.Semantics.Types.Type.Number, ft.Return);
     }
-
     [Fact]
-    public void ResolveUnqualified_Uses_Imports()
+    public void Unsupported_Manifest_Version_Is_Error()
     {
         using var p = new TempProject();
-        p.Write("typedbsl.json", """
-        { "version": 1, "modules": [
-            { "file": "A.tbsl", "name": "A" },
-            { "file": "B.tbsl", "name": "B" }
-        ] }
-        """);
-        p.Write("A.tbsl", """
-        Функция F(): Число Экспорт
-            Возврат 1;
-        КонецФункции
-        """);
-        p.Write("B.tbsl", """
-        #Использовать "A"
-        Функция G(): Число Экспорт
-            Возврат 2;
-        КонецФункции
-        """);
+        p.Write("typedbsl.json", """{ "version": 2, "modules": [] }""");
 
-        var ctx = Load(p);
-        new BuildProjectSymbolsPass().Run(ctx);
+        var result = new LoadProjectPass().Run(new ProjectContext(false, p.Root));
 
-        var r = ctx.Symbols!.ResolveUnqualified("B", new[] { "A" }, "F");
-        Assert.IsType<NameResolution.Resolved>(r);
-        Assert.Equal("A", ((NameResolution.Resolved)r).Module);
+        var error = Assert.Single(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+        Assert.Contains("version 2", error.Message);
+        Assert.Contains("supported: 1", error.Message);
     }
 
     [Fact]
-    public void ResolveUnqualified_Local_Wins_Over_Import()
+    public void Metadata_Path_Resolved_Relative_To_Manifest()
     {
         using var p = new TempProject();
-        p.Write("typedbsl.json", """
-        { "version": 1, "modules": [
-            { "file": "A.tbsl", "name": "A" },
-            { "file": "B.tbsl", "name": "B" }
-        ] }
-        """);
-        p.Write("A.tbsl", """
-        Функция F(): Число Экспорт
-            Возврат 1;
-        КонецФункции
-        """);
-        p.Write("B.tbsl", """
-        #Использовать "A"
-        Функция F(): Число Экспорт
-            Возврат 99;
-        КонецФункции
-        """);
+        p.Write("project/typedbsl.json",
+            """{ "version": 1, "metadata": "../dump", "modules": [] }""");
+        Directory.CreateDirectory(Path.Combine(p.Root, "dump"));
 
-        var ctx = Load(p);
-        new BuildProjectSymbolsPass().Run(ctx);
+        var ctx = new ProjectContext(false, Path.Combine(p.Root, "project"));
+        var result = new LoadProjectPass().Run(ctx);
 
-        var r = ctx.Symbols!.ResolveUnqualified("B", new[] { "A" }, "F");
-        var resolved = Assert.IsType<NameResolution.Resolved>(r);
-        Assert.Equal("B", resolved.Module);
+        Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+        Assert.Equal(Path.GetFullPath(Path.Combine(p.Root, "dump")), ctx.MetadataDirectory);
     }
 
     [Fact]
-    public void Ambiguous_Import_Is_Detected()
+    public void Missing_Metadata_Path_Is_Warning()
     {
         using var p = new TempProject();
-        p.Write("typedbsl.json", """
-        { "version": 1, "modules": [
-            { "file": "A.tbsl", "name": "A" },
-            { "file": "B.tbsl", "name": "B" },
-            { "file": "C.tbsl", "name": "C" }
-        ] }
-        """);
-        p.Write("A.tbsl", "Функция F(): Число Экспорт Возврат 1; КонецФункции");
-        p.Write("B.tbsl", "Функция F(): Число Экспорт Возврат 2; КонецФункции");
-        p.Write("C.tbsl", """
-        #Использовать "A"
-        #Использовать "B"
-        Функция G() КонецФункции
+        p.Write("project/typedbsl.json",
+            """{ "version": 1, "metadata": "../nope", "modules": [] }""");
+
+        var ctx = new ProjectContext(false, Path.Combine(p.Root, "project"));
+        var result = new LoadProjectPass().Run(ctx);
+
+        Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+        Assert.Contains(result.Diagnostics,
+            d => d.Severity == DiagnosticSeverity.Warning && d.Message.Contains("../nope"));
+        Assert.Null(ctx.MetadataDirectory);
+    }
+
+    [Fact]
+    public void Metadata_Field_Loads_Dump_Outside_Project_Directory()
+    {
+        using var p = new TempProject();
+        p.Write("project/typedbsl.json",
+            """{ "version": 1, "metadata": "../dump", "modules": [] }""");
+        p.Write("dump/Configuration.xml", """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.18">
+          <Configuration uuid="00000000-0000-0000-0000-000000000000">
+            <ChildObjects>
+              <CommonPicture>Логотип</CommonPicture>
+            </ChildObjects>
+          </Configuration>
+        </MetaDataObject>
         """);
 
-        var ctx = Load(p);
-        new BuildProjectSymbolsPass().Run(ctx);
+        var ctx = new ProjectContext(false, Path.Combine(p.Root, "project"));
+        var load = new LoadProjectPass().Run(ctx);
+        Assert.DoesNotContain(load.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
 
-        var r = ctx.Symbols!.ResolveUnqualified("C", new[] { "A", "B" }, "F");
-        Assert.IsType<NameResolution.Ambiguous>(r);
+        new LoadMetadataPass().Run(ctx);
+
+        Assert.NotNull(ctx.Metadata);
+        Assert.Contains("Логотип", ctx.Metadata!.GetConfigurationNames("CommonPicture"));
     }
 }

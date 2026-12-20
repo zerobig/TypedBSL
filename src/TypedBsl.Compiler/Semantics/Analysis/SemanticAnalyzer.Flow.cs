@@ -477,6 +477,7 @@ public sealed partial class SemanticAnalyzer
     /// Нормализация типа для lookup'а в <see cref="PlatformTypeRegistry"/>:
     ///   ArrayType → "Массив"
     ///   StructType → "Структура"
+    ///   ValueTableType → "ТаблицаЗначений"
     ///   NamedType(name) → name
     ///   остальное (RecordType, TypeVarType, FunctionType, ...) → null
     ///
@@ -488,6 +489,7 @@ public sealed partial class SemanticAnalyzer
         ArrayType => "Массив",
         MapType => "Соответствие",
         StructType => "Структура",
+        ValueTableType => "ТаблицаЗначений",
         NamedType nt => nt.QualifiedName,
         _ => null,
     };
@@ -534,6 +536,8 @@ public sealed partial class SemanticAnalyzer
         NamedType { QualifiedName: "Соответствие" } => new KeyAndValueType(Type.Unknown, Type.Unknown),
         // P2-12b: табличная часть → тип строки.
         TableType tt => tt.RowType,
+        // P2-15a: ТаблицаЗначений<Record> → строка — Record-схема.
+        ValueTableType vt => vt.Row,
         // P2-11: Справочники.X iterable → СправочникСсылка.X.
         PlatformType pt when PlatformTypeFactory.ElementTypeOfManager(pt.Name) is { } elem => elem,
         _ => Type.Unknown,

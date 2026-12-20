@@ -92,6 +92,21 @@ public static class TypeCompat
         if (target is MapType && value is NamedType vmtn && vmtn.QualifiedName == "Соответствие")
             return true;
 
+        // P2-15a: ТаблицаЗначений<T> ↔ NamedType("ТаблицаЗначений") — как
+        // Массив<T> ↔ NamedType("Массив"): схема совместима с динамикой в обе
+        // стороны (gradual: схема → «таблица вообще», «таблица вообще» → схема).
+        if (target is ValueTableType tvt
+            && value is NamedType vvt
+            && vvt.QualifiedName.Equals("ТаблицаЗначений", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (target is NamedType tvt2
+            && tvt2.QualifiedName.Equals("ТаблицаЗначений", StringComparison.OrdinalIgnoreCase)
+            && value is ValueTableType)
+            return true;
+        // Схема ↔ схема — по совместимости строк (Record'ы: имя + поля).
+        if (target is ValueTableType tvt3 && value is ValueTableType vvt3)
+            return IsCompatible(tvt3.Row, vvt3.Row);
+
         // КлючИЗначение — ковариантность по Ключ и Значение.
         if (target is KeyAndValueType tkv && value is KeyAndValueType vkv)
             return IsCompatible(tkv.Key, vkv.Key) && IsCompatible(tkv.Value, vkv.Value);

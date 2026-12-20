@@ -1152,6 +1152,15 @@ public sealed partial class SemanticAnalyzer
                 return new MapType(k, v);
             }
 
+            // P2-15a: ТаблицаЗначений<Record> — схема строки (колонки = поля Record'а).
+            if (name.Equals("ТаблицаЗначений", StringComparison.OrdinalIgnoreCase)
+                && named.TypeArgsOrEmpty.Count == 1)
+            {
+                return ResolveValueTableSchema(
+                    named.TypeArgsOrEmpty[0],
+                    arg => ResolveTypeRef(arg, scope, typeVars, typeVarBounds));
+            }
+
             // P1-5: квалифицированное имя A.Point → cross-module RecordType.
             // Без этого "A.Point" уходит в scope.Lookup (unqualified) → null,
             // затем ResolveUnqualified → null, затем NamedType("A.Point").
@@ -1233,10 +1242,44 @@ public sealed partial class SemanticAnalyzer
                 return new MapType(k, v);
             }
 
+            // P2-15a: ТаблицаЗначений<Record> — схема строки.
+            if (name.Equals("ТаблицаЗначений", StringComparison.OrdinalIgnoreCase)
+                && named.TypeArgsOrEmpty.Count == 1)
+            {
+                return ResolveValueTableSchema(
+                    named.TypeArgsOrEmpty[0],
+                    arg => ResolveTypeRefWithRecords(arg, scope, typeVars, records));
+            }
+
             if (records.TryGetValue(name, out var rt))
                 return rt;
         }
         return ResolveTypeRef(tref, scope, typeVars);
+    }
+
+    /// <summary>
+    /// P2-15a: аргумент <c>ТаблицаЗначений&lt;X&gt;</c> → схема строки.
+    /// Record → <see cref="ValueTableType"/> с этой схемой; <c>Любое</c>
+    /// (<see cref="UnknownType"/>) и generic-параметр (<see cref="TypeVarType"/>)
+    /// → обычная <c>NamedType("ТаблицаЗначений")</c> (динамика, без диагностик:
+    /// схема generic-параметра не выводится). Любой другой тип схемой быть не
+    /// может: в 1С колонки таблицы значений — имена полей, а не произвольный
+    /// тип. После диагностики возвращаем динамику, чтобы не плодить ошибки
+    /// каскадом (несовместимость с динамикой не проверяется).
+    /// </summary>
+    private Type ResolveValueTableSchema(TypeRef schemaRef, Func<TypeRef, Type> resolve)
+    {
+        var resolved = resolve(schemaRef);
+        if (resolved is RecordType record)
+            return new ValueTableType(record);
+        if (resolved is UnknownType or TypeVarType)
+            return new NamedType("ТаблицаЗначений");
+
+        var msg = $"Схема строки 'ТаблицаЗначений<...>' должна быть Record'ом, а не '{resolved}'.";
+        // Дедуп: params резолвятся дважды (CollectModuleDeclarations + CheckFunction).
+        if (!_diagnostics.Any(d => d.Span == schemaRef.Span && d.Message == msg))
+            TypeErrorOrWarn(schemaRef.Span, msg);
+        return new NamedType("ТаблицаЗначений");
     }
 
     private FunctionType BuildMethodType(

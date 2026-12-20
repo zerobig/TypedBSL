@@ -348,6 +348,13 @@ public sealed partial class SemanticAnalyzer
                 _tableColumnsClosed.Remove(id.Name);
     }
 
+    /// <summary>
+    /// Переменная — «динамическая» <c>ТаблицаЗначений</c> без схемы (колонки
+    /// выводятся flow-подсказками P2-8). <c>ТаблицаЗначений&lt;Record&gt;</c>
+    /// (<see cref="ValueTableType"/>) сюда не попадает намеренно: у неё схема
+    /// статическая, flow-подсказки (и «не имеет колонки») не нужны — проверки
+    /// идут через Record-поля схемы.
+    /// </summary>
     private bool IsTableOfValuesVar(string name, Scope scope)
         => scope.Lookup(name)?.Type is NamedType nt
             && nt.QualifiedName.Equals("ТаблицаЗначений", StringComparison.OrdinalIgnoreCase);
@@ -389,6 +396,31 @@ public sealed partial class SemanticAnalyzer
         if (!_rowOwners.TryGetValue(rowVariable, out var tableVar)) return null;
         if (!_tableColumns.TryGetValue(tableVar, out var columns)) return null;
         return columns.TryGetValue(columnName, out var t) && t is not UnknownType ? t : null;
+    }
+
+    /// <summary>
+    /// P2-15a: подстановка схемы строки в сигнатуру метода <c>ТаблицаЗначений</c>.
+    /// В <c>platform-types.json</c> методы описаны через <c>СтрокаТаблицыЗначений</c>
+    /// и <c>ТаблицаЗначений</c>; для <c>ТаблицаЗначений&lt;Record&gt;</c> это
+    /// <see cref="ValueTableType.Row"/> и сама таблица (схема сохраняется:
+    /// <c>ТЗ.Скопировать().Добавить()</c> — тоже строка-схема).
+    /// </summary>
+    private static FunctionType SubstituteValueTableSchema(FunctionType fn, ValueTableType table)
+    {
+        static Type Map(Type t, ValueTableType table) => t switch
+        {
+            NamedType nt when nt.QualifiedName.Equals(
+                "СтрокаТаблицыЗначений", StringComparison.OrdinalIgnoreCase) => table.Row,
+            NamedType nt when nt.QualifiedName.Equals(
+                "ТаблицаЗначений", StringComparison.OrdinalIgnoreCase) => table,
+            _ => t,
+        };
+
+        return fn with
+        {
+            Parameters = fn.Parameters.Select(p => Map(p, table)).ToArray(),
+            Return = Map(fn.Return, table),
+        };
     }
 
     /// <summary>
@@ -764,6 +796,8 @@ public sealed partial class SemanticAnalyzer
         if (target is ArrayType at) return at.Element;
         // P2-12b: TS[i] → тип строки.
         if (target is TableType tt) return tt.RowType;
+        // P2-15a: ТЗ[i] на ТаблицаЗначений<Record> → строка-схема (Record).
+        if (target is ValueTableType vt) return vt.Row;
         if (target is UnionType)
         {
             TypeErrorOrWarn(ix.Span,
@@ -991,6 +1025,12 @@ public sealed partial class SemanticAnalyzer
                     if (subst.Count > 0)
                         fnType = (FunctionType)TypeUnifier.Substitute(fnType, subst);
                 }
+
+                // P2-15a: у ТаблицаЗначений<Record> строка и сама таблица — по
+                // схеме: Добавить()/Вставить(i)/Получить(i)/Найти(...) → Row,
+                // Скопировать()/СкопироватьКолонки() → та же схема.
+                if (objType is ValueTableType schemaTable)
+                    fnType = SubstituteValueTableSchema(fnType, schemaTable);
 
                 return CheckFunctionCallArgs(fnType, c.Arguments, scope, c.Span);
             }

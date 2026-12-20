@@ -74,7 +74,8 @@ AstBuilder  — дерево разбора → AST (TypedBsl.Compiler.Ast)
 ### `Semantics/` — типы, анализ, данные
 - `Types/` — определения типов: `Type` (базовый + `PrimitiveType`, `NamedType`,
   `FunctionType`, `UnknownType`, `TypeConversion`), `RecordType`, `StructType`,
-  `ArrayType`, `MapType`, `TableType`, `PlatformType`, `UnionType`, `TypeVarType`,
+  `ArrayType`, `MapType`, `TableType`, `ValueTableType` (`ТаблицаЗначений<Record>`),
+  `PlatformType`, `UnionType`, `TypeVarType`,
   а также `TypeCompat` (совместимость) и `TypeUnifier`.
 - `Analysis/` — семантический анализ: `SemanticAnalyzer` (типизация выражений,
   member access, вызовы, narrowing), `FreeVarCollector` (свободные переменные),

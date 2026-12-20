@@ -658,6 +658,7 @@ public sealed class TypeInfoProvider
             case ArrayType at: return $"Массив<{TypeDisplayName(at.Element)}>";
             case MapType mt: return $"Соответствие<{TypeDisplayName(mt.Key)}, {TypeDisplayName(mt.Value)}>";
             case RecordType rt: return rt.Name;
+            case ValueTableType vt: return $"ТаблицаЗначений<{TypeDisplayName(vt.Row)}>";
             case StructType: return "Структура";
             case PlatformType pt: return pt.Name;
             case UnionType u: return FormatUnion(u);

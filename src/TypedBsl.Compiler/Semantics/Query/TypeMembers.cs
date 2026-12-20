@@ -48,6 +48,10 @@ public static class TypeMembers
         },
         ArrayType at => PlatformMembersOf("Массив", at),
         MapType mt => PlatformMembersOf("Соответствие", mt),
+        // P2-15a: ТаблицаЗначений<Record> — те же методы/свойства, что у
+        // платформенной ТаблицаЗначений (строка-схема известна из типа и в
+        // списке членов не нужна — её поля видны на переменной строки).
+        ValueTableType => PlatformMembersOf("ТаблицаЗначений"),
         NamedType nt when PlatformTypeFactory.IsPlatformRefType(nt.QualifiedName) =>
             PlatformTypeFactory.ResolvePlatformType(nt.QualifiedName) is { } prt
                 ? PlatformTypeMembers(prt)

@@ -469,4 +469,66 @@ public class CompletionTests
         Assert.Contains("Y", labels);
     }
 
+    // ───────────── ТаблицаЗначений<Record> (P2-15a) ─────────────
+
+    [Fact]
+    public async Task Completion_After_RecordSchema_TableRow_Returns_RecordFields()
+    {
+        // P2-15a: схема таблицы — Record, строка `ТЗ.Добавить()` типизируется
+        // схемой, поэтому после `Стр.` видны поля Record'а.
+        var h = new LspTestHarness();
+        h.Open("""
+        Рекорд Данные(X: Число, Дата: Дата) КонецРекорда
+
+        Процедура Тест(ТЗ: ТаблицаЗначений<Данные>)
+            Стр = ТЗ.Добавить();
+            Стр.
+        КонецПроцедуры
+        """);
+        // `    Стр.` — 8 символов, cursor после точки (LSP 4, 8).
+        var list = await h.CompletionAtAsync(4, 8);
+        var labels = Labels(list);
+        Assert.Contains("X", labels);
+        Assert.Contains("Дата", labels);
+    }
+
+    [Fact]
+    public async Task Completion_After_RecordSchema_Foreach_Row_Returns_RecordFields()
+    {
+        var h = new LspTestHarness();
+        h.Open("""
+        Рекорд Данные(X: Число, Дата: Дата) КонецРекорда
+
+        Процедура Тест(ТЗ: ТаблицаЗначений<Данные>)
+            Для Каждого Стр Из ТЗ Цикл
+                Стр.
+            КонецЦикла;
+        КонецПроцедуры
+        """);
+        // `        Стр.` — 12 символов, cursor после точки (LSP 4, 12).
+        var list = await h.CompletionAtAsync(4, 12);
+        var labels = Labels(list);
+        Assert.Contains("X", labels);
+        Assert.Contains("Дата", labels);
+    }
+
+    [Fact]
+    public async Task Completion_After_RecordSchema_Table_Returns_TableMembers()
+    {
+        // На самой таблице со схемой — методы ТаблицаЗначений и `Колонки`.
+        var h = new LspTestHarness();
+        h.Open("""
+        Рекорд Данные(X: Число) КонецРекорда
+
+        Процедура Тест(ТЗ: ТаблицаЗначений<Данные>)
+            ТЗ.
+        КонецПроцедуры
+        """);
+        // `    ТЗ.` — 7 символов, cursor после точки (LSP 3, 7).
+        var list = await h.CompletionAtAsync(3, 7);
+        var labels = Labels(list);
+        Assert.Contains("Добавить", labels);
+        Assert.Contains("Колонки", labels);
+    }
+
 }

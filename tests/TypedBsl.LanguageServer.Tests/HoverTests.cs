@@ -60,6 +60,25 @@ public class HoverTests
     }
 
     [Fact]
+    public async Task Hover_On_RecordSchema_Table_Parameter_Shows_Schema()
+    {
+        // P2-15a: схема видна в подсказке — «ТаблицаЗначений<Данные>».
+        var h = new LspTestHarness();
+        h.Open("""
+        Рекорд Данные(X: Число) КонецРекорда
+
+        Процедура Тест(ТЗ: ТаблицаЗначений<Данные>)
+            ТЗ.Добавить();
+        КонецПроцедуры
+        """);
+        // "ТЗ" в "ТЗ.Добавить()" (LSP 3, 4).
+        var hover = await h.HoverAtAsync(3, 5);
+        var text = hover.Markdown();
+        Assert.NotNull(text);
+        Assert.Contains("ТаблицаЗначений<Данные>", text);
+    }
+
+    [Fact]
     public async Task Hover_On_Call_Shows_Signature()
     {
         var h = new LspTestHarness();

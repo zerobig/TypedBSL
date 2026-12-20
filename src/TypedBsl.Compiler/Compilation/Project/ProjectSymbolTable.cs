@@ -136,6 +136,18 @@ public sealed class ProjectSymbolTable
                     return new MapType(k, v);
                 }
 
+                // P2-15a: ТаблицаЗначений<Record> — схема строки (как в
+                // SemanticAnalyzer.ResolveValueTableSchema): Record → ValueTableType,
+                // «Любое»/generic-параметр → динамика.
+                if (name.Equals("ТаблицаЗначений", StringComparison.OrdinalIgnoreCase)
+                    && named.TypeArgsOrEmpty.Count == 1)
+                {
+                    var schema = Resolve(named.TypeArgsOrEmpty[0], currentModule, typeVars);
+                    return schema is RecordType schemaRecord
+                        ? new ValueTableType(schemaRecord)
+                        : new NamedType("ТаблицаЗначений");
+                }
+
                 // P1-5: квалифицированное имя A.Point — прямой lookup в
                 // recordsByQualified (ключи вида "A.Point"). Без этого
                 // "A.Point" уходит в unqualified-поиск и не находится.

@@ -4,6 +4,16 @@
   "description": "TypedBSL language support: hover, completion, diagnostics, navigation, outline, typedbsl.json schema",
   "version": "0.4.2",
   "publisher": "typedbsl",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zerobig/TypedBSL.git",
+    "directory": "vscode-extension"
+  },
+  "homepage": "https://github.com/zerobig/TypedBSL#readme",
+  "bugs": {
+    "url": "https://github.com/zerobig/TypedBSL/issues"
+  },
   "engines": {
     "vscode": "^1.75.0"
   },

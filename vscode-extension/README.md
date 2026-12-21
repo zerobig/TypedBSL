@@ -62,7 +62,7 @@ done
 
 ### Манифест проекта (`typedbsl.json`)
 
-Файл `typedbsl.json` (манифест проекта, см. [корневой README](../README.md) →
+Файл `typedbsl.json` (манифест проекта, см. [корневой README](https://github.com/zerobig/TypedBSL#readme) →
 «Project mode») проверяется JSON-схемой расширения
 (`schemas/typedbsl.schema.json`, подключена через `contributes.jsonValidation`):
 опечатки в именах полей и неизвестные значения `kind` подсвечиваются как ошибки,
@@ -96,7 +96,7 @@ done
 | **CodeLens** | «N использований» над функцией/Record'ом — клик открывает врезку References |
 
 Ограничения навигации (переименование полей в производных схемах, платформенные
-типы, несохранённые модули и т.п.) — в [docs/limitations.md](../docs/limitations.md).
+типы, несохранённые модули и т.п.) — в [docs/limitations.md](https://github.com/zerobig/TypedBSL/blob/main/docs/limitations.md).
 
 ## Настройки
 

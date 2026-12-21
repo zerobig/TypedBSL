@@ -1,8 +1,8 @@
 {
   "name": "typedbsl",
   "displayName": "TypedBSL",
-  "description": "TypedBSL language support: hover, completion, diagnostics, navigation, outline",
-  "version": "0.4.1",
+  "description": "TypedBSL language support: hover, completion, diagnostics, navigation, outline, typedbsl.json schema",
+  "version": "0.4.2",
   "publisher": "typedbsl",
   "engines": {
     "vscode": "^1.75.0"
@@ -54,6 +54,12 @@
         "language": "typedbsl",
         "scopeName": "source.typedbsl",
         "path": "./syntaxes/typedbsl.tmLanguage.json"
+      }
+    ],
+    "jsonValidation": [
+      {
+        "fileMatch": "typedbsl.json",
+        "url": "./schemas/typedbsl.schema.json"
       }
     ]
   },

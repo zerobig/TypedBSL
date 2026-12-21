@@ -1,0 +1,90 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/zerobig/TypedBSL/main/vscode-extension/schemas/typedbsl.schema.json",
+  "title": "Манифест проекта TypedBSL (typedbsl.json)",
+  "description": "Манифест проекта TypedBSL (typedbsl.json в корне проекта): список модулей, путь к выгрузке конфигурации 1С и версия формата. Создаётся командой 'typedbsl --init', правится руками; LSP-сервер перечитывает файл при изменении. Набор полей соответствует ProjectManifest/ModuleEntry — расхождение ловит тест ProjectManifestSchemaTests.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["modules"],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "markdownDescription": "Ссылка на схему файла (для редакторов). На работу `typedbsl` не влияет."
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1,
+      "default": 1,
+      "markdownDescription": "Версия **формата** манифеста (не версии проекта). Поддерживается только `1`: манифест с большим значением — ошибка загрузки («Update typedbsl»). Если поле не указано, считается `1`."
+    },
+    "metadata": {
+      "type": "string",
+      "minLength": 1,
+      "markdownDescription": "Путь к выгрузке конфигурации 1С (каталог с `Configuration.xml`) относительно каталога `typedbsl.json` — например `../Конфигурация`. Если не задан, выгрузка ищется вверх по каталогам от каталога манифеста. Ненайденный путь — предупреждение загрузки, реквизиты метаданных не типизируются.",
+      "examples": ["../Конфигурация", "..\\..\\src\\cf"]
+    },
+    "modules": {
+      "type": "array",
+      "default": [],
+      "markdownDescription": "Модули проекта. Импортов в языке нет: все модули видны друг другу по имени (`Модуль.Ф(...)`), поэтому имена модулей уникальны (без учёта регистра).",
+      "items": { "$ref": "#/definitions/module" }
+    }
+  },
+  "definitions": {
+    "module": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file"],
+      "markdownDescription": "Запись модуля (или внешней декларации) проекта.",
+      "examples": [
+        { "file": "common/Модели.tbsl", "kind": "server-common", "name": "Модели" },
+        { "file": "extern/_JSON.d.tbsl", "name": "_JSON", "external": true }
+      ],
+      "properties": {
+        "file": {
+          "type": "string",
+          "minLength": 1,
+          "markdownDescription": "Путь к файлу модуля (`.tbsl`) или внешней декларации (`.d.tbsl`) относительно `typedbsl.json`. Пишется в POSIX-виде (`common/Модели.tbsl`); разделители `\\` понимаются, но не рекомендуются. Файл должен существовать — иначе ошибка загрузки «Module file not found».",
+          "examples": ["common/Модели.tbsl", "extern/_JSON.d.tbsl"]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "markdownDescription": "Имя модуля в 1С (для декларации — имя общего модуля). Им же идут обращения `Модуль.Ф(...)`. Если поле отсутствует, имя берётся из control comment в самом модуле (`// typedbsl --module-name=Имя`), иначе — ошибка загрузки.",
+          "examples": ["Модели", "_JSON"]
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["server", "client", "server-common", "client-common", "form"],
+          "enumDescriptions": [
+            "Серверный модуль (или модуль формы): директивы `&НаСервере`/`&НаКлиенте` эмитятся, допустимы все контексты. По умолчанию, если поле не указано.",
+            "Клиентский модуль: директивы эмитятся, допустимы все контексты.",
+            "Серверный общий модуль: директивы не эмитятся (платформа их не принимает), разрешён только серверный контекст.",
+            "Клиентский общий модуль: директивы не эмитятся, разрешён только клиентский контекст.",
+            "Модуль формы. После разбора не отличается от `server` — пишется для читаемости, вместе с `config-path`."
+          ],
+          "default": "server",
+          "markdownDescription": "Тип модуля. Если поле отсутствует, берётся из control comment `// typedbsl --module-type=...`, иначе — `server`. Для внешней декларации (`external: true`) не обязателен и на анализ не влияет. Неизвестное значение — ошибка загрузки «Unknown module kind»."
+        },
+        "config-path": {
+          "type": "string",
+          "minLength": 1,
+          "markdownDescription": "Путь объекта конфигурации, которому соответствует модуль формы: `Документ.Заказ.Форма`. Задел на генерацию форм (`kind: form`); сейчас на анализ и кодогенерацию не влияет.",
+          "examples": ["Документ.Заказ.Форма"]
+        },
+        "external": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "`true` — файл является внешней декларацией (`.d.tbsl`): участвует только в типизации (hover, диагностика, completion), в выходные `.bsl` не попадает, тела функций обязаны быть пустыми. Ставится автоматически командой `typedbsl --gen-extern ... --out extern/X.d.tbsl --project typedbsl.json`."
+        },
+        "target": {
+          "type": "string",
+          "minLength": 1,
+          "markdownDescription": "Объект конфигурации, которому соответствует внешняя декларация: `CommonModule.<Имя>`. Резерв — парсится загрузчиком, но пока не используется.",
+          "examples": ["CommonModule._JSON"]
+        }
+      }
+    }
+  }
+}

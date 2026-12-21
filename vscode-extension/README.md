@@ -60,6 +60,16 @@ done
 
 ## Возможности
 
+### Манифест проекта (`typedbsl.json`)
+
+Файл `typedbsl.json` (манифест проекта, см. [корневой README](../README.md) →
+«Project mode») проверяется JSON-схемой расширения
+(`schemas/typedbsl.schema.json`, подключена через `contributes.jsonValidation`):
+опечатки в именах полей и неизвестные значения `kind` подсвечиваются как ошибки,
+поля и значения `kind` дополняются, по hover видно описание поля (с примерами).
+Схема синхронизирована с `ProjectManifest`/`ModuleEntry` — расхождение ловит тест
+`ProjectManifestSchemaTests`.
+
 ### Редактирование
 
 - **Hover** — тип выражения под курсором (с подсветкой слова)

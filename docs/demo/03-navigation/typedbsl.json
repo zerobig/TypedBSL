@@ -1,0 +1,7 @@
+{
+    "version": 1,
+    "modules": [
+        { "file": "Types.tbsl",  "kind": "server-common", "name": "Типы" },
+        { "file": "Report.tbsl", "kind": "server-common", "name": "Отчёт" }
+    ]
+}

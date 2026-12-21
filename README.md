@@ -993,6 +993,8 @@ Inlay hints с типом неявной переменной (`X = 5` → `X: �
 - [Backlog](docs/backlog.md) — план развития
 - [Ограничения](docs/limitations.md) — что не поддерживается и почему
 - [Примеры](examples/) — рабочий пример с Records, generics, лямбдами
+- [Демо](docs/demo/README.md) — сценарии записи GIF (типизация, pattern matching, навигация)
+- [Release notes](docs/release-notes/) — изменения по версиям
 
 ## Ограничения
 

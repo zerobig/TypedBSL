@@ -727,6 +727,17 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
             typeNameSpan = SpanOf(qn);
         }
 
+        // P3-16: generic-аргументы — `Новый ТаблицаЗначений<Данные>(...)`.
+        // Разбираются тем же VisitTypeExpr, что и аннотации.
+        IReadOnlyList<TypeRef>? typeArgs = null;
+        if (context.typeArgs() is { } ta)
+        {
+            var parsed = new List<TypeRef>();
+            foreach (var t in ta.typeExprList().typeExpr())
+                if (Visit(t) is TypeRef tr) parsed.Add(tr);
+            if (parsed.Count > 0) typeArgs = parsed;
+        }
+
         if (context.doCall() is { } dc)
         {
             (args, separators) = ExtractCallArgs(dc);
@@ -737,7 +748,8 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
 
         return new NewExprAst(
             span, typeName, typeExpr, args,
-            TypeNameSpan: typeNameSpan, ArgumentSeparators: separators);
+            TypeNameSpan: typeNameSpan, ArgumentSeparators: separators,
+            TypeArgs: typeArgs);
     }
 
     public override AstNode? VisitTernaryOperator(BSLParser.TernaryOperatorContext context)

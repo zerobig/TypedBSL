@@ -107,3 +107,9 @@ done
 Настройка передаётся серверу в `initializationOptions` при старте и через
 `workspace/didChangeConfiguration` при изменении; уже показанные подсказки
 обновляются при следующей правке/прокрутке (или после перезапуска окна).
+
+## Лицензия
+
+MIT — текст лицензии в [LICENSE](https://github.com/zerobig/TypedBSL/blob/main/vscode-extension/LICENSE)
+(и в корне репозитория: [LICENSE](https://github.com/zerobig/TypedBSL/blob/main/LICENSE)).
+

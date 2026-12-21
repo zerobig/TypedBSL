@@ -366,6 +366,9 @@ internal sealed class NavigationIndexBuilder
 
             case NewExprAst n:
                 AddNewTypeOccurrence(n);
+                // P3-16: `Новый ТаблицаЗначений<Данные>(...)` — аргументы типа ведут
+                // к Record'у, как и аннотация.
+                foreach (var typeArg in n.TypeArgsOrEmpty) WalkTypeRef(typeArg, container);
                 if (n.TypeExpr is not null) WalkExpr(n.TypeExpr, container);
                 foreach (var arg in n.Arguments)
                     if (arg is not null) WalkExpr(arg, container);

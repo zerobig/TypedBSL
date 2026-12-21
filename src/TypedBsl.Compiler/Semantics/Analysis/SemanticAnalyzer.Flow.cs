@@ -860,6 +860,11 @@ public sealed partial class SemanticAnalyzer
         var rt = ResolveRecordType(typeName, scope);
         if (rt is not null)
         {
+            // P3-16: generic-аргументы у Record'а не поддерживаются (generic-поля — P2-10).
+            if (n.TypeArgsOrEmpty.Count > 0)
+                TypeErrorOrWarnOnce(n.TypeNameSpan ?? n.Span,
+                    $"Record '{rt.Name}' не имеет параметров типа.");
+
             // P3-7: хвостовые поля со значением по умолчанию можно не передавать.
             var optionalCount = rt.OptionalFieldCount;
             var required = rt.Fields.Count - optionalCount;
@@ -887,6 +892,13 @@ public sealed partial class SemanticAnalyzer
             return result;
         }
 
+        // P3-16: `Новый ТаблицаЗначений<Данные>()` — тип берётся из generic-аргументов,
+        // как в аннотации: `ТаблицаЗначений<Record>` → ValueTableType,
+        // `Массив<T>` → ArrayType, `Соответствие<K, V>` → MapType.
+        var createdType = n.TypeArgsOrEmpty.Count > 0
+            ? ResolveGenericNewType(n, scope)
+            : new NamedType(typeName);
+
         // Платформенный тип с известным конструктором (platform-overrides.json →
         // types.<Имя>.constructors): проверяем аргументы как у обычного вызова.
         // Без этого аргументы `Новый ОписаниеТипов("Число", Новый КвалификаторыЧисла(...))`
@@ -897,7 +909,45 @@ public sealed partial class SemanticAnalyzer
             foreach (var a in n.Arguments)
                 if (a is not null) TypeOf(a, scope);
 
-        return new NamedType(typeName);
+        return createdType;
+    }
+
+    /// <summary>
+    /// P3-16: <c>Новый X&lt;…&gt;(…)</c> — generic-аргументы конструктора.
+    /// Резолвятся тем же <see cref="ResolveTypeRef"/>, что и аргументы аннотации:
+    /// <c>ТаблицаЗначений&lt;Record&gt;</c> → <see cref="ValueTableType"/>,
+    /// <c>Массив&lt;T&gt;</c> → <see cref="ArrayType"/>, <c>Соответствие&lt;K, V&gt;</c> →
+    /// <see cref="MapType"/>. Параметры типа есть только у этих трёх контейнеров:
+    /// у остальных имён (<c>Новый Point&lt;Число&gt;(1, 2)</c>) — диагностика, результат
+    /// остаётся обычным <c>NamedType</c> (каскада ошибок нет).
+    /// </summary>
+    private Type ResolveGenericNewType(NewExprAst n, Scope scope)
+    {
+        var name = n.TypeName!.ToString();
+        var expected = name.ToLowerInvariant() switch
+        {
+            "таблицазначений" => 1,
+            "массив" => 1,
+            "соответствие" => 2,
+            _ => 0,
+        };
+
+        if (expected == 0)
+        {
+            TypeErrorOrWarnOnce(n.TypeNameSpan ?? n.Span,
+                $"Тип '{name}' не имеет параметров типа: аргументы '<...>' в 'Новый' " +
+                "поддерживаются только у ТаблицаЗначений, Массив и Соответствие.");
+            return new NamedType(name);
+        }
+
+        if (n.TypeArgsOrEmpty.Count != expected)
+        {
+            TypeErrorOrWarnOnce(n.TypeNameSpan ?? n.Span,
+                $"Тип '{name}' ожидает параметров типа: {expected}, передано: {n.TypeArgsOrEmpty.Count}.");
+            return new NamedType(name);
+        }
+
+        return ResolveTypeRef(new NamedTypeRef(n.TypeNameSpan ?? n.Span, n.TypeName!, n.TypeArgs), scope);
     }
 
     /// <summary>

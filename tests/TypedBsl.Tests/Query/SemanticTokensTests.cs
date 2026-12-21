@@ -140,4 +140,29 @@ public class SemanticTokensTests
         Assert.NotNull(type);
         Assert.Equal(SemanticTokens.Type, type!.TokenType);
     }
+
+    [Fact]
+    public void Type_Arg_In_Generic_New_Is_Type_Token()
+    {
+        // P3-16: `Новый ТаблицаЗначений<Данные>()` — и имя контейнера, и
+        // аргумент типа подсвечиваются как type.
+        var tokens = Tokens("""
+        Рекорд Данные(X: Число) КонецРекорда
+
+        Процедура Тест()
+            ТЗ = Новый ТаблицаЗначений<Данные>();
+        КонецПроцедуры
+        """);
+
+        // line 3: "    ТЗ = Новый ТаблицаЗначений<Данные>();"
+        //   ТаблицаЗначений на col 15, Данные на col 31 → type
+        var table = At(tokens, 3, 15);
+        Assert.NotNull(table);
+        Assert.Equal(SemanticTokens.Type, table!.TokenType);
+
+        var arg = At(tokens, 3, 31);
+        Assert.NotNull(arg);
+        Assert.Equal(SemanticTokens.Type, arg!.TokenType);
+        Assert.Equal("Данные".Length, arg.Length);
+    }
 }

@@ -31,5 +31,13 @@ public sealed record NewExprAst(
     ExprAst? TypeExpr,
     IReadOnlyList<ExprAst?> Arguments,
     SourceSpan? TypeNameSpan = null,
-    IReadOnlyList<SourceSpan>? ArgumentSeparators = null) : ExprAst(Span);
+    IReadOnlyList<SourceSpan>? ArgumentSeparators = null,
+    IReadOnlyList<TypeRef>? TypeArgs = null) : ExprAst(Span)
+{
+    /// <summary>
+    /// P3-16: generic-аргументы в <c>Новый</c> — <c>Новый ТаблицаЗначений&lt;Данные&gt;()</c>.
+    /// Резолвятся тем же <c>ResolveTypeRef</c>, что и аргументы аннотации.
+    /// </summary>
+    public IReadOnlyList<TypeRef> TypeArgsOrEmpty => TypeArgs ?? Array.Empty<TypeRef>();
+}
 public sealed record WaitExprAst(SourceSpan Span, ExprAst Operand) : ExprAst(Span);

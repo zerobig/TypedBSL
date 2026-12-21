@@ -93,6 +93,8 @@ public static class SemanticTokens
             case NewExprAst n:
                 // `Новый Запрос` / `Новый СправочникСсылка.Номенклатура(...)`.
                 Add(tokens, n.TypeNameSpan, Type);
+                // P3-16: `Новый ТаблицаЗначений<Данные>(...)` — аргументы типа тоже `type`.
+                foreach (var arg in n.TypeArgsOrEmpty) CollectTypeRef(arg, tokens);
                 break;
 
             case MemberAccessExprAst m:

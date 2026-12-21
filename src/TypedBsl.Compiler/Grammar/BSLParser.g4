@@ -324,7 +324,9 @@ member
         | (IDENTIFIER | globalMethodCall)
         | waitExpression
     );
-newExpression    : NEW_KEYWORD qualifiedName doCall? | NEW_KEYWORD doCall;
+// P3-16: generic-аргументы в `Новый` — `Новый ТаблицаЗначений<Данные>()`,
+// `Новый Массив<Число>()`, `Новый Соответствие<Строка, Число>()`.
+newExpression    : NEW_KEYWORD qualifiedName typeArgs? doCall? | NEW_KEYWORD doCall;
 methodCall       : methodName doCall;
 globalMethodCall : methodName doCall;
 methodName       : IDENTIFIER;

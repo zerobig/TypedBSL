@@ -331,5 +331,26 @@ public class HoverTests
         Assert.NotNull(text);
         Assert.Contains("ОбъектМетаданных.Справочник", text);
     }
+
+    [Fact]
+    public async Task Hover_On_Table_Created_By_Generic_New_Shows_Schema()
+    {
+        // P3-16: схема строки берётся из `Новый ТаблицаЗначений<Данные>()` —
+        // аннотация не нужна.
+        var h = new LspTestHarness();
+        h.Open("""
+        Рекорд Данные(X: Число) КонецРекорда
+
+        Процедура Тест()
+            ТЗ = Новый ТаблицаЗначений<Данные>();
+            ТЗ.Добавить();
+        КонецПроцедуры
+        """);
+        // "ТЗ" в "ТЗ.Добавить()" (LSP 4, 4).
+        var hover = await h.HoverAtAsync(4, 5);
+        var text = hover.Markdown();
+        Assert.NotNull(text);
+        Assert.Contains("ТаблицаЗначений<Данные>", text);
+    }
 }
 

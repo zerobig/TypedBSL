@@ -824,4 +824,128 @@ public class PlatformTypeSemanticTests
         Assert.Empty(diags);
     }
 
+    // ───────────── ОбъектМетаданных (виды объектов метаданных) ─────────────
+
+    [Fact]
+    public void MetadataObject_Kind_Property_Is_Typed()
+    {
+        // В hbk вид записан как «ОбъектМетаданных: Справочник»; в исходнике —
+        // через точку (двоеточие в грамматике недопустимо). Имя: Строка.
+        var diags = Analyze("""
+        Функция F(М: ОбъектМетаданных.Справочник): Строка
+            Возврат М.Имя;
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void MetadataObject_Kind_Method_Is_Typed()
+    {
+        var diags = Analyze("""
+        Функция F(М: ОбъектМетаданных.Документ): Строка
+            Возврат М.ПолноеИмя();
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void MetadataObject_Kind_Wrong_Member_Type_Is_Error()
+    {
+        var diags = Analyze("""
+        Функция F(М: ОбъектМетаданных.Справочник): Число
+            Возврат М.Имя;
+        КонецФункции
+        """);
+        Assert.Contains(diags, d => d.Severity == DiagnosticSeverity.Error);
+    }
+
+    [Fact]
+    public void MetadataObject_Kind_Specific_Member_Is_Typed()
+    {
+        // Реквизиты есть только у вида Справочник; значение — коллекция объектов метаданных.
+        var diags = Analyze("""
+        Процедура Тест(М: ОбъектМетаданных.Справочник)
+            Коллекция: КоллекцияОбъектовМетаданных = М.Реквизиты;
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void MetadataObject_Collection_Element_Is_Metadata_Object()
+    {
+        // КоллекцияОбъектовМетаданных.Получить() в hbk возвращает «ОбъектМетаданных:
+        // ОпределяемыйТип» (вид с таким именем) → общий член Имя типизирован.
+        var diags = Analyze("""
+        Функция F(М: ОбъектМетаданных.Справочник): Строка
+            Возврат М.Реквизиты.Получить(0).Имя;
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void MetadataObject_Kind_Is_Assignable_To_Base()
+    {
+        // Вид совместим с общим типом (ОбъектМетаданных.Справочник ⊑ ОбъектМетаданных).
+        var diags = Analyze("""
+        Процедура Тест(М: ОбъектМетаданных.Справочник)
+            База: ОбъектМетаданных = М;
+            Имя: Строка = База.Имя;
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void MetadataObject_Base_Is_Not_Assignable_To_Kind()
+    {
+        // Обратное сужение неявно запрещено (как в C#/TS) — нужен ТипЗнч-guard.
+        var diags = Analyze("""
+        Процедура Тест(Б: ОбъектМетаданных)
+            М: ОбъектМетаданных.Справочник = Б;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d => d.Severity == DiagnosticSeverity.Error);
+    }
+
+    [Fact]
+    public void MetadataObject_Base_Type_Has_Common_Members()
+    {
+        // Статьи «ОбъектМетаданных» в hbk нет: реестр синтезирует её из членов,
+        // общих для подавляющего большинства видов.
+        var diags = Analyze("""
+        Функция F(Б: ОбъектМетаданных): Строка
+            Возврат Б.ПолноеИмя();
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void MetadataObject_TypeOf_Guard_Narrows_Kind()
+    {
+        // ТипЗнч-guard по виду сужает общий тип до вида.
+        var diags = Analyze("""
+        Функция F(М: ОбъектМетаданных | Неопределено): Строка
+            Если ТипЗнч(М) = Тип("ОбъектМетаданных.Справочник") Тогда
+                Возврат М.Имя;
+            КонецЕсли;
+            Возврат "";
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void MetadataObject_Unknown_Kind_Is_Error()
+    {
+        var diags = Analyze("""
+        Процедура Тест(М: ОбъектМетаданных.НесуществующийВид)
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d => d.Severity == DiagnosticSeverity.Error);
+    }
 }

@@ -149,4 +149,86 @@ public class PlatformTypeRegistryTests
         Assert.False(PlatformTypeRegistry.TryGetValueLibrary("ДопустимыйЗнак", out _));
         Assert.True(PlatformTypeRegistry.IsValueQualifier("ДопустимыйЗнак"));
     }
+
+    // ───────────── ОбъектМетаданных (виды объектов метаданных) ─────────────
+
+    [Fact]
+    public void MetadataObject_Kinds_Are_Short_Names()
+    {
+        // В platform-types.json виды записаны как «ОбъектМетаданных: Справочник» —
+        // двоеточие в синтаксисе TypedBSL недопустимо, в исходнике пишется через
+        // точку: `М: ОбъектМетаданных.Справочник`.
+        var kinds = PlatformTypeRegistry.MetadataObjectKinds;
+        Assert.Equal(70, kinds.Count);
+        Assert.Contains("Справочник", kinds);
+        Assert.Contains("Документ", kinds);
+        Assert.Contains("Форма", kinds);
+        Assert.DoesNotContain(kinds, k => k.Contains(':') || k.Contains('.'));
+    }
+
+    [Fact]
+    public void MetadataObject_Kind_Resolves_By_Source_Spelling()
+    {
+        Assert.True(PlatformTypeRegistry.TryGet("ОбъектМетаданных.Справочник", out var catalog));
+        Assert.Equal("ОбъектМетаданных: Справочник", catalog.Name);
+        Assert.True(catalog.Properties.ContainsKey("Владельцы"));
+        Assert.True(catalog.Methods.ContainsKey("ПолноеИмя"));
+
+        // Ключ реестра (как в JSON) тоже работает: имена из JSON приходят сюда
+        // из MetadataIndex / PlatformFunctionRegistry.
+        Assert.True(PlatformTypeRegistry.TryGet("ОбъектМетаданных: Справочник", out _));
+    }
+
+    [Fact]
+    public void MetadataObject_Unknown_Kind_Is_Not_Found()
+    {
+        Assert.False(PlatformTypeRegistry.TryGet("ОбъектМетаданных.НесуществующийВид", out _));
+        // Вид — одно слово: `ОбъектМетаданных.Справочник.X` — не имя типа.
+        Assert.False(PlatformTypeRegistry.TryGet("ОбъектМетаданных.Справочник.X", out _));
+    }
+
+    [Fact]
+    public void MetadataObject_Base_Is_Synthesized_From_Kinds()
+    {
+        // Статьи «ОбъектМетаданных» в hbk нет — реестр собирает её из членов,
+        // общих для подавляющего большинства видов (2/3 и больше): 5 свойств + 5 методов.
+        Assert.True(PlatformTypeRegistry.TryGet("ОбъектМетаданных", out var baseType));
+
+        Assert.Equal("Строка", baseType.Properties["Имя"]);
+        Assert.True(baseType.Properties.ContainsKey("Синоним"));
+        Assert.True(baseType.Properties.ContainsKey("Комментарий"));
+        Assert.True(baseType.Properties.ContainsKey("ПринадлежностьОбъекта"));
+        Assert.True(baseType.Properties.ContainsKey("ОбъектРасширяемойКонфигурации"));
+
+        Assert.True(baseType.Methods.ContainsKey("ПолноеИмя"));
+        Assert.True(baseType.Methods.ContainsKey("Представление"));
+        Assert.True(baseType.Methods.ContainsKey("Родитель"));
+        Assert.True(baseType.Methods.ContainsKey("РасширениеКонфигурации"));
+        Assert.True(baseType.Methods.ContainsKey("ЕстьИзмененияРасширениямиКонфигурации"));
+
+        Assert.Equal(5, baseType.Properties.Count);
+        Assert.Equal(5, baseType.Methods.Count);
+
+        // Члены конкретных видов в базу не попадают.
+        Assert.False(baseType.Properties.ContainsKey("Владельцы"));
+        Assert.False(baseType.Properties.ContainsKey("Реквизиты"));
+        Assert.False(baseType.Methods.ContainsKey("ПолучитьИменаПредопределенных"));
+    }
+
+    [Fact]
+    public void MetadataObjectTypes_Maps_Two_Spellings()
+    {
+        Assert.Equal("ОбъектМетаданных: Справочник",
+            MetadataObjectTypes.ToRegistryName("ОбъектМетаданных.Справочник"));
+        Assert.Equal("ОбъектМетаданных.Справочник",
+            MetadataObjectTypes.FromRegistryName("ОбъектМетаданных: Справочник"));
+        Assert.Equal("Справочник",
+            MetadataObjectTypes.KindFromRegistryName("ОбъектМетаданных: Справочник"));
+
+        // Не вид: база, соседний тип с тем же префиксом, два сегмента после точки.
+        Assert.Null(MetadataObjectTypes.ToRegistryName("ОбъектМетаданных"));
+        Assert.Null(MetadataObjectTypes.ToRegistryName("ОбъектМетаданныхКонфигурация"));
+        Assert.Null(MetadataObjectTypes.ToRegistryName("ОбъектМетаданных.Справочник.X"));
+        Assert.Null(MetadataObjectTypes.FromRegistryName("ОбъектМетаданныхКонфигурация"));
+    }
 }

@@ -573,4 +573,42 @@ public class CompletionTests
         Assert.Contains("Цвет", labels);
     }
 
+    // ───────────── ОбъектМетаданных (виды объектов метаданных) ─────────────
+
+    [Fact]
+    public async Task Completion_After_MetadataObject_Variable_Returns_Kind_Members()
+    {
+        var h = new LspTestHarness();
+        h.Open("""
+        Процедура Тест(М: ОбъектМетаданных.Справочник)
+            М.
+        КонецПроцедуры
+        """);
+        // `    М.` — 6 символов, cursor после точки (LSP 1, 6).
+        var list = await h.CompletionAtAsync(1, 6);
+        var labels = Labels(list);
+        // Общие члены вида (синтезированы из hbk)...
+        Assert.Contains("Имя", labels);
+        Assert.Contains("ПолноеИмя", labels);
+        // ...и специфичные для вида «Справочник».
+        Assert.Contains("Реквизиты", labels);
+    }
+
+    [Fact]
+    public async Task Completion_After_MetadataObject_Base_Variable_Returns_Common_Members()
+    {
+        var h = new LspTestHarness();
+        h.Open("""
+        Процедура Тест(Б: ОбъектМетаданных)
+            Б.
+        КонецПроцедуры
+        """);
+        // `    Б.` — 6 символов, cursor после точки (LSP 1, 6).
+        var list = await h.CompletionAtAsync(1, 6);
+        var labels = Labels(list);
+        Assert.Contains("Имя", labels);
+        Assert.Contains("ПолноеИмя", labels);
+        // Члены конкретных видов в общий тип не попадают.
+        Assert.DoesNotContain("Реквизиты", labels);
+    }
 }

@@ -129,6 +129,13 @@ public static class TypeConversion
 
     private static Type MapNamed(string name)
     {
+        // Вид объекта метаданных из platform-types.json («ОбъектМетаданных: Справочник»)
+        // → исходниковое написание «ОбъектМетаданных.Справочник»: двоеточие в грамматике
+        // недопустимо, а в системе типов должно быть одно имя (иначе hover/диагностики
+        // покажут не то, что можно написать в коде). См. MetadataObjectTypes.
+        if (MetadataObjectTypes.FromRegistryName(name) is { } metadataKindName)
+            return new NamedType(metadataKindName);
+
         // Шаблонные имена из справочника («СправочникСсылка.<Имя справочника>» и т.п.) —
         // это плейсхолдеры, а не конкретные объекты. Не резолвим их в PlatformType:
         // заодно это разрывает цикл PlatformTypeRegistry.Load → FromName →

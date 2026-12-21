@@ -315,5 +315,21 @@ public class HoverTests
         Assert.NotNull(text);
         Assert.Contains("Картинка", text);
     }
+
+    [Fact]
+    public async Task Hover_On_MetadataObject_Kind_Parameter_Shows_Kind_Type()
+    {
+        var h = new LspTestHarness();
+        h.Open("""
+        Процедура Тест(М: ОбъектМетаданных.Справочник)
+            М.Имя;
+        КонецПроцедуры
+        """);
+        // `    М.Имя;` — `М` на col 4.
+        var hover = await h.HoverAtAsync(1, 4);
+        var text = hover.Markdown();
+        Assert.NotNull(text);
+        Assert.Contains("ОбъектМетаданных.Справочник", text);
+    }
 }
 

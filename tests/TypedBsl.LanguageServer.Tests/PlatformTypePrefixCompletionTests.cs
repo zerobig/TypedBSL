@@ -168,4 +168,27 @@ public class PlatformTypePrefixCompletionTests
         Assert.DoesNotContain("Номенклатура", labels);
         Assert.DoesNotContain("Статусы", labels);
     }
+
+    [Fact]
+    public async Task Completion_After_ОбъектМетаданных_Returns_Kinds()
+    {
+        // Виды объектов метаданных — статический список платформы
+        // (platform-types.json), метаданные проекта не нужны.
+        var h = new LspTestHarness();
+        h.Open("""
+        Функция F()
+            Б: ОбъектМетаданных.
+        КонецФункции
+        """);
+        // "    Б: ОбъектМетаданных." — префикс(7..22) .(23), cursor (24).
+        var list = await h.CompletionAtAsync(1, 24);
+        var labels = Labels(list);
+        Assert.Contains("Справочник", labels);
+        Assert.Contains("Документ", labels);
+        Assert.DoesNotContain(labels, l => l.Contains(':'));
+
+        var catalog = list.Items!.First(i => i.Label == "Справочник");
+        Assert.Equal(CompletionItemKind.Field, catalog.Kind);
+        Assert.Equal("ОбъектМетаданных.Справочник", catalog.Detail);
+    }
 }

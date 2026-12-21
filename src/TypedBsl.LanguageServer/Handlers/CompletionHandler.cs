@@ -4,6 +4,7 @@ using OmniSharp.Extensions.LanguageServer.Protocol.Models;
 using TypedBsl.Compiler;
 using TypedBsl.Compiler.Ast;
 using TypedBsl.Compiler.Semantics;
+using TypedBsl.Compiler.Semantics.Platform;
 using TypedBsl.Compiler.Semantics.Query;
 using TypedBsl.Compiler.Semantics.Types;
 using TypedBsl.Compiler.Semantics.Analysis;
@@ -172,6 +173,14 @@ public sealed class CompletionHandler : CompletionHandlerBase
     {
         var word = WordBeforeDot(source, lspLine, lspCol);
         if (word is null) return Array.Empty<MemberInfo>();
+
+        // `ОбъектМетаданных.|` → виды объектов метаданных (`Справочник`, `Документ`, ...).
+        // Список статический (реестр платформенных типов), метаданные проекта не нужны.
+        if (MetadataObjectTypes.IsBase(word))
+            return PlatformTypeRegistry.MetadataObjectKinds
+                .Select(k => new MemberInfo(
+                    k, new NamedType($"{MetadataObjectTypes.BaseName}.{k}"), MemberKind.Field))
+                .ToList();
 
         var names = _knownNames.GetTypePrefixNames(word);
         if (names is null || names.Count == 0) return Array.Empty<MemberInfo>();

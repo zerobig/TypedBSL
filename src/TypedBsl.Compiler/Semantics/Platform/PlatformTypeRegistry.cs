@@ -50,7 +50,21 @@ public static class PlatformTypeRegistry
     private static readonly Dictionary<string, ValueLibraryInfo> _valueLibraries =
         new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Виды объектов метаданных (<c>Справочник</c>, <c>Документ</c>, ...) в
+    /// порядке JSON. Объявлены до <see cref="_types"/>: <see cref="Load"/> заполняет
+    /// их при инициализации.</summary>
+    private static readonly List<string> _metadataObjectKinds = new();
+
     private static readonly Dictionary<string, PlatformTypeInfo> _types = Load();
+
+    /// <summary>
+    /// Виды объектов метаданных — короткие имена (<c>Справочник</c>, <c>Документ</c>,
+    /// <c>Форма</c>, ...): то, что в исходнике дописывается после
+    /// <c>ОбъектМетаданных.</c>. В реестре вид лежит под ключом
+    /// «<c>ОбъектМетаданных: Справочник</c>», в системе типов — под именем
+    /// <c>ОбъектМетаданных.Справочник</c> (см. <see cref="MetadataObjectTypes"/>).
+    /// </summary>
+    public static IReadOnlyList<string> MetadataObjectKinds => _metadataObjectKinds;
 
     public static bool TryGet(string name, out PlatformTypeInfo type)
     {
@@ -59,6 +73,17 @@ public static class PlatformTypeRegistry
             type = t;
             return true;
         }
+
+        // `ОбъектМетаданных.Справочник` (написание в исходнике) → ключ реестра
+        // «ОбъектМетаданных: Справочник» (MetadataObjectTypes). Одна точка
+        // нормализации — анализатор и LSP ходят сюда же.
+        if (MetadataObjectTypes.ToRegistryName(name) is { } registryName
+            && _types.TryGetValue(registryName, out var kindInfo))
+        {
+            type = kindInfo;
+            return true;
+        }
+
         type = null!;
         return false;
     }
@@ -160,7 +185,109 @@ public static class PlatformTypeRegistry
                 entry.Name, entry.NameEn, entry.Kind ?? "class", methods, props, ctors);
         }
 
+        AddMetadataObjectBase(result);
         ApplyOverrides(result);
+        return result;
+    }
+
+    /// <summary>
+    /// Базовый тип <c>ОбъектМетаданных</c>. Отдельной статьи в hbk для него нет,
+    /// поэтому реестр синтезирует его сам — из членов видов («<c>ОбъектМетаданных:
+    /// Справочник</c>», ...): берутся члены, совпадающие (имя + тип, для методов —
+    /// сигнатура) у подавляющего большинства видов (2/3 и больше).
+    /// Строгое пересечение по всем видам дало бы пустой тип: у статьи
+    /// «<c>ОбъектМетаданных: МетодHTTPСервиса</c>» всего 2 свойства и ни одного
+    /// метода, а 10 общих членов (<c>Имя</c>, <c>Синоним</c>, <c>Комментарий</c>,
+    /// <c>ОбъектРасширяемойКонфигурации</c>, <c>ПринадлежностьОбъекта</c>,
+    /// <c>ПолноеИмя()</c>, <c>Представление()</c>, <c>Родитель()</c>,
+    /// <c>РасширениеКонфигурации()</c>, <c>ЕстьИзмененияРасширениямиКонфигурации()</c>)
+    /// есть у 69 видов из 70; следующий по частоте член встречается лишь у 23.
+    ///
+    /// Если в hbk когда-нибудь появится настоящая статья «ОбъектМетаданных» —
+    /// синтез не выполняется, берётся она.
+    /// </summary>
+    private static void AddMetadataObjectBase(Dictionary<string, PlatformTypeInfo> result)
+    {
+        var kinds = new List<PlatformTypeInfo>();
+        foreach (var (name, info) in result)
+            if (MetadataObjectTypes.IsKindRegistryName(name))
+                kinds.Add(info);
+
+        foreach (var kind in kinds)
+            _metadataObjectKinds.Add(MetadataObjectTypes.KindFromRegistryName(kind.Name)!);
+
+        if (kinds.Count == 0) return;
+        if (result.ContainsKey(MetadataObjectTypes.BaseName)) return;
+
+        // ceil(kinds * 2 / 3): для 70 видов — 47.
+        var minCount = (kinds.Count * 2 + 2) / 3;
+
+        result[MetadataObjectTypes.BaseName] = new PlatformTypeInfo(
+            MetadataObjectTypes.BaseName,
+            "MetadataObject",
+            "class",
+            CommonMethods(kinds, minCount),
+            CommonProperties(kinds, minCount),
+            Array.Empty<PlatformConstructor>());
+    }
+
+    /// <summary>Свойства, совпадающие (имя + тип) минимум у <paramref name="minCount"/> видов.</summary>
+    private static Dictionary<string, string> CommonProperties(
+        IReadOnlyList<PlatformTypeInfo> kinds, int minCount)
+    {
+        var byName = new Dictionary<string, (string Type, int Count)>(StringComparer.OrdinalIgnoreCase);
+        var conflicts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var kind in kinds)
+            foreach (var (name, type) in kind.Properties)
+            {
+                // Wildcard-ключи (`<Имя ...>`) — шаблоны «произвольное имя», а не члены.
+                if (name.Length == 0 || name.Contains('<')) continue;
+                if (conflicts.Contains(name)) continue;
+
+                if (!byName.TryGetValue(name, out var acc))
+                    byName[name] = (type, 1);
+                else if (acc.Type.Equals(type, StringComparison.OrdinalIgnoreCase))
+                    byName[name] = (acc.Type, acc.Count + 1);
+                else
+                {
+                    // Типы разошлись у видов — общим членом быть не может.
+                    conflicts.Add(name);
+                    byName.Remove(name);
+                }
+            }
+
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, (type, count)) in byName)
+            if (count >= minCount) result[name] = type;
+        return result;
+    }
+
+    /// <summary>Методы, совпадающие по сигнатуре минимум у <paramref name="minCount"/> видов.</summary>
+    private static Dictionary<string, PlatformMethod> CommonMethods(
+        IReadOnlyList<PlatformTypeInfo> kinds, int minCount)
+    {
+        var byName = new Dictionary<string, (PlatformMethod Method, int Count)>(
+            StringComparer.OrdinalIgnoreCase);
+        var conflicts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var kind in kinds)
+            foreach (var (name, method) in kind.Methods)
+            {
+                if (conflicts.Contains(name)) continue;
+
+                if (!byName.TryGetValue(name, out var acc))
+                    byName[name] = (method, 1);
+                else if (acc.Method.Signature.Equals(method.Signature, StringComparison.OrdinalIgnoreCase))
+                    byName[name] = (acc.Method, acc.Count + 1);
+                else
+                {
+                    conflicts.Add(name);
+                    byName.Remove(name);
+                }
+            }
+
+        var result = new Dictionary<string, PlatformMethod>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, (method, count)) in byName)
+            if (count >= minCount) result[name] = method;
         return result;
     }
 

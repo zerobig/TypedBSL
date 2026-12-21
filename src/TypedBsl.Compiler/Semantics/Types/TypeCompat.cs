@@ -33,6 +33,16 @@ public static class TypeCompat
             value = vnResolved;
         if (target == value) return true;
 
+        // ОбъектМетаданных: любой вид совместим с общим типом
+        // (`ОбъектМетаданных.Справочник` ⊑ `ОбъектМетаданных`). Обратное неверно:
+        // сужение — только через `ТипЗнч(X) = Тип("ОбъектМетаданных.Справочник")`
+        // (неявное сужение базового типа к виду запрещено — как в C#/TS).
+        if (target is NamedType metadataBase
+            && value is NamedType metadataKind
+            && MetadataObjectTypes.IsBase(metadataBase.QualifiedName)
+            && MetadataObjectTypes.TryGetKind(metadataKind.QualifiedName, out _))
+            return true;
+
         // TypeVar с bound ковариантен своему bound'у:
         //   T: Bound ⊑ Bound
         // Обратное неверно: Bound ⊄ T: Bound (нельзя положить произвольный

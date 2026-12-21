@@ -335,13 +335,5 @@ public sealed class KnownPlatformNames
     private static string NormalizePath(string p) => Path.GetFullPath(p);
     private static string NormalizeRoot(string r) => Path.GetFullPath(r);
 
-    private static void Log(string message)
-    {
-        try
-        {
-            var path = Path.Combine(Path.GetTempPath(), "typedbsl-lsp.log");
-            File.AppendAllText(path, $"{DateTime.Now:HH:mm:ss.fff} KnownNames: {message}\n");
-        }
-        catch { }
-    }
+    private static void Log(string message) => LspLog.Write("KnownNames", message);
 }

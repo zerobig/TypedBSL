@@ -11,6 +11,10 @@ using TypedBsl.Compiler.Extern;
 
 var parsed = ArgumentParser.Parse(args);
 
+// P3-19: --timings — замеры по этапам. Печатаются в stderr по завершении
+// (stdout остаётся чистым: там код BSL или диагностики для --diagnostics-only).
+var timings = parsed.ShowTimings ? new PipelineTimings() : null;
+
 foreach (var w in parsed.Warnings)
     Console.Error.WriteLine($"Предупреждение: {w}");
 
@@ -162,19 +166,20 @@ if (parsed.ProjectPath is not null)
         return 2;
     }
 
-    var result = new ProjectPipeline().Run(parsed.ProjectPath, isStrict: parsed.Strict, lint: parsed.Lint);
+    var result = new ProjectPipeline().Run(
+        parsed.ProjectPath, isStrict: parsed.Strict, lint: parsed.Lint, timings: timings);
 
     if (parsed.DiagnosticsOnly)
     {
         foreach (var d in result.Diagnostics)
             Console.WriteLine($"{SeverityText(d.Severity)} ({d.Span.Line}:{d.Span.Column}): {d.Message}");
-        return result.HasErrors ? 1 : 0;
+        return Finish(result.HasErrors ? 1 : 0);
     }
 
     foreach (var d in result.Diagnostics)
         Console.Error.WriteLine($"{SeverityText(d.Severity)} ({d.Span.Line}:{d.Span.Column}): {d.Message}");
 
-    if (result.HasErrors) return 1;
+    if (result.HasErrors) return Finish(1);
 
     Directory.CreateDirectory(parsed.OutputDir);
 
@@ -217,7 +222,7 @@ if (parsed.ProjectPath is not null)
             "  • Runtime-модули связываются автоматически — в пользовательские модули ничего добавлять не нужно.");
     }
 
-    return 0;
+    return Finish(0);
 }
 
 // ─── Single-file mode ───
@@ -247,13 +252,13 @@ var source = parsed.SourcePath is not null
       КонецФункции
       """;
 
-var parseResult = new BslParserService().Parse(source);
+var parseResult = Measure("Разбор", () => new BslParserService().Parse(source));
 
 if (!parseResult.Success)
 {
     foreach (var e in parseResult.Errors)
         Console.Error.WriteLine($"Ошибка разбора {e}");
-    return 1;
+    return Finish(1);
 }
 
 if (parsed.ShowTree) Console.WriteLine(parseResult.TreeText);
@@ -267,7 +272,7 @@ if (parsed.ShowTokens)
     }
 }
 
-var moduleAst = new AstBuilder().Build(parseResult.Tree);
+var moduleAst = Measure("AST", () => new AstBuilder().Build(parseResult.Tree));
 var pipeline = parsed.Lint
     ? CompilationPipeline.CreateWithLint()
     : CompilationPipeline.CreateDefault();
@@ -275,7 +280,8 @@ var pipelineResult = pipeline
     .Run(moduleAst,
          isStrict: parsed.Strict,
          moduleKind: parsed.ModuleKind,
-         sourceText: source);
+         sourceText: source,
+         timings: timings);
 
 var effectiveKind = pipelineResult.ModuleKind;
 var emitDirectives = !parsed.NoDirectives && effectiveKind.EmitsDirectives();
@@ -285,26 +291,26 @@ if (parsed.DiagnosticsOnly)
     var diagnostics = new List<Diagnostic>(pipelineResult.Diagnostics);
     if (!pipelineResult.HasErrors)
     {
-        var cg = new BslCodeGenerator().Generate(
-            pipelineResult.FinalModule, emitDirectives: emitDirectives);
+        var cg = Measure("Кодогенерация", () => new BslCodeGenerator().Generate(
+            pipelineResult.FinalModule, emitDirectives: emitDirectives));
         diagnostics.AddRange(cg.Diagnostics);
     }
     foreach (var d in diagnostics)
         Console.WriteLine($"{SeverityText(d.Severity)} ({d.Span.Line}:{d.Span.Column}): {d.Message}");
-    return diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error) ? 1 : 0;
+    return Finish(diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error) ? 1 : 0);
 }
 
 foreach (var d in pipelineResult.Diagnostics)
     Console.Error.WriteLine($"{SeverityText(d.Severity)} ({d.Span.Line}:{d.Span.Column}): {d.Message}");
 
-if (pipelineResult.HasErrors) return 1;
+if (pipelineResult.HasErrors) return Finish(1);
 
-var codegen = new BslCodeGenerator().Generate(
-    pipelineResult.FinalModule, emitDirectives: emitDirectives);
+var codegen = Measure("Кодогенерация", () => new BslCodeGenerator().Generate(
+    pipelineResult.FinalModule, emitDirectives: emitDirectives));
 foreach (var d in codegen.Diagnostics)
     Console.Error.WriteLine($"{SeverityText(d.Severity)} ({d.Span.Line}:{d.Span.Column}): {d.Message}");
 
-if (!codegen.Success) return 1;
+if (!codegen.Success) return Finish(1);
 
 if (parsed.OutputPath is not null)
 {
@@ -316,7 +322,7 @@ else
     Console.Write(codegen.Code);
 }
 
-return 0;
+return Finish(0);
 
 // P4-4: строка диагностики в выводе CLI — «Ошибка (5:10): …» / «Предупреждение (5:10): …».
 static string SeverityText(DiagnosticSeverity severity) => severity switch
@@ -325,6 +331,18 @@ static string SeverityText(DiagnosticSeverity severity) => severity switch
     DiagnosticSeverity.Warning => "Предупреждение",
     _ => severity.ToString(),
 };
+
+// P3-19: --timings — таблица замеров по этапам в stderr перед выходом.
+int Finish(int exitCode)
+{
+    if (timings is not null)
+        Console.Error.Write(timings.Format("Время по этапам:"));
+    return exitCode;
+}
+
+// P3-19: замер этапа; без --timings (timings == null) — просто вызов.
+T Measure<T>(string name, Func<T> action)
+    => timings is null ? action() : timings.Measure(name, action);
 
 static string InferModuleName(string path)
 {
@@ -377,6 +395,7 @@ static void PrintHelp()
     Console.WriteLine("  --tree                Напечатать дерево разбора ANTLR (отладка, только один файл)");
     Console.WriteLine("  --tokens              Напечатать токены лексера (отладка, только один файл)");
     Console.WriteLine("  --diagnostics-only    Напечатать диагностики и выйти");
+    Console.WriteLine("  --timings             Время по этапам: разбор -> AST -> проходы -> кодогенерация");
     Console.WriteLine("  --force               Не проверять расширение .tbsl (только один файл)");
     Console.WriteLine("  --version             Напечатать версию и выйти");
     Console.WriteLine("  -h, --help            Показать справку");

@@ -259,8 +259,8 @@ DATETIME: SQUOTE(~['\n\r])*SQUOTE?; // TODO: Честная регулярка
 FLOAT : DIGIT+ '.' DIGIT*;
 STRING: '"' (~[\r\n"] | '""')* '"';
 STRINGSTART: '"' (~["\n\r]| '""')* {_inMultiline = true;};
-STRINGTAIL: {_inMultiline}? BAR (~["\n\r] | '""')* '"' {_inMultiline = false;};
-STRINGPART: {_inMultiline}? BAR (~[\r\n"] | '""')*;
+STRINGTAIL: BAR {_inMultiline}? (~["\n\r] | '""')* '"' {_inMultiline = false;};
+STRINGPART: BAR {_inMultiline}? (~[\r\n"] | '""')*;
 
 // keywords
 PROCEDURE_KEYWORD: 'ПРОЦЕДУРА' | 'PROCEDURE';

@@ -27,6 +27,7 @@ public sealed class DocumentStore
 
     public Entry Set(Uri uri, int version, string source, string? moduleName)
     {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
         var parse = new BslParserService().Parse(source);
 
         // P5-22: AstBuilder терпим к incomplete, но не идеально — на
@@ -47,6 +48,13 @@ public sealed class DocumentStore
 
         var entry = new Entry(version, source, ast, parse.Errors);
         _docs[uri] = entry;
+
+        // P3-19: разбор+AST на большом файле — главный кандидат в «почему
+        // тормозит»: пишем в лог, только если этап заметный.
+        sw.Stop();
+        LspLog.Stage("DocumentStore", "разбор+AST", sw.ElapsedMilliseconds,
+            $"строк: {source.AsSpan().Count('\n') + 1}, версия: {version}, " +
+            $"ошибок разбора: {parse.Errors.Count}");
         return entry;
     }
 

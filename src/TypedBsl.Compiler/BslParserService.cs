@@ -1,4 +1,5 @@
 ﻿using Antlr4.Runtime;
+using Antlr4.Runtime.Atn;
 using Antlr4.Runtime.Tree;
 using TypedBsl.Compiler.Semantics.Analysis;
 
@@ -20,13 +21,10 @@ public sealed class BslParserService
         var input = CharStreams.fromString(source);
         var lexer = new BSLLexer(input);
         var tokens = new CommonTokenStream(lexer);
-        var parser = new BSLParser(tokens);
+        // Токены нужны целиком: разбор может пойти на второй проход (см. ниже).
+        tokens.Fill();
 
-        parser.RemoveErrorListeners();
-        var listener = new CollectingErrorListener();
-        parser.AddErrorListener(listener);
-
-        var tree = parser.file();
+        var (parser, tree, listener) = ParseTwoStage(tokens);
         var treeText = tree.ToStringTree(parser.RuleNames);
 
         // Отдельная диагностика `;`. Грамматика (из 1c-syntax) толерантна к `;`:
@@ -43,6 +41,47 @@ public sealed class BslParserService
         RewriteUnterminatedBlockCommentErrors(source, listener.Errors);
 
         return new ParseResult(tree, tokens, treeText, listener.Errors);
+    }
+
+    // ───────────── Двухстадийный разбор (P3-19) ─────────────
+
+    /// <summary>
+    /// Разбор в два прохода — приём ANTLR «two-stage parsing»: сначала быстрая
+    /// SLL-предикция (без захода в полный контекст), и только если она дала
+    /// ошибки — повторный проход в LL.
+    ///
+    /// Зачем: на валидном коде SLL отвечает на все решения сам, а LL-прогноз
+    /// (fallback с полным контекстом) стоит на порядок дороже. Замер на модуле
+    /// ~3000 строк: решения <c>returnStatement</c> и <c>modifier</c> уходили в
+    /// LL на каждом операторе — разбор занимал ~0.7 с вместо ~0.1 с. Ошибки
+    /// входа (и восстановление после них) по-прежнему считает LL-проход, так
+    /// что тексты диагностик не меняются.
+    /// </summary>
+    private static (BSLParser Parser, BSLParser.FileContext Tree, CollectingErrorListener Listener)
+        ParseTwoStage(CommonTokenStream tokens)
+    {
+        var (parser, listener) = NewParser(tokens, PredictionMode.SLL);
+        var tree = parser.file();
+        if (parser.NumberOfSyntaxErrors == 0)
+            return (parser, tree, listener);
+
+        // SLL не справился: либо вход некорректен, либо решению нужен контекст.
+        // Повторяем в LL — с чистого места в потоке токенов.
+        tokens.Seek(0);
+        var (llParser, llListener) = NewParser(tokens);
+        var llTree = llParser.file();
+        return (llParser, llTree, llListener);
+    }
+
+    private static (BSLParser Parser, CollectingErrorListener Listener) NewParser(
+        CommonTokenStream tokens, PredictionMode? mode = null)
+    {
+        var parser = new BSLParser(tokens);
+        parser.RemoveErrorListeners();
+        var listener = new CollectingErrorListener();
+        parser.AddErrorListener(listener);
+        if (mode is { } m) parser.Interpreter.PredictionMode = m;
+        return (parser, listener);
     }
 
     // ───────────── Незакрытый блочный комментарий (P3-17) ─────────────

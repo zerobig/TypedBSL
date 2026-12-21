@@ -161,4 +161,63 @@ public class ParserServiceTests
         """);
         Assert.True(result.Success, string.Join("; ", result.Errors));
     }
+
+    // ───────────── Двухстадийный разбор (P3-19: SLL → LL) ─────────────
+
+    [Fact]
+    public void Valid_Code_With_Calls_And_Args_Parses_Without_Errors()
+    {
+        // Именно эти конструкции раньше уводили предикцию в LL (см.
+        // BslParserService.ParseTwoStage); SLL-прогон должен их разобрать.
+        var result = new BslParserService().Parse("""
+        Рекорд Запись(Код: Число, Цена: Число, Активен: Булево) КонецРекорда
+
+        Функция Сумма(Строки: Массив<Запись>): Число
+            Отфильтрованные = Строки.Фильтр(с => с.Активен);
+            Возврат Отфильтрованные.Свернуть((Сумма, с) => Сумма + с.Цена, 0);
+        КонецФункции
+        """);
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Empty(result.Errors);
+    }
+
+    [Fact]
+    public void Invalid_Code_Still_Reports_Errors_After_TwoStage_Parse()
+    {
+        // SLL не справился → повторный проход в LL: диагностика обязана остаться.
+        var result = new BslParserService().Parse("""
+        Функция Тест(): Число
+            Возврат 1;
+        """);
+        Assert.False(result.Success);
+        Assert.NotEmpty(result.Errors);
+    }
+
+    [Fact]
+    public void TwoStage_Parse_Reports_Same_Semicolon_Error()
+    {
+        // Пост-проверка `;` идёт уже по финальному дереву (после LL-прохода).
+        var result = new BslParserService().Parse("""
+        Функция Тест()
+            А = 1
+            Б = 2;
+        КонецФункции
+        """);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, e => e.Message.Contains("Пропущен символ ';'"));
+    }
+
+    [Fact]
+    public void TwoStage_Parse_Keeps_Multiline_Strings()
+    {
+        // Предикаты `|`-строк перенесены внутрь правила (P3-19): лексер не
+        // должен потерять многострочные строки.
+        var result = new BslParserService().Parse("""
+        Функция Тест(): Строка
+            Возврат "Первая строка
+            |Вторая строка";
+        КонецФункции
+        """);
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+    }
 }

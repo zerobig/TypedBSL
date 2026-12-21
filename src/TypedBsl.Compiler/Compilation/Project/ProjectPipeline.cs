@@ -17,7 +17,11 @@ namespace TypedBsl.Compiler.Compilation.Project;
 /// </summary>
 public sealed class ProjectPipeline
 {
-    public ProjectPipelineResult Run(string manifestPath, bool isStrict = false, bool lint = false)
+    /// <param name="timings">P3-19: замеры времени по фазам и проходам
+    /// (<c>null</c> — не мерить).</param>
+    public ProjectPipelineResult Run(
+        string manifestPath, bool isStrict = false, bool lint = false,
+        PipelineTimings? timings = null)
     {
         var fullManifestPath = Path.GetFullPath(manifestPath);
         var manifestDir = Path.GetDirectoryName(fullManifestPath)
@@ -36,24 +40,28 @@ public sealed class ProjectPipeline
         var ctx = new ProjectContext(isStrict, manifestDir);
         var allDiags = new List<Diagnostic>();
 
+        // Замер этапа: null-timings — просто вызов (без Stopwatch и аллокаций).
+        T Measure<T>(string name, Func<T> action)
+            => timings is null ? action() : timings.Measure(name, action);
+
         // ─── Phase 1: подготовка ───
 
-        var load = new LoadProjectPass().Run(ctx);
+        var load = Measure("Загрузка проекта", () => new LoadProjectPass().Run(ctx));
         allDiags.AddRange(load.Diagnostics);
         if (HasErrors(load.Diagnostics))
             return new ProjectPipelineResult(Array.Empty<CompiledModule>(), allDiags);
 
-        var metadata = new LoadMetadataPass().Run(ctx);
+        var metadata = Measure("Метаданные", () => new LoadMetadataPass().Run(ctx));
         allDiags.AddRange(metadata.Diagnostics);
         // Metadata — не error, если Configuration.xml нет (single-file/тестовый).
 
-        var runtime = new ValidateRuntimePass().Run(ctx);
+        var runtime = Measure("Проверка runtime", () => new ValidateRuntimePass().Run(ctx));
         allDiags.AddRange(runtime.Diagnostics);
         if (HasErrors(runtime.Diagnostics))
             return new ProjectPipelineResult(Array.Empty<CompiledModule>(), allDiags);
 
 
-        var symbols = new BuildProjectSymbolsPass().Run(ctx);
+        var symbols = Measure("Символы проекта", () => new BuildProjectSymbolsPass().Run(ctx));
         allDiags.AddRange(symbols.Diagnostics);
         if (HasErrors(symbols.Diagnostics))
             return new ProjectPipelineResult(Array.Empty<CompiledModule>(), allDiags);
@@ -68,7 +76,7 @@ public sealed class ProjectPipeline
             // Lint — про корректность тел; у external-декларации тел нет по
             // определению, поэтому её не линтим (иначе: «объявляет возврат, но
             // в теле нет 'Возврат'» на каждой сигнатуре).
-            var (finalAst, comments, moduleDiags) = ProcessModule(m, ctx, lint && !m.External);
+            var (finalAst, comments, moduleDiags) = ProcessModule(m, ctx, lint && !m.External, timings);
             allDiags.AddRange(moduleDiags);
             if (HasErrors(moduleDiags))
                 return new ProjectPipelineResult(Array.Empty<CompiledModule>(), allDiags);
@@ -78,7 +86,8 @@ public sealed class ProjectPipeline
 
         // ─── Phase 3: runtime-модули ───
 
-        var runtimes = RuntimeModuleGenerator.Generate(ctx.Modules, finalAsts);
+        var runtimes = Measure("Runtime-модули",
+            () => RuntimeModuleGenerator.Generate(ctx.Modules, finalAsts));
 
         // ─── Phase 4: codegen ───
 
@@ -87,10 +96,10 @@ public sealed class ProjectPipeline
         // Runtime-модули — плоско в корне вывода
         foreach (var rt in runtimes)
         {
-            var cg = new BslCodeGenerator().Generate(
+            var cg = Measure("Кодогенерация", () => new BslCodeGenerator().Generate(
                 rt.Ast,
                 emitDirectives: false,
-                dispatcherModuleName: null);
+                dispatcherModuleName: null));
             allDiags.AddRange(cg.Diagnostics);
             if (HasErrors(cg.Diagnostics))
                 return new ProjectPipelineResult(compiled, allDiags);
@@ -106,13 +115,13 @@ public sealed class ProjectPipeline
             if (m.External) continue;
 
             var dispatcher = DispatcherFor(m.Kind);
-            var cg = new BslCodeGenerator().Generate(
+            var cg = Measure("Кодогенерация", () => new BslCodeGenerator().Generate(
                 finalAsts[m.Name],
                 emitDirectives: m.Kind.EmitsDirectives(),
                 dispatcherModuleName: dispatcher,
                 comments: moduleComments.TryGetValue(m.Name, out var c)
                     ? c
-                    : CommentAttachments.Empty);
+                    : CommentAttachments.Empty));
             allDiags.AddRange(cg.Diagnostics);
             if (HasErrors(cg.Diagnostics))
                 return new ProjectPipelineResult(compiled, allDiags);
@@ -135,7 +144,7 @@ public sealed class ProjectPipeline
     };
 
     private static (ModuleAst Final, CommentAttachments Comments, IReadOnlyList<Diagnostic> Diags)
-        ProcessModule(ModuleInfo module, ProjectContext project, bool lint)
+        ProcessModule(ModuleInfo module, ProjectContext project, bool lint, PipelineTimings? timings)
     {
         var passCtx = new PassContext(
             project.IsStrict,
@@ -173,6 +182,7 @@ public sealed class ProjectPipeline
                 continue;
 
             PassResult result;
+            var sw = timings is null ? null : System.Diagnostics.Stopwatch.StartNew();
             try
             {
                 result = pass.Run(current, passCtx);
@@ -185,6 +195,10 @@ public sealed class ProjectPipeline
                     $"threw {ex.GetType().Name}: {ex.Message}",
                     DiagnosticSeverity.Error));
                 continue;
+            }
+            finally
+            {
+                if (sw is not null) timings!.Add(pass.Name, sw.ElapsedMilliseconds);
             }
 
             diags.AddRange(result.Diagnostics);

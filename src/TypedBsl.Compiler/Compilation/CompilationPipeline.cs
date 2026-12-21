@@ -1,4 +1,5 @@
-﻿using TypedBsl.Compiler.Ast;
+﻿using System.Diagnostics;
+using TypedBsl.Compiler.Ast;
 using TypedBsl.Compiler.Compilation.Passes;
 using TypedBsl.Compiler.Compilation.Project;
 using TypedBsl.Compiler.Lowering;
@@ -62,13 +63,16 @@ public sealed class CompilationPipeline
         new RewriteHoFBodiesPass(),
     };
 
+    /// <param name="timings">P3-19: куда складывать замеры времени по проходам.
+    /// <c>null</c> — не мерить (обычный путь).</param>
     public PipelineResult Run(
         ModuleAst module,
         bool isStrict = false,
         ModuleKind moduleKind = ModuleKind.Server,
         string? sourceText = null,
         ProjectContext? project = null,
-        string? dispatcherModuleName = null)
+        string? dispatcherModuleName = null,
+        PipelineTimings? timings = null)
     {
         var ctx = new PassContext(
             isStrict, moduleKind, sourceText, project, dispatcherModuleName);
@@ -85,6 +89,7 @@ public sealed class CompilationPipeline
                 continue;
 
             PassResult result;
+            var sw = timings is null ? null : Stopwatch.StartNew();
             try
             {
                 result = pass.Run(current, ctx);
@@ -98,6 +103,10 @@ public sealed class CompilationPipeline
                 // Не break: продолжаем остальные pass'ы (lowering пропустится
                 // из-за Error, но семантические — соберут больше diagnostics).
                 continue;
+            }
+            finally
+            {
+                if (sw is not null) timings!.Add(pass.Name, sw.ElapsedMilliseconds);
             }
 
             allDiagnostics.AddRange(result.Diagnostics);

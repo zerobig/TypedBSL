@@ -59,6 +59,24 @@ public class ArgumentParserTests
     }
 
     [Fact]
+    public void Timings_Flag_Parsed()
+    {
+        // P3-19: замеры по этапам.
+        var r = ArgumentParser.Parse(new[] { "--timings", "f.tbsl" });
+        Assert.Null(r.Error);
+        Assert.True(r.ShowTimings);
+        Assert.Equal("f.tbsl", r.SourcePath);
+    }
+
+    [Fact]
+    public void Timings_Is_Off_ByDefault()
+    {
+        var r = ArgumentParser.Parse(new[] { "f.tbsl" });
+        Assert.Null(r.Error);
+        Assert.False(r.ShowTimings);
+    }
+
+    [Fact]
     public void Version_Flag()
     {
         var r = ArgumentParser.Parse(new[] { "--version" });

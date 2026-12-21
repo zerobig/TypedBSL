@@ -99,13 +99,5 @@ public static class MetadataLoader
         }
     }
 
-    private static void Log(string message)
-    {
-        try
-        {
-            var p = Path.Combine(Path.GetTempPath(), "typedbsl-lsp.log");
-            File.AppendAllText(p, $"{DateTime.Now:HH:mm:ss.fff} MetadataLoader: {message}\n");
-        }
-        catch { }
-    }
+    private static void Log(string message) => LspLog.Write("MetadataLoader", message);
 }

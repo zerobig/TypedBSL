@@ -32,9 +32,17 @@ public sealed class AnalysisCache
 
         if (doc.Ast is null) return null;
 
+        // P3-19: создание провайдера — это семантический анализ всего модуля
+        // (плюс pre-lowering проходы). На файле в тысячи строк именно он
+        // «холодный старт»: без замера не отличить его от разбора.
+        var sw = System.Diagnostics.Stopwatch.StartNew();
         var provider = new TypeInfoProvider(
             doc.Ast, project: project, knownPlatformNames: _knownNames);
+        sw.Stop();
         _cache[uri] = new Entry(doc.Version, provider);
+
+        LspLog.Stage("AnalysisCache", "семантический анализ", sw.ElapsedMilliseconds,
+            $"версия: {doc.Version}, диагностик: {provider.Diagnostics.Count}");
         return provider;
     }
 

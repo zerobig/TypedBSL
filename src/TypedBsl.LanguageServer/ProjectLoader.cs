@@ -63,7 +63,11 @@ public sealed class ProjectLoader
         }
 
         var ctx = new ProjectContext(isStrict: false, configDir);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
         new LoadMetadataPass().Run(ctx);
+        sw.Stop();
+        LspLog.Stage("ProjectLoader", "метаданные (без манифеста)", sw.ElapsedMilliseconds,
+            $"каталог: {configDir}");
         lock (_lock)
         {
             _cache[key] = new CacheEntry(ctx, DateTime.MinValue, -1);
@@ -227,11 +231,19 @@ public sealed class ProjectLoader
 
     private static ProjectContext Load(string manifestPath)
     {
+        // P3-19: загрузка проекта — разбор ВСЕХ модулей манифеста + метаданные
+        // конфигурации + таблица символов. Это второй по величине вклад в
+        // холодный старт LSP после семантического анализа.
+        var sw = System.Diagnostics.Stopwatch.StartNew();
         var manifestDir = Path.GetDirectoryName(manifestPath)!;
         var ctx = new ProjectContext(isStrict: false, manifestDir);
         new LoadProjectPass().Run(ctx);
         new LoadMetadataPass().Run(ctx);
         new BuildProjectSymbolsPass().Run(ctx);
+        sw.Stop();
+
+        LspLog.Stage("ProjectLoader", "загрузка проекта", sw.ElapsedMilliseconds,
+            $"модулей: {ctx.Modules.Count}, метаданные: {ctx.MetadataDirectory ?? "—"}");
         return ctx;
     }
 }

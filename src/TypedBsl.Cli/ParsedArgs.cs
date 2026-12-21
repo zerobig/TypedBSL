@@ -25,4 +25,5 @@ public sealed record ParsedArgs(
     bool ShowHelp,
     IReadOnlyList<string> Warnings,
     string? Error,
-    bool Init = false);
+    bool Init = false,
+    bool ShowTimings = false);

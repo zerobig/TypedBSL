@@ -56,13 +56,16 @@ public sealed class DocumentStore
     public void Remove(Uri uri) => _docs.TryRemove(uri, out _);
 
     /// <summary>
-    /// Cursor внутри line-комментария или строкового литерала.
+    /// Cursor внутри комментария (<c>//</c> или блочного <c>/* … */</c>, P3-17) или
+    /// строкового литерала.
     /// Упрощённо (без multiline `|`-строк — там completion не критичен).
     /// </summary>
     public static bool IsInCommentOrString(string source, int lspLine, int lspCol)
     {
         bool inString = false;
         bool inLineComment = false;
+        bool inBlockComment = false;
+        int blockCommentStar = -1;
         int line = 0;
         int col = 0;
 
@@ -77,6 +80,15 @@ public sealed class DocumentStore
             }
             col++;
 
+            if (inBlockComment)
+            {
+                // `*/` закрывает блочный комментарий; звёздочка открытия `/*` — не закрывает.
+                if (c == '/' && i > 0 && source[i - 1] == '*' && i - 1 > blockCommentStar)
+                {
+                    inBlockComment = false;
+                }
+                continue;
+            }
             if (inLineComment) continue;
             if (inString)
             {
@@ -88,9 +100,16 @@ public sealed class DocumentStore
                 continue;
             }
             if (c == '"') { inString = true; continue; }
+            if (c == '/' && i + 1 < source.Length && source[i + 1] == '*')
+            {
+                inBlockComment = true;
+                blockCommentStar = i + 1;
+                i++; col++;
+                continue;
+            }
             if (c == '/' && i + 1 < source.Length && source[i + 1] == '/') { inLineComment = true; i++; col++; continue; }
         }
 
-        return inString || inLineComment;
+        return inString || inLineComment || inBlockComment;
     }
 }

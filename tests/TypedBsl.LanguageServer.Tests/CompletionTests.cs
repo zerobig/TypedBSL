@@ -196,6 +196,21 @@ public class CompletionTests
     }
 
     [Fact]
+    public async Task Completion_In_BlockComment_Returns_Empty()
+    {
+        // P3-17: блочный комментарий `/* … */` — тоже не место для completion.
+        var h = new LspTestHarness();
+        h.Open("""
+        Функция F()
+            /* X. */
+            Возврат 0;
+        КонецФункции
+        """);
+        var list = await h.CompletionAtAsync(1, 9);
+        Assert.Empty(Labels(list));
+    }
+
+    [Fact]
     public void Diagnostics_Both_ParseError_And_SemanticError()
     {
         var h = new LspTestHarness();

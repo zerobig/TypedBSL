@@ -126,6 +126,17 @@ options { caseInsensitive=true; }
         while (input.LA(k) > 0 && input.LA(k) != '\n' && input.LA(k) != '\r') {
           k++;
         }
+      } else if (c == '/' && input.LA(k + 1) == '*') {
+        // Блочный комментарий `/* … */` (P3-17) — пропускаем целиком: обращение,
+        // перенесённое на следующую строку, может быть отделено от точки им.
+        k += 2;
+        while (input.LA(k) > 0 && !(input.LA(k) == '*' && input.LA(k + 1) == '/')) {
+          k++;
+        }
+        if (input.LA(k) <= 0) {
+          return false;
+        }
+        k += 2;
       } else if (char.IsLetter((char)c) || c == '_') {
         var word = new StringBuilder();
         while (char.IsLetterOrDigit((char)input.LA(k)) || input.LA(k) == '_') {
@@ -185,6 +196,12 @@ options { caseInsensitive=true; }
 // commons
 fragment DIGIT: [0-9];
 LINE_COMMENT: '//' ~[\r\n]* -> channel(HIDDEN);
+// P3-17: блочный комментарий `/* … */`, в т.ч. многострочный. Вложенность не
+// поддерживается — как в C#/TypeScript: блок закрывается первым `*/`.
+// Содержимое (включая переводы строк) — в скрытом канале, поэтому комментарий
+// можно вставить в любое место выражения; в BSL его разворачивает
+// CommentCapturePass (по `//`-строке на строку).
+BLOCK_COMMENT: '/*' .*? '*/' -> channel(HIDDEN);
 WHITE_SPACE: [ \t\f\r\n]+ -> channel(HIDDEN);
 
 // separators
@@ -363,6 +380,7 @@ mode DOT_MODE;
 // Перевод строки и комментарии — для обращения, перенесённого на следующую строку после точки.
 DOT_WHITE_SPACE: WHITE_SPACE -> channel(HIDDEN), type(WHITE_SPACE);
 DOT_LINE_COMMENT: LINE_COMMENT -> channel(HIDDEN), type(LINE_COMMENT);
+DOT_BLOCK_COMMENT: BLOCK_COMMENT -> channel(HIDDEN), type(BLOCK_COMMENT);
 DOT_IDENTIFIER : IDENTIFIER -> type(IDENTIFIER), popMode;
 
 mode PREPROC_DELETE_MODE;
@@ -376,6 +394,7 @@ PREPROC_DELETE_ANY: . -> channel(PREPROC_DELETE_CHANNEL);
 
 mode ASYNC_MODE;
 Async_LINE_COMMENT: LINE_COMMENT -> type(LINE_COMMENT), channel(HIDDEN);
+Async_BLOCK_COMMENT: BLOCK_COMMENT -> type(BLOCK_COMMENT), channel(HIDDEN);
 Async_WHITE_SPACE: WHITE_SPACE -> type(WHITE_SPACE), channel(HIDDEN);
 
 // separators

@@ -22,6 +22,10 @@ namespace TypedBsl.Compiler.Compilation.Passes;
 /// Control comments <c>// typedbsl ...</c> пропускаются — обработаны
 /// <see cref="ControlCommentApplyPass"/>.
 ///
+/// P3-17: блочные комментарии <c>/* … */</c> (<c>BLOCK_COMMENT</c>) разворачиваются
+/// в <c>//</c>-строки (в BSL блочных комментариев нет): одна строка блока — одна
+/// <c>//</c>-строка, ведущие <c>*</c> снимаются.
+///
 /// Первый проход в pipeline: работает на исходном AST до lowering.
 /// Требует <see cref="PassContext.SourceText"/>; если null — no-op.
 /// </summary>
@@ -78,6 +82,16 @@ public sealed class CommentCapturePass : IAstPass
 
             if (nextNode is not { } nn)
             {
+                // P3-17: комментарий внутри выражения (`Возврат 1 + /* к */ 2;`) —
+                // привязываем к объемлющему оператору как ведущий, иначе он
+                // терялся бы с предупреждением.
+                if (TryFindContainer(allSpans, stmtSpans, declSpans, firstLine, firstCol, lastLine)
+                    is { } container)
+                {
+                    Attach(byAnchor, container, block, CommentPlacement.LeadingStatement, container);
+                    continue;
+                }
+
                 diagnostics.Add(new Diagnostic(
                     new SourceSpan(firstLine, block[0].Column, lastLine, 0),
                     $"Блок комментариев в строке {firstLine} не привязан ни к одному узлу AST.",
@@ -104,6 +118,16 @@ public sealed class CommentCapturePass : IAstPass
                 continue;
             }
 
+            // P3-17: тот же приём для комментария внутри выражения, отделённого от
+            // «следующего узла» пустой строкой (`X = А + /* к */ 5;`).
+            if (TryFindContainer(allSpans, stmtSpans, declSpans, firstLine, firstCol, lastLine)
+                is { } inlineContainer)
+            {
+                Attach(byAnchor, inlineContainer, block,
+                    CommentPlacement.LeadingStatement, inlineContainer);
+                continue;
+            }
+
             diagnostics.Add(new Diagnostic(
                 new SourceSpan(firstLine, block[0].Column, lastLine, 0),
                 $"Comment block at line {firstLine} is separated from the next " +
@@ -120,41 +144,98 @@ public sealed class CommentCapturePass : IAstPass
 
     // ───────────── lexer ─────────────
 
-    private static List<(string Text, int Line, int Column)> ReadComments(string source)
+    /// <summary>Комментарий из исходника: готовая <c>//</c>-строка + место в тексте.</summary>
+    private readonly record struct RawComment(string Text, int Line, int Column);
+
+    private static List<RawComment> ReadComments(string source)
     {
         var lexer = new BSLLexer(CharStreams.fromString(source));
         var stream = new CommonTokenStream(lexer);
         stream.Fill();
 
-        var result = new List<(string, int, int)>();
+        var result = new List<RawComment>();
         foreach (var t in stream.GetTokens())
         {
             if (t.Channel != TokenConstants.HiddenChannel) continue;
-            if (t.Type != BSLLexer.LINE_COMMENT) continue;
 
-            var text = t.Text ?? "";
-            if (text.Length == 0) continue;
-            if (text.StartsWith("// typedbsl", StringComparison.Ordinal)) continue;
+            var raw = t.Text ?? "";
+            if (raw.Length == 0) continue;
 
-            result.Add((text, t.Line, t.Column));
+            if (t.Type == BSLLexer.LINE_COMMENT)
+            {
+                if (raw.StartsWith("// typedbsl", StringComparison.Ordinal)) continue;
+                result.Add(new RawComment(raw, t.Line, t.Column));
+                continue;
+            }
+
+            if (t.Type == BSLLexer.BLOCK_COMMENT)
+            {
+                // P3-17: `/* … */` → несколько `//`-строк. Строка последней
+                // `//`-строки — последняя строка блока, иначе «следующий узел
+                // после комментария» считался бы по первой строке и привязка
+                // leading/trailing ломалась.
+                var endLine = t.Line + CountNewlines(raw);
+                var lines = ToLineComments(raw);
+                for (var i = 0; i < lines.Count; i++)
+                    result.Add(new RawComment(
+                        lines[i], Math.Min(t.Line + i, endLine), t.Column));
+            }
         }
         return result;
     }
 
+    private static int CountNewlines(string text)
+    {
+        var count = 0;
+        foreach (var ch in text)
+            if (ch == '\n') count++;
+        return count;
+    }
+
+    /// <summary>
+    /// P3-17: тело блочного комментария → строки <c>// …</c>. Снимаются маркеры
+    /// <c>/*</c>/<c>*/</c>, отступы каждой строки и ведущая <c>*</c> (стиль JSDoc),
+    /// пустые строки по краям отбрасываются, внутренние остаются <c>//</c>.
+    /// </summary>
+    private static List<string> ToLineComments(string raw)
+    {
+        var body = raw;
+        if (body.StartsWith("/*", StringComparison.Ordinal)) body = body[2..];
+        if (body.EndsWith("*/", StringComparison.Ordinal)) body = body[..^2];
+
+        var parts = body.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        var lines = new List<string>(parts.Length);
+        for (var i = 0; i < parts.Length; i++)
+        {
+            var line = parts[i].Trim();
+            // Первая строка продолжает `/*`, последующие могут начинаться с `*`.
+            if (i > 0 && line.StartsWith("*", StringComparison.Ordinal))
+                line = line[1..].TrimStart();
+            lines.Add(line);
+        }
+
+        while (lines.Count > 0 && lines[0].Length == 0) lines.RemoveAt(0);
+        while (lines.Count > 0 && lines[^1].Length == 0) lines.RemoveAt(lines.Count - 1);
+
+        for (var i = 0; i < lines.Count; i++)
+            lines[i] = lines[i].Length == 0 ? "//" : "// " + lines[i];
+
+        return lines;
+    }
+
     // ───────────── grouping ─────────────
 
-    private static List<List<(string Text, int Line, int Column)>> GroupIntoBlocks(
-        List<(string Text, int Line, int Column)> comments)
+    private static List<List<RawComment>> GroupIntoBlocks(List<RawComment> comments)
     {
-        var blocks = new List<List<(string, int, int)>>();
-        List<(string, int, int)>? current = null;
+        var blocks = new List<List<RawComment>>();
+        List<RawComment>? current = null;
         int? prevLine = null;
 
         foreach (var c in comments)
         {
             if (current is null || c.Line > prevLine!.Value + 1)
             {
-                current = new List<(string, int, int)>();
+                current = new List<RawComment>();
                 blocks.Add(current);
             }
             current.Add(c);
@@ -166,7 +247,7 @@ public sealed class CommentCapturePass : IAstPass
     private static void Attach(
         Dictionary<SourceSpan, List<AttachedComment>> map,
         SourceSpan anchor,
-        List<(string Text, int Line, int Column)> block,
+        List<RawComment> block,
         CommentPlacement placement,
         SourceSpan anchorSpan)
     {
@@ -183,6 +264,36 @@ public sealed class CommentCapturePass : IAstPass
                 placement,
                 anchorSpan));
         }
+    }
+
+    /// <summary>
+    /// P3-17: объемлющий statement/declaration для комментария внутри выражения
+    /// (<c>Возврат 1 + /* к */ 2;</c>). Берётся только оператор, начинающийся на
+    /// той же строке, что и комментарий, и самый внутренний из них: иначе
+    /// «хвостовой» комментарий в конце тела функции притянулся бы к самой функции
+    /// и уехал бы в её начало.
+    /// </summary>
+    private static SourceSpan? TryFindContainer(
+        List<SourceSpan> allSpans,
+        HashSet<SourceSpan> stmtSpans,
+        HashSet<SourceSpan> declSpans,
+        int line,
+        int col,
+        int endLine)
+    {
+        SourceSpan? best = null;
+        foreach (var s in allSpans)
+        {
+            if (s.Line != line || s.Column > col) continue;
+            if (!stmtSpans.Contains(s) && !declSpans.Contains(s)) continue;
+            if (s.EndLine < endLine) continue;
+
+            if (best is not { } b
+                || s.Column > b.Column
+                || (s.Column == b.Column && s.EndColumn < b.EndColumn))
+                best = s;
+        }
+        return best;
     }
 
     private static bool IsBeforeFirstDeclaration(ModuleAst module, SourceSpan span)

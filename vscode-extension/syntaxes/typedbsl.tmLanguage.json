@@ -18,6 +18,11 @@
     "comments": {
       "patterns": [
         {
+          "name": "comment.block.typedbsl",
+          "begin": "/\\*",
+          "end": "\\*/"
+        },
+        {
           "name": "comment.line.double-slash.typedbsl",
           "match": "//.*$"
         }

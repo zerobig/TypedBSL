@@ -38,7 +38,92 @@ public sealed class BslParserService
         // `#Использовать` удалена из языка — отдельное понятное сообщение.
         RewriteLegacyUseErrors(source, listener.Errors);
 
+        // P3-17: незакрытый блочный комментарий `/* …` — одно понятное сообщение
+        // вместо каскада ошибок парсера.
+        RewriteUnterminatedBlockCommentErrors(source, listener.Errors);
+
         return new ParseResult(tree, tokens, treeText, listener.Errors);
+    }
+
+    // ───────────── Незакрытый блочный комментарий (P3-17) ─────────────
+
+    /// <summary>
+    /// Незакрытый <c>/*</c>: лексер не находит <c>*/</c> и отдаёт <c>/</c> и <c>*</c>
+    /// обычными токенами, поэтому парсер сообщает про «лишний» оператор и сыпет
+    /// ошибками до конца файла. Заменяем их одной диагностикой в месте открытия.
+    /// </summary>
+    private static void RewriteUnterminatedBlockCommentErrors(string source, List<ParseError> errors)
+    {
+        if (FindUnterminatedBlockComment(source) is not { } open) return;
+        var (line, column) = open;
+
+        errors.RemoveAll(e => e.Line >= line);
+        errors.Add(new ParseError(line, column,
+            "Незакрытый блочный комментарий: нет закрывающего '*/'."));
+    }
+
+    /// <summary>
+    /// Ищет незакрытый <c>/*</c> вне строковых литералов и <c>//</c>-комментариев.
+    /// Возвращает 1-based строку и 0-based колонку открытия.
+    /// </summary>
+    private static (int Line, int Column)? FindUnterminatedBlockComment(string source)
+    {
+        var line = 1;
+        var col = 0;
+        var i = 0;
+        while (i < source.Length)
+        {
+            var c = source[i];
+
+            if (c == '\n') { line++; col = 0; i++; continue; }
+
+            if (c == '"')
+            {
+                // Строковый литерал (в т.ч. многострочный с `|`) — до закрывающей
+                // кавычки; `""` — экранированная кавычка.
+                i++; col++;
+                while (i < source.Length)
+                {
+                    if (source[i] == '\n') { line++; col = 0; i++; continue; }
+                    if (source[i] == '"')
+                    {
+                        if (i + 1 < source.Length && source[i + 1] == '"') { i += 2; col += 2; continue; }
+                        i++; col++;
+                        break;
+                    }
+                    i++; col++;
+                }
+                continue;
+            }
+
+            if (c == '/' && i + 1 < source.Length && source[i + 1] == '/')
+            {
+                while (i < source.Length && source[i] != '\n') { i++; col++; }
+                continue;
+            }
+
+            if (c == '/' && i + 1 < source.Length && source[i + 1] == '*')
+            {
+                var startLine = line;
+                var startCol = col;
+                i += 2; col += 2;
+                var closed = false;
+                while (i < source.Length)
+                {
+                    if (source[i] == '*' && i + 1 < source.Length && source[i + 1] == '/')
+                    {
+                        i += 2; col += 2; closed = true; break;
+                    }
+                    if (source[i] == '\n') { line++; col = 0; i++; continue; }
+                    i++; col++;
+                }
+                if (!closed) return (startLine, startCol);
+                continue;
+            }
+
+            i++; col++;
+        }
+        return null;
     }
 
     // ───────────── `#Использовать` удалена из языка ─────────────

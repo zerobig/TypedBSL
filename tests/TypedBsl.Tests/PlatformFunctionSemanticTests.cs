@@ -32,7 +32,7 @@ public class PlatformFunctionSemanticTests
     {
         var diags = Analyze("СтрДлина(5);");
         Assert.Contains(diags, d =>
-            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Argument 1"));
+            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Аргумент 1"));
     }
 
     [Fact]
@@ -118,7 +118,7 @@ public class PlatformFunctionSemanticTests
     {
         var diags = Analyze("Макс(1, 2, \"x\");");
         Assert.Contains(diags, d =>
-            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Argument 3"));
+            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Аргумент 3"));
     }
 
     [Fact]

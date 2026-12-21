@@ -38,7 +38,7 @@ public class RuntimeCrossModuleTests
 
     private static string N(string s) => s.Replace("\r\n", "\n");
 
-    // ───────────── Cross-module HoF без runtime — ошибка (как раньше) ─────────────
+    // ───────────── Межмодульная функция высшего порядка без runtime — ошибка (как раньше) ─────────────
 
     [Fact]
     public void CrossModule_HoF_Without_Dispatcher_Is_Error()
@@ -60,10 +60,10 @@ public class RuntimeCrossModuleTests
             bAst, isStrict: true, project: ctx, dispatcherModuleName: null);
 
         Assert.Contains(result.Diagnostics, d =>
-            d.Message.Contains("Cross-module HoF"));
+            d.Message.Contains("Межмодульная функция высшего порядка"));
     }
 
-    // ───────────── Cross-module HoF с runtime — OK ─────────────
+    // ───────────── Межмодульная функция высшего порядка с runtime — OK ─────────────
 
     [Fact]
     public void CrossModule_HoF_With_Dispatcher_Compiles()
@@ -86,7 +86,7 @@ public class RuntimeCrossModuleTests
             dispatcherModuleName: GeneratedNames.ServerRuntimeModuleName);
 
         Assert.False(pipeline.HasErrors, string.Join("; ", pipeline.Diagnostics));
-        Assert.DoesNotContain(pipeline.Diagnostics, d => d.Message.Contains("Cross-module HoF"));
+        Assert.DoesNotContain(pipeline.Diagnostics, d => d.Message.Contains("Межмодульная функция высшего порядка"));
     }
 
     [Fact]
@@ -158,10 +158,10 @@ public class RuntimeCrossModuleTests
             GeneratedNames.ServerRuntimeModuleName);
 
         // Ожидаемо: UFCS не сработал → SemanticAnalyzer ругается
-        // «Function 'Преобразовать' in module 'Коллекции' is not exported»
+        // «Function 'Преобразовать' в модуле 'Коллекции' не экспортная»
         Assert.False(result.Success);
         Assert.Contains(result.Diagnostics, d =>
-            d.Message.Contains("'Преобразовать' in module 'Коллекции' is not exported"));
+            d.Message.Contains("'Преобразовать' в модуле 'Коллекции' не экспортная"));
     }
 
     [Fact]

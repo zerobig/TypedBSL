@@ -167,7 +167,7 @@ public class RecordArrayAnnotationTests
             N: Число = Points[0].Z;
         КонецПроцедуры
         """);
-        Assert.Contains(diags, d => d.Message.Contains("has no field 'Z'"));
+        Assert.Contains(diags, d => d.Message.Contains("не имеет поля 'Z'"));
     }
 
     [Fact]

@@ -71,7 +71,7 @@ public class ControlCommentTests
         """);
         Assert.Contains(diags, d =>
             d.Severity == DiagnosticSeverity.Warning &&
-            d.Message.Contains("after the first code element"));
+            d.Message.Contains("после первого элемента кода"));
     }
 
     [Fact]
@@ -82,7 +82,7 @@ public class ControlCommentTests
 
         Функция Тест() КонецФункции
         """);
-        Assert.Contains(diags, d => d.Message.Contains("Unknown control comment key"));
+        Assert.Contains(diags, d => d.Message.Contains("Неизвестный ключ управляющего комментария"));
     }
 
     [Fact]
@@ -94,7 +94,7 @@ public class ControlCommentTests
 
         Функция Тест() КонецФункции
         """);
-        Assert.Contains(diags, d => d.Message.Contains("Duplicate --module-type"));
+        Assert.Contains(diags, d => d.Message.Contains("Повторный --module-type"));
     }
 
     [Fact]

@@ -128,7 +128,7 @@ public class CrossModuleRecordsTests
         });
 
         Assert.Contains(AnalyzeModule(ctx, "B"), d =>
-            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Argument 2"));
+            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Аргумент 2"));
     }
 
     [Fact]
@@ -496,7 +496,7 @@ public class CrossModuleRecordsTests
     public void TrailingDot_FieldAccess_NoIsNotFunction()
     {
         // Trailing dot `X.Поле.` (incomplete) — member access, не вызов: не должно
-        // быть ложной «Record field … is not a function».
+        // быть ложной «Record field … не функция».
         var ctx = MakeProject(new[]
         {
             ("а", """
@@ -525,7 +525,7 @@ public class CrossModuleRecordsTests
         var ast = new AstBuilder().Build(parse.Tree) with { ModuleName = "б" };
         var diags = CompilationPipeline.CreateDefault()
             .Run(ast, isStrict: true, project: ctx).Diagnostics;
-        Assert.DoesNotContain(diags, d => d.Message.Contains("is not a function"));
+        Assert.DoesNotContain(diags, d => d.Message.Contains("не функция"));
     }
 
     [Fact]

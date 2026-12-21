@@ -187,7 +187,7 @@ public class ValueTableSchemaTests
         """);
         var diag = Assert.Single(diags);
         Assert.Equal(DiagnosticSeverity.Error, diag.Severity);
-        Assert.Contains("Cannot assign 'Date' to 'Number'", diag.Message);
+        Assert.Contains("Нельзя присвоить 'Date' в 'Number'", diag.Message);
     }
 
     [Fact]
@@ -257,8 +257,8 @@ public class ValueTableSchemaTests
         """);
         var diag = Assert.Single(diags);
         Assert.Equal(DiagnosticSeverity.Error, diag.Severity);
-        Assert.Contains("expected 'ТаблицаЗначений<Данные>'", diag.Message);
-        Assert.Contains("got 'ТаблицаЗначений<Другие>'", diag.Message);
+        Assert.Contains("ожидается 'ТаблицаЗначений<Данные>'", diag.Message);
+        Assert.Contains("получено 'ТаблицаЗначений<Другие>'", diag.Message);
     }
 
     [Fact]
@@ -323,6 +323,6 @@ public class ValueTableSchemaTests
         var pipeline = CompilationPipeline.CreateDefault().Run(
             ctx.ByName["B"].Ast, isStrict: true, project: ctx);
         var diag = Assert.Single(pipeline.Diagnostics);
-        Assert.Contains("Cannot assign 'Number' to 'String'", diag.Message);
+        Assert.Contains("Нельзя присвоить 'Number' в 'String'", diag.Message);
     }
 }

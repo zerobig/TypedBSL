@@ -884,7 +884,13 @@ public sealed class BslCodeGenerator
         allKeys.AddRange(fields);
         var keyList = "\"" + string.Join(", ", allKeys) + "\"";
 
-        var paramList = string.Join(", ", fields);
+        // P3-7: `Record Point(X: Число, Y: Число = 0)` → `Функция ...(X, Y = 0)`:
+        // значение по умолчанию подставляет сама платформа 1С, если аргумент
+        // не передан (грамматика допускает в defaultValue только константы).
+        var paramList = string.Join(", ", record.Fields.Select(f =>
+            f.DefaultValue is null
+                ? f.Name
+                : $"{f.Name} = {EmitExpr(f.DefaultValue)}"));
         var allArgs = new List<string> { "\"" + qualifiedName + "\"" };
         allArgs.AddRange(fields);
         var argList = string.Join(", ", allArgs);

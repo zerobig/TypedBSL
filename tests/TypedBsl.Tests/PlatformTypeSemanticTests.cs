@@ -211,7 +211,7 @@ public class PlatformTypeSemanticTests
         """);
         Assert.Contains(diags, d =>
             d.Severity == DiagnosticSeverity.Error &&
-            d.Message.Contains("Argument 1"));
+            d.Message.Contains("Аргумент 1"));
     }
 
     [Fact]
@@ -292,8 +292,8 @@ public class PlatformTypeSemanticTests
         """);
         Assert.Contains(diags, d =>
             d.Severity == DiagnosticSeverity.Error &&
-            d.Message.Contains("Argument 1") &&
-            d.Message.Contains("expected 'String'"));
+            d.Message.Contains("Аргумент 1") &&
+            d.Message.Contains("ожидается 'String'"));
     }
 
     [Fact]
@@ -305,7 +305,7 @@ public class PlatformTypeSemanticTests
         КонецПроцедуры
         """);
         Assert.Contains(diags, d =>
-            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Argument 1"));
+            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Аргумент 1"));
     }
 
     [Fact]
@@ -947,5 +947,62 @@ public class PlatformTypeSemanticTests
         КонецПроцедуры
         """);
         Assert.Contains(diags, d => d.Severity == DiagnosticSeverity.Error);
+    }
+
+    // ───────────── A1: неизвестный член вида метаданных ─────────────
+
+    [Fact]
+    public void MetadataObject_Kind_Unknown_Property_Is_Error()
+    {
+        // A1: состав членов вида закрыт (справка 1С) — опечатка ловится.
+        var diags = Analyze("""
+        Процедура Тест(М: ОбъектМетаданных.Справочник)
+            Х = М.НетТакого;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error &&
+            d.Message.Contains("не имеет члена 'НетТакого'"));
+    }
+
+    [Fact]
+    public void MetadataObject_Kind_Unknown_Method_Is_Error()
+    {
+        var diags = Analyze("""
+        Процедура Тест(М: ОбъектМетаданных.Справочник)
+            М.НетТакогоМетода();
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error &&
+            d.Message.Contains("не имеет члена 'НетТакогоМетода'"));
+    }
+
+    [Fact]
+    public void MetadataObject_Base_Unknown_Member_Hints_At_Kind_Narrowing()
+    {
+        var diags = Analyze("""
+        Процедура Тест(Б: ОбъектМетаданных)
+            Х = Б.Реквизиты;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error &&
+            d.Message.Contains("не имеет члена 'Реквизиты'") &&
+            d.Message.Contains("ОбъектМетаданных.Справочник"));
+    }
+
+    [Fact]
+    public void MetadataObject_Unknown_Member_Is_Warning_When_Not_Strict()
+    {
+        var diags = Analyze("""
+        Процедура Тест(М: ОбъектМетаданных.Справочник)
+            Х = М.НетТакого;
+        КонецПроцедуры
+        """, strict: false);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Message.Contains("не имеет члена 'НетТакого'"));
+        Assert.DoesNotContain(diags, d => d.Severity == DiagnosticSeverity.Error);
     }
 }

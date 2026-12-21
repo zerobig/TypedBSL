@@ -673,9 +673,9 @@ public sealed partial class SemanticAnalyzer
             var field = rt.GetField(m.Member);
             if (field is not null) return ApplyFieldNarrowing(field.Type, m, scope);
 
-            var msg = $"Record '{rt.Name}' has no field '{m.Member}'.";
+            var msg = $"Record '{rt.Name}' не имеет поля '{m.Member}'.";
             if (_strict) Error(MemberSpan(m), msg);
-            else Warn(MemberSpan(m), msg + " (non-strict: use --strict to fail on this)");
+            else Warn(MemberSpan(m), msg + NonStrictSuffix);
             return Type.Unknown;
         }
 
@@ -691,7 +691,7 @@ public sealed partial class SemanticAnalyzer
 
             var msg = $"Платформенный тип '{pt.Name}' не имеет поля '{m.Member}'.";
             if (_strict) Error(MemberSpan(m), msg);
-            else Warn(MemberSpan(m), msg + " (non-strict: use --strict to fail on this)");
+            else Warn(MemberSpan(m), msg + NonStrictSuffix);
             return Type.Unknown;
         }
 
@@ -714,6 +714,10 @@ public sealed partial class SemanticAnalyzer
             // (`<CommonPicture>`, `<StyleItem>` в Configuration.xml).
             if (PlatformTypeRegistry.TryGetValueLibrary(platformName, out var library))
                 return ResolveValueLibraryMember(library, m);
+
+            // A1: у видов метаданных состав членов закрыт — опечатка `М.НетТакого`
+            // диагностируется, а не превращается в молчаливый Unknown.
+            ReportUnknownMetadataMember(platformName, m.Member, MemberSpan(m));
         }
 
         if (target is KeyAndValueType kv)
@@ -722,7 +726,7 @@ public sealed partial class SemanticAnalyzer
             if (m.Member.Equals("Значение", StringComparison.OrdinalIgnoreCase)) return kv.Value;
             var msg = $"Тип 'КлючИЗначение' не имеет поля '{m.Member}'.";
             if (_strict) Error(MemberSpan(m), msg);
-            else Warn(MemberSpan(m), msg + " (non-strict: use --strict to fail on this)");
+            else Warn(MemberSpan(m), msg + NonStrictSuffix);
             return Type.Unknown;
         }
 
@@ -738,7 +742,7 @@ public sealed partial class SemanticAnalyzer
         var msg2 = $"Структура не имеет поля '{m.Member}'. " +
                    "Объявите переменную как 'Перем X: Структура' для динамического доступа.";
         if (_strict) Error(MemberSpan(m), msg2);
-        else Warn(MemberSpan(m), msg2 + " (non-strict: use --strict to fail on this)");
+        else Warn(MemberSpan(m), msg2 + NonStrictSuffix);
         return Type.Unknown;
     }
 
@@ -780,6 +784,33 @@ public sealed partial class SemanticAnalyzer
     /// (<c>WebЦвета</c>, <c>Символы</c>) — полный список имён известен, неизвестное
     /// имя диагностируется так же, как неизвестное значение перечисления.
     /// </summary>
+    /// <summary>
+    /// A1: неизвестный член вида метаданных (<c>М.НетТакого</c>) или базового
+    /// типа <c>ОбъектМетаданных</c> — диагностика. У прочих <c>NamedType</c> из
+    /// реестра (<c>Запрос</c>, <c>Массив</c>, <c>Структура</c>) состав открыт
+    /// (реквизиты конфигурации, произвольные ключи), поэтому там неизвестный член
+    /// по-прежнему молчит; у вида метаданных он закрыт: члены берутся из справки
+    /// 1С, а вид, который их не имеет, — это опечатка или неверный вид.
+    ///
+    /// Для базового <c>ОбъектМетаданных</c> членов ещё меньше — только общие для
+    /// видов, поэтому подсказка отсылает к сужению типа.
+    /// </summary>
+    private void ReportUnknownMetadataMember(string platformName, string member, SourceSpan span)
+    {
+        var isBase = MetadataObjectTypes.IsBase(platformName);
+        if (!isBase && !MetadataObjectTypes.TryGetKind(platformName, out _))
+            return;
+
+        var msg = isBase
+            ? $"Тип '{MetadataObjectTypes.BaseName}' не имеет члена '{member}': "
+              + "у него только члены, общие для всех видов. Уточните вид аннотацией "
+              + $"(например, '{MetadataObjectTypes.BaseName}.Справочник')."
+            : $"Вид метаданных '{platformName}' не имеет члена '{member}'.";
+
+        if (_strict) Error(span, msg);
+        else Warn(span, msg + NonStrictSuffix);
+    }
+
     private Type ResolveValueLibraryMember(ValueLibraryInfo library, MemberAccessExprAst m)
     {
         if (library.MetadataKind is null)
@@ -833,8 +864,8 @@ public sealed partial class SemanticAnalyzer
             && ResolveRecordType(recId.Name, scope) is not null)
         {
             Error(c.Span,
-                $"Record '{recId.Name}' must be created via 'Новый {recId.Name}(...)', " +
-                "not called as a function.");
+                $"Record '{recId.Name}' создаётся только через 'Новый {recId.Name}(...)', " +
+                "а не вызовом как функции.");
             foreach (var a in c.Arguments)
                 if (a is not null) TypeOf(a, scope);
             return Type.Unknown;
@@ -965,13 +996,13 @@ public sealed partial class SemanticAnalyzer
                     // вернуть тип поля, а не «Record field … is not a function».
                     if (c.Arguments.Count == 0)
                         return field.Type;
-                    Error(c.Span, $"Record field '{m.Member}' is not a function.");
+                    Error(c.Span, $"Поле '{m.Member}' — не функция, его нельзя вызвать.");
                     return Type.Unknown;
                 }
 
-                var msg = $"Record '{rt.Name}' has no member '{m.Member}'.";
+                var msg = $"Record '{rt.Name}' не имеет члена '{m.Member}'.";
                 if (_strict) Error(c.Span, msg);
-                else Warn(c.Span, msg + " (non-strict: use --strict to fail on this)");
+                else Warn(c.Span, msg + NonStrictSuffix);
                 foreach (var a in c.Arguments)
                     if (a is not null) TypeOf(a, scope);
                 return Type.Unknown;
@@ -1000,7 +1031,7 @@ public sealed partial class SemanticAnalyzer
 
                 var msg = $"Платформенный тип '{platform.Name}' не имеет метода '{m.Member}'.";
                 if (_strict) Error(c.Span, msg);
-                else Warn(c.Span, msg + " (non-strict: use --strict to fail on this)");
+                else Warn(c.Span, msg + NonStrictSuffix);
                 foreach (var a in c.Arguments)
                     if (a is not null) TypeOf(a, scope);
                 return Type.Unknown;
@@ -1019,11 +1050,18 @@ public sealed partial class SemanticAnalyzer
                 // Массив<T>.Получить(i) → T, Соответствие<K,V>.Получить(k) → V.
                 if (TypeUnifier.HasTypeVars(fnType))
                 {
-                    var subst = new Dictionary<string, Type>(StringComparer.Ordinal);
+                    // Незаполненный плейсхолдер (`Массив`/`Соответствие` без параметров)
+                    // → «Любое»: иначе `$Element` утекал в диагностики
+                    // («Нельзя присвоить '$Element' в 'Number'»).
+                    var subst = new Dictionary<string, Type>(StringComparer.Ordinal)
+                    {
+                        ["$Element"] = Type.Unknown,
+                        ["$Key"] = Type.Unknown,
+                        ["$Value"] = Type.Unknown,
+                    };
                     if (objType is ArrayType at) subst["$Element"] = at.Element;
                     else if (objType is MapType mt) { subst["$Key"] = mt.Key; subst["$Value"] = mt.Value; }
-                    if (subst.Count > 0)
-                        fnType = (FunctionType)TypeUnifier.Substitute(fnType, subst);
+                    fnType = (FunctionType)TypeUnifier.Substitute(fnType, subst);
                 }
 
                 // P2-15a: у ТаблицаЗначений<Record> строка и сама таблица — по
@@ -1034,6 +1072,10 @@ public sealed partial class SemanticAnalyzer
 
                 return CheckFunctionCallArgs(fnType, c.Arguments, scope, c.Span);
             }
+
+            // A1: вызов несуществующего метода вида метаданных — ошибка.
+            if (platformName is not null)
+                ReportUnknownMetadataMember(platformName, m.Member, c.Span);
 
             var hasLambdaArg = HasLambdaArg(c);
 
@@ -1066,7 +1108,7 @@ public sealed partial class SemanticAnalyzer
                 {
                     TypeErrorOrWarn(c.Span,
                         $"Лямбда передана в '{m.Member}' на объекте типа '{objType}'. " +
-                        "Cross-module HoF не поддерживается в single-file компиляции. " +
+                        "Межмодульная функция высшего порядка не поддерживается в single-file компиляции. " +
                         "Если '{m.Member}' — интринсик или локальная HoF, используйте " +
                         "прямой вызов 'Метод(Объект, ...)'.");
                 }
@@ -1085,7 +1127,7 @@ public sealed partial class SemanticAnalyzer
             {
                 TypeErrorOrWarn(c.Span,
                     $"Лямбда передана в '{m.Member}' на объекте типа '{objType}'. " +
-                    "Cross-module HoF не поддерживается в single-file компиляции. " +
+                    "Межмодульная функция высшего порядка не поддерживается в single-file компиляции. " +
                     "Если '{m.Member}' — интринсик или локальная HoF, используйте " +
                     "прямой вызов 'Метод(Объект, ...)'.");
                 foreach (var a in c.Arguments)
@@ -1169,7 +1211,7 @@ public sealed partial class SemanticAnalyzer
                 var argActual = TypeOf(arg, scope, argExpected);
                 if (!TypeCompat.IsCompatible(argExpected, argActual))
                     TypeErrorOrWarn(arg.Span,
-                        $"Argument {i + 1}: expected '{argExpected}', got '{argActual}'");
+                        $"Аргумент {i + 1}: ожидается '{argExpected}', получено '{argActual}'.");
             }
             return ft.Return;
         }
@@ -1219,8 +1261,8 @@ public sealed partial class SemanticAnalyzer
             }
 
             TypeErrorOrWarn(arg.Span,
-                $"Argument {i + 1}: type '{argActual}' does not match " +
-                $"generic parameter '{argPattern}'");
+                $"Аргумент {i + 1}: тип '{argActual}' не соответствует " +
+                $"обобщённому параметру '{argPattern}'.");
         }
 
         // Второй проход для отложенных union-параметров.
@@ -1236,11 +1278,11 @@ public sealed partial class SemanticAnalyzer
             var typeVarsInUnion = ((UnionType)argPattern)
                 .Alternatives.OfType<TypeVarType>().Count();
             var message = typeVarsInUnion > 1
-                ? $"Argument {i + 1}: cannot infer from '{argActual}' — " +
-                  $"union '{argPattern}' contains multiple type parameters. " +
-                  "Specify them explicitly or restructure the signature."
-                : $"Argument {i + 1}: type '{argActual}' does not match " +
-                  $"generic parameter '{argPattern}'";
+                ? $"Аргумент {i + 1}: не удаётся вывести тип из '{argActual}' — " +
+                  $"union '{argPattern}' содержит несколько обобщённых параметров. " +
+                  "Укажите их явно или измените сигнатуру."
+                : $"Аргумент {i + 1}: тип '{argActual}' не соответствует " +
+                  $"обобщённому параметру '{argPattern}'.";
             TypeErrorOrWarn(arg.Span, message);
         }
 
@@ -1320,8 +1362,8 @@ public sealed partial class SemanticAnalyzer
                             if (rt is null)
                             {
                                 Error(id.Span,
-                                    $"Argument 2: unknown name '{id.Name}'. " +
-                                    "Expected a Record name or a string literal.");
+                                    $"Аргумент 2: неизвестное имя '{id.Name}'. " +
+                                    "Ожидается имя Record'а или строковый литерал.");
                             }
                             else
                             {
@@ -1345,7 +1387,7 @@ public sealed partial class SemanticAnalyzer
                             var argType = TypeOf(nameArg, scope, Type.String);
                             if (!TypeCompat.IsCompatible(Type.String, argType))
                                 TypeErrorOrWarn(nameArg.Span,
-                                    $"Argument 2: expected 'Строка' or Record name, got '{argType}'");
+                                    $"Аргумент 2: ожидается 'Строка' или имя Record'а, получено '{argType}'.");
                         }
                     }
 
@@ -1438,8 +1480,8 @@ public sealed partial class SemanticAnalyzer
             if (l is TypeVarType || r is TypeVarType)
             {
                 Error(b.Span,
-                    $"Operator '+' requires Number or String operands, " +
-                    $"got '{lEff}' and '{rEff}'");
+                    $"Оператор '+' требует операнды Число или Строка, " +
+                    $"получено '{lEff}' и '{rEff}'.");
             }
             return Type.Unknown;
         }
@@ -1448,8 +1490,8 @@ public sealed partial class SemanticAnalyzer
         if (lEff is PrimitiveType { Kind: PrimitiveKind.Number }
             && rEff is PrimitiveType { Kind: PrimitiveKind.Number })
             return Type.Number;
-        Error(b.Span, $"Operator '{b.Op}' requires Number operands, " +
-                      $"got '{lEff}' and '{rEff}'");
+        Error(b.Span, $"Оператор '{b.Op}' требует операнды Число, " +
+                      $"получено '{lEff}' и '{rEff}'.");
         return Type.Unknown;
     }
 

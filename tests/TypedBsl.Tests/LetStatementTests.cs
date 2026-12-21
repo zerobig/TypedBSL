@@ -150,7 +150,7 @@ public class LetStatementTests
                 isStrict: true)
             .Diagnostics;
 
-        Assert.Contains(diags, d => d.Message.Contains("Duplicate local variable 'X'"));
+        Assert.Contains(diags, d => d.Message.Contains("Дублирующаяся локальная переменная 'X'"));
     }
 
     [Fact]
@@ -170,7 +170,7 @@ public class LetStatementTests
             .Diagnostics;
 
         Assert.Contains(diags, d =>
-            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Cannot assign"));
+            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Нельзя присвоить"));
     }
 
     // ───────────── Regression: LocalVars emission ─────────────

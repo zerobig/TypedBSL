@@ -6,7 +6,8 @@ using TypedBsl.Compiler.Semantics.Analysis;
 namespace TypedBsl.Compiler.Lowering;
 
 /// <summary>
-/// Разворачивает методы Record'ов в helper-функции:
+/// Разворачивает методы Record'ов в helper-функции (или helper-процедуры,
+/// если метод объявлен как <c>Процедура</c> — P3-8):
 ///
 ///   Record Point(X: Число, Y: Число)
 ///       Функция IsOrigin(): Булево

@@ -106,7 +106,7 @@ public class RecordRuntimeTests
         КонецПроцедуры
         """);
         Assert.Contains(diags, d =>
-            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Argument 2"));
+            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Аргумент 2"));
     }
 
     [Fact]
@@ -245,7 +245,7 @@ public class RecordRuntimeTests
     """);
         Assert.Contains(diags, d =>
             d.Severity == DiagnosticSeverity.Error &&
-            d.Message.Contains("Argument 2"));
+            d.Message.Contains("Аргумент 2"));
     }
 
     [Fact]

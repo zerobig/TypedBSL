@@ -65,7 +65,7 @@ public class SemanticAnalyzerTests
     {
         var diags = Analyze("Перем X: Число; X = \"строка\";");
         var d = Assert.Single(diags);
-        Assert.Contains("Cannot assign", d.Message);
+        Assert.Contains("Нельзя присвоить", d.Message);
         Assert.Contains("String", d.Message);
         Assert.Contains("Number", d.Message);
     }
@@ -79,7 +79,7 @@ public class SemanticAnalyzerTests
             F("строка");
             """);
         var d = Assert.Single(diags);
-        Assert.Contains("Argument 1", d.Message);
+        Assert.Contains("Аргумент 1", d.Message);
     }
 
     [Fact]
@@ -87,7 +87,7 @@ public class SemanticAnalyzerTests
     {
         var diags = Analyze("Функция F(): Число Возврат \"строка\"; КонецФункции");
         var d = Assert.Single(diags);
-        Assert.Contains("Return type mismatch", d.Message);
+        Assert.Contains("Тип возвращаемого значения", d.Message);
     }
 
     [Fact]
@@ -99,7 +99,7 @@ public class SemanticAnalyzerTests
             КонецФункции
             Р = Применить((x: Строка) => x, 5);
             """);
-        Assert.Contains(diags, d => d.Message.Contains("Argument 1"));
+        Assert.Contains(diags, d => d.Message.Contains("Аргумент 1"));
     }
 
     [Fact]
@@ -107,7 +107,7 @@ public class SemanticAnalyzerTests
     {
         var diags = Analyze("X = \"abc\" - 5;");
         var d = Assert.Single(diags);
-        Assert.Contains("requires Number", d.Message);
+        Assert.Contains("требует операнды Число", d.Message);
     }
 
     [Fact]
@@ -119,6 +119,6 @@ public class SemanticAnalyzerTests
             F(Новый Структура);
             """);
         // Новый Структура → NamedType("Структура"); не совпадает с "СправочникСсылка.Товары"
-        Assert.Contains(diags, d => d.Message.Contains("Argument 1"));
+        Assert.Contains(diags, d => d.Message.Contains("Аргумент 1"));
     }
 }

@@ -208,7 +208,7 @@ public class CompletionTests
         var doc = h.Store.Get(h.Uri)!;
         var provider = h.Cache.GetOrCreate(h.Uri, doc, null);
         var merged = TypedBsl.LanguageServer.DiagnosticsHandler.MergeDiagnostics(doc, provider);
-        Assert.Contains(merged, d => d.Message.Contains("Unknown type"));
+        Assert.Contains(merged, d => d.Message.Contains("Неизвестный тип"));
         Assert.Contains(merged, d => d.Message.Contains("no viable") || doc.ParseErrors.Count > 0);
     }
 
@@ -278,7 +278,7 @@ public class CompletionTests
         var doc = h.Store.Get(h.Uri)!;
         var provider = h.Cache.GetOrCreate(h.Uri, doc, null);
         var merged = TypedBsl.LanguageServer.DiagnosticsHandler.MergeDiagnostics(doc, provider);
-        Assert.DoesNotContain(merged, d => d.Message.Contains("is not a function"));
+        Assert.DoesNotContain(merged, d => d.Message.Contains("не функция"));
     }
 
     // ───────────── Системные перечисления ─────────────

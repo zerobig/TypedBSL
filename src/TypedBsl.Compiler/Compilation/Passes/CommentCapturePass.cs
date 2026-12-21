@@ -80,7 +80,7 @@ public sealed class CommentCapturePass : IAstPass
             {
                 diagnostics.Add(new Diagnostic(
                     new SourceSpan(firstLine, block[0].Column, lastLine, 0),
-                    $"Comment block at line {firstLine} is not attached to any AST node.",
+                    $"Блок комментариев в строке {firstLine} не привязан ни к одному узлу AST.",
                     DiagnosticSeverity.Warning));
                 continue;
             }

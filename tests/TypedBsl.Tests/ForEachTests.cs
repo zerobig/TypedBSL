@@ -263,7 +263,7 @@ public class ForEachTests
         """);
         Assert.Contains(diags, d =>
             d.Severity == DiagnosticSeverity.Error &&
-            d.Message.Contains("Cannot assign"));
+            d.Message.Contains("Нельзя присвоить"));
     }
 
     [Fact]

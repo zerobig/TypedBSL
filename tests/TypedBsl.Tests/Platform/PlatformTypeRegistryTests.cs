@@ -68,7 +68,7 @@ public class PlatformTypeRegistryTests
         Assert.False(PlatformTypeRegistry.TryGet("НесуществующийТип", out _));
     }
 
-    // ───────────── version 2: Params / NameEn / Signature ─────────────
+    // ───────────── версия typedbsl.json: 2: Params / NameEn / Signature ─────────────
 
     [Fact]
     public void Array_Add_Has_Named_Params()
@@ -230,5 +230,37 @@ public class PlatformTypeRegistryTests
         Assert.Null(MetadataObjectTypes.ToRegistryName("ОбъектМетаданныхКонфигурация"));
         Assert.Null(MetadataObjectTypes.ToRegistryName("ОбъектМетаданных.Справочник.X"));
         Assert.Null(MetadataObjectTypes.FromRegistryName("ОбъектМетаданныхКонфигурация"));
+    }
+
+    // ───────────── «Типы»-описания из справки (проза) ─────────────
+
+    [Fact]
+    public void Prose_Type_Names_From_Help_Become_Unknown()
+    {
+        // В platform-types.json часть «типов» — словесные описания из справки:
+        // «Тип: Произвольный», «Элемент формы», «Тип ключа строки (…)».
+        // Это не имена типов → «Любое» (Unknown), иначе они всплывали
+        // в диагностиках («ожидается 'Тип ключа строки (…)'»).
+        Assert.Equal(TypedBsl.Compiler.Semantics.Types.Type.Unknown, TypeConversion.FromName("Тип: Произвольный"));
+        Assert.Equal(TypedBsl.Compiler.Semantics.Types.Type.Unknown, TypeConversion.FromName("Элемент формы"));
+
+        Assert.True(PlatformTypeRegistry.TryGet("СтрокиДинамическогоСписка", out var rows));
+        var get = rows.Methods["Получить"];
+        Assert.Single(get.Type.Parameters);
+        Assert.Equal(TypedBsl.Compiler.Semantics.Types.Type.Unknown, get.Type.Parameters[0]);
+        Assert.IsType<NamedType>(get.ReturnType);
+
+        Assert.True(PlatformTypeRegistry.TryGet("СписокXDTO", out var list));
+        Assert.Equal(TypedBsl.Compiler.Semantics.Types.Type.Unknown, list.Methods["Получить"].ReturnType);
+    }
+
+    [Fact]
+    public void Placeholder_Type_Names_Are_Not_Treated_As_Prose()
+    {
+        // Шаблоны (`СправочникСсылка.&lt;Имя справочника&gt;`) содержат пробелы
+        // внутри плейсхолдера, но прозой не считаются — иначе сломалась бы
+        // специализация фабрики (`PlatformTypeFactory`).
+        Assert.Equal("СправочникСсылка.&lt;Имя справочника&gt;",
+            TypeConversion.FromName("СправочникСсылка.&lt;Имя справочника&gt;").ToString());
     }
 }

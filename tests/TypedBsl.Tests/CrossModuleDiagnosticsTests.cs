@@ -28,7 +28,7 @@ public class CrossModuleDiagnosticsTests
             Возврат Отдел.МаксимальныйПоТ(s => -s.Age);
         КонецФункции
         """);
-        var d = diags.Single(x => x.Message.Contains("Cross-module HoF"));
+        var d = diags.Single(x => x.Message.Contains("Межмодульная функция высшего порядка"));
         Assert.Equal(DiagnosticSeverity.Warning, d.Severity);
     }
 
@@ -42,7 +42,7 @@ public class CrossModuleDiagnosticsTests
         КонецФункции
         """, strict: true);
         Assert.Contains(diags, d =>
-            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Cross-module HoF"));
+            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Межмодульная функция высшего порядка"));
     }
 
     [Fact]
@@ -107,7 +107,7 @@ public class CrossModuleDiagnosticsTests
         P.Метод(x => x);
     КонецПроцедуры
     """);
-        Assert.Contains(diags, d => d.Message.Contains("Cross-module HoF"));
+        Assert.Contains(diags, d => d.Message.Contains("Межмодульная функция высшего порядка"));
     }
 
     [Fact]
@@ -133,7 +133,7 @@ public class CrossModuleDiagnosticsTests
         P.Свойство("Name", x => x);
     КонецПроцедуры
     """, strict: true);
-        Assert.DoesNotContain(diags, d => d.Message.Contains("Cross-module HoF"));
+        Assert.DoesNotContain(diags, d => d.Message.Contains("Межмодульная функция высшего порядка"));
     }
 
     [Fact]

@@ -167,7 +167,7 @@ public class RecordMethodTests
             Q = P.Unknown();
         КонецПроцедуры
         """);
-        Assert.Contains(diags, d => d.Message.Contains("has no member 'Unknown'"));
+        Assert.Contains(diags, d => d.Message.Contains("не имеет члена 'Unknown'"));
     }
 
     // ───────────── Inter-method calls ─────────────
@@ -232,7 +232,7 @@ public class RecordMethodTests
         КонецРекорда
         """);
         Assert.Contains(diags, d =>
-            d.Message.Contains("used both as field and method"));
+            d.Message.Contains("занято и полем, и методом"));
     }
 
     [Fact]
@@ -246,7 +246,7 @@ public class RecordMethodTests
         КонецРекорда
         """);
         Assert.Contains(diags, d =>
-            d.Message.Contains("Generic methods in Records"));
+            d.Message.Contains("Обобщённые методы в Record'ах"));
     }
 
     // ───────────── Nominal + methods ─────────────

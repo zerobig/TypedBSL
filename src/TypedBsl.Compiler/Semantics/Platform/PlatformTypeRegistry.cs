@@ -331,7 +331,9 @@ public static class PlatformTypeRegistry
     /// <summary>
     /// Плейсхолдеры generic-методов контейнера (<c>$Element</c>, <c>$Key</c>,
     /// <c>$Value</c>) → фактические типы из <paramref name="containerType"/>.
-    /// Для не-контейнеров — пустой словарь.
+    /// У непараметризованных контейнеров (<c>Массив</c>, <c>Соответствие</c>)
+    /// плейсхолдеры → «Любое» (как и в семантике — см. <c>TypeOfCall</c>), а не
+    /// остаются в подсказке как <c>$Element</c>. Для не-контейнеров — пустой словарь.
     /// </summary>
     public static Dictionary<string, Type> GetContainerSubstitutions(Type containerType)
         => containerType switch
@@ -345,6 +347,17 @@ public static class PlatformTypeRegistry
                 ["$Key"] = mt.Key,
                 ["$Value"] = mt.Value,
             },
+            NamedType nt when nt.QualifiedName.Equals("Массив", StringComparison.OrdinalIgnoreCase)
+                => new Dictionary<string, Type>(StringComparer.Ordinal)
+                {
+                    ["$Element"] = Type.Unknown,
+                },
+            NamedType nt2 when nt2.QualifiedName.Equals("Соответствие", StringComparison.OrdinalIgnoreCase)
+                => new Dictionary<string, Type>(StringComparer.Ordinal)
+                {
+                    ["$Key"] = Type.Unknown,
+                    ["$Value"] = Type.Unknown,
+                },
             _ => new Dictionary<string, Type>(StringComparer.Ordinal),
         };
 

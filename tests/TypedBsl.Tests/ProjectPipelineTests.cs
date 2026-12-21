@@ -281,7 +281,7 @@ public class ProjectPipelineTests
 
         var result = new ProjectPipeline().Run(p.ManifestPath);
         Assert.True(result.HasErrors);
-        Assert.Contains(result.Diagnostics, d => d.Message.Contains("empty body"));
+        Assert.Contains(result.Diagnostics, d => d.Message.Contains("пустое тело"));
     }
 
     [Fact]
@@ -301,7 +301,7 @@ public class ProjectPipelineTests
 
         var result = new ProjectPipeline().Run(p.ManifestPath);
         Assert.True(result.HasErrors);
-        Assert.Contains(result.Diagnostics, d => d.Message.Contains("top-level statements"));
+        Assert.Contains(result.Diagnostics, d => d.Message.Contains("верхнего уровня"));
     }
 
     [Fact]
@@ -508,7 +508,7 @@ public class ProjectPipelineTests
 
         var result = new ProjectPipeline().Run(p.ManifestPath);
         Assert.True(result.HasErrors);
-        Assert.Contains(result.Diagnostics, d => d.Message.Contains("Cross-module HoF"));
+        Assert.Contains(result.Diagnostics, d => d.Message.Contains("Межмодульная функция высшего порядка"));
     }
 
     [Fact]
@@ -516,7 +516,7 @@ public class ProjectPipelineTests
     {
         var result = new ProjectPipeline().Run("/tmp/nonexistent-manifest-xxx/typedbsl.json");
         Assert.True(result.HasErrors);
-        Assert.Contains(result.Diagnostics, d => d.Message.Contains("Manifest not found"));
+        Assert.Contains(result.Diagnostics, d => d.Message.Contains("Манифест не найден"));
     }
 
     [Fact]
@@ -642,7 +642,7 @@ public class ProjectPipelineTests
         Assert.True(result.HasErrors);
         Assert.Contains(result.Diagnostics, d =>
             d.Severity == DiagnosticSeverity.Error &&
-            d.Message.Contains("reserved for the runtime"));
+            d.Message.Contains("зарезервировано за runtime"));
     }
 
     [Fact]

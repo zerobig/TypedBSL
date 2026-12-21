@@ -77,23 +77,33 @@ public sealed partial class SemanticAnalyzer
     // ───────────── Правило 3: объявлен тип возврата, но нет Возврат ─────────────
 
     /// <summary>
-    /// <c>Функция А3(В): Число</c> без <c>Возврат</c> — в 1С такая функция «провалится»
-    /// в конец и вернёт <c>Неопределено</c>, нарушив объявленный тип. Severity: Error
-    /// (soundness). Не срабатывает, если <c>Неопределено</c>/<c>Null</c> совместимы
-    /// с типом возврата (тогда падение в конец корректно).
+    /// <c>Функция А3(В): Число</c> без <c>Возврат</c> (или с <c>Возврат</c> не во всех
+    /// ветках) — в 1С такая функция «провалится» в конец и вернёт <c>Неопределено</c>,
+    /// нарушив объявленный тип. Severity: Error (soundness). Не срабатывает, если
+    /// <c>Неопределено</c>/<c>Null</c> совместимы с типом возврата (тогда падение
+    /// в конец корректно).
     ///
-    /// Упрощение: ловит «нет ни одного Возврат в теле». Полный control-flow
-    /// «не все ветки возвращают» — отдельная задача (см. backlog).
+    /// P4-14b: проверка control-flow — <see cref="AllPathsReturn"/> (учтены ветки
+    /// <c>Если</c>/<c>ИначеЕсли</c>/<c>Иначе</c>, <c>Попытка</c> и
+    /// <c>ВызватьИсключение</c>). Циклы считаются «могут не выполниться»: даже
+    /// <c>Пока Истина Цикл Возврат ... КонецЦикла</c> без выхода не считается
+    /// терминатором (в 1С такой цикл — почти всегда ошибка, и требовать от
+    /// анализатора его доказательства не стоит).
     /// </summary>
     private void CheckMissingReturn(FuncDeclAst f, Type returnType)
     {
         if (!f.IsFunction || f.ReturnType is null) return;
         if (IsCompatible(returnType, Type.Undefined)) return;   // nullable — ок
-        if (ContainsReturn(f.Body)) return;
+        if (AllPathsReturn(f.Body)) return;
 
-        Error(f.Span,
-            $"Функция объявляет возврат '{returnType}', но в теле нет 'Возврат'. " +
-            "В 1С она вернёт 'Неопределено'.");
+        if (!ContainsReturn(f.Body))
+            Error(f.Span,
+                $"Функция объявляет возврат '{returnType}', но в теле нет 'Возврат'. " +
+                "В 1С она вернёт 'Неопределено'.");
+        else
+            Error(f.Span,
+                $"Функция объявляет возврат '{returnType}', но не все ветки выполнения " +
+                "завершаются 'Возврат'. В 1С такой путь вернёт 'Неопределено'.");
     }
 
     /// <summary>
@@ -135,6 +145,40 @@ public sealed partial class SemanticAnalyzer
             if (ContainsReturn(stmt, requireValue)) return true;
         return false;
     }
+
+    /// <summary>
+    /// P4-14b: все пути выполнения блока завершаются <c>Возврат</c> или
+    /// <c>ВызватьИсключение</c> (то есть блок не может «провалиться» в конец).
+    ///
+    /// Учитываются: ветвление с полным набором веток (<c>Если … ИначеЕсли … Иначе</c>,
+    /// все ветки — терминаторы), <c>Попытка … Исключение</c> (терминатор —
+    /// если терминатор в обеих частях: нормальный путь и путь обработки ошибки),
+    /// линейный блок (перебор до первого терминатора), метка с телом.
+    ///
+    /// Не учитываются (считаются «может не завершиться»): циклы любой формы
+    /// (даже <c>Пока Истина</c>), вызовы методов, <c>Возврат;</c> без значения
+    /// в процедуре. Консервативно в сторону «не доказано» — лучше лишняя
+    /// диагностика «не все ветки возвращают», чем пропущенный <c>Неопределено</c>.
+    /// </summary>
+    private static bool AllPathsReturn(BlockStmtAst block)
+    {
+        foreach (var stmt in block.Statements)
+            if (TerminatesFlow(stmt)) return true;
+        return false;
+    }
+
+    private static bool TerminatesFlow(StmtAst stmt) => stmt switch
+    {
+        ReturnStmtAst or RaiseStmtAst => true,
+        BlockStmtAst b => AllPathsReturn(b),
+        IfStmtAst i => i.ElseBody is not null
+                       && AllPathsReturn(i.ThenBody)
+                       && i.ElseIfs.All(e => AllPathsReturn(e.Body))
+                       && AllPathsReturn(i.ElseBody),
+        TryStmtAst t => AllPathsReturn(t.TryBody) && AllPathsReturn(t.ExceptBody),
+        LabelStmtAst l => l.Inner is not null && TerminatesFlow(l.Inner),
+        _ => false,
+    };
 
     private static bool ContainsReturn(StmtAst stmt, bool requireValue = false) => stmt switch
     {
@@ -194,7 +238,8 @@ public sealed partial class SemanticAnalyzer
                 WalkBlock(i.ThenBody, loopDepth);
                 foreach (var (_, body) in i.ElseIfs) WalkBlock(body, loopDepth);
                 if (i.ElseBody is not null) WalkBlock(i.ElseBody, loopDepth);
-                return false;
+                // P4-14b: если все ветки — терминаторы, код после `Если` недостижим.
+                return TerminatesFlow(i);
 
             case WhileStmtAst w:
                 WalkBlock(w.Body, loopDepth + 1);
@@ -211,7 +256,8 @@ public sealed partial class SemanticAnalyzer
             case TryStmtAst t:
                 WalkBlock(t.TryBody, loopDepth);
                 WalkBlock(t.ExceptBody, loopDepth);
-                return false;
+                // P4-14b: терминатор в обеих частях → код после `Попытка` недостижим.
+                return TerminatesFlow(t);
 
             case LabelStmtAst l:
                 return l.Inner is not null && WalkStmt(l.Inner, loopDepth);

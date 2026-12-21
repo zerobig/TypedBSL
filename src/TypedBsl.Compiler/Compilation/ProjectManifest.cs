@@ -47,7 +47,7 @@ public sealed class ProjectManifest
 
     public static ProjectManifest Parse(string json)
         => JsonSerializer.Deserialize<ProjectManifest>(json, Options)
-           ?? throw new InvalidOperationException("Manifest is empty.");
+           ?? throw new InvalidOperationException("Манифест пуст.");
 
     public static ProjectManifest Load(string path)
         => Parse(File.ReadAllText(path));
@@ -90,8 +90,8 @@ public sealed class ProjectManifest
             m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase));
         if (conflict is not null)
             throw new InvalidOperationException(
-                $"Module name '{name}' is already declared in typedbsl.json " +
-                $"(file: '{conflict.File}'). Имя внешней декларации должно совпадать " +
+                $"Имя модуля '{name}' уже объявлено в typedbsl.json " +
+                $"(файл: '{conflict.File}'). Имя внешней декларации должно совпадать " +
                 "с именем общего модуля в 1С (`<name>.Метод(...)`).");
 
         Modules.Add(new ModuleEntry

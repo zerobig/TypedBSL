@@ -27,7 +27,7 @@ public class UnknownTypesTests
         """);
         Assert.Contains(diags, d =>
             d.Severity == DiagnosticSeverity.Error &&
-            d.Message.Contains("Unknown type") && d.Message.Contains("Абракадабра"));
+            d.Message.Contains("Неизвестный тип") && d.Message.Contains("Абракадабра"));
     }
 
     [Fact]
@@ -40,7 +40,7 @@ public class UnknownTypesTests
         """);
         Assert.Contains(diags, d =>
             d.Severity == DiagnosticSeverity.Error &&
-            d.Message.Contains("Unknown type"));
+            d.Message.Contains("Неизвестный тип"));
     }
 
     [Fact]
@@ -53,7 +53,7 @@ public class UnknownTypesTests
         """);
         Assert.Contains(diags, d =>
             d.Severity == DiagnosticSeverity.Error &&
-            d.Message.Contains("Unknown type"));
+            d.Message.Contains("Неизвестный тип"));
     }
 
     [Fact]
@@ -66,7 +66,7 @@ public class UnknownTypesTests
         """);
         Assert.Contains(diags, d =>
             d.Severity == DiagnosticSeverity.Error &&
-            d.Message.Contains("Unknown type"));
+            d.Message.Contains("Неизвестный тип"));
     }
 
     [Fact]
@@ -79,7 +79,7 @@ public class UnknownTypesTests
         """);
         Assert.Contains(diags, d =>
             d.Severity == DiagnosticSeverity.Error &&
-            d.Message.Contains("Unknown type"));
+            d.Message.Contains("Неизвестный тип"));
     }
 
     [Fact]
@@ -92,7 +92,7 @@ public class UnknownTypesTests
         """);
         Assert.Contains(diags, d =>
             d.Severity == DiagnosticSeverity.Error &&
-            d.Message.Contains("Unknown type") && d.Message.Contains("Абракадабра"));
+            d.Message.Contains("Неизвестный тип") && d.Message.Contains("Абракадабра"));
     }
 
     [Fact]
@@ -121,7 +121,7 @@ public class UnknownTypesTests
             Возврат '20240101';
         КонецФункции
         """);
-        Assert.DoesNotContain(diags, d => d.Message.Contains("Unknown type"));
+        Assert.DoesNotContain(diags, d => d.Message.Contains("Неизвестный тип"));
     }
 
     [Fact]
@@ -132,7 +132,7 @@ public class UnknownTypesTests
             Возврат 0;
         КонецФункции
         """);
-        Assert.DoesNotContain(diags, d => d.Message.Contains("Unknown type"));
+        Assert.DoesNotContain(diags, d => d.Message.Contains("Неизвестный тип"));
     }
 
     [Fact]
@@ -143,7 +143,7 @@ public class UnknownTypesTests
             Возврат 0;
         КонецФункции
         """);
-        Assert.DoesNotContain(diags, d => d.Message.Contains("Unknown type"));
+        Assert.DoesNotContain(diags, d => d.Message.Contains("Неизвестный тип"));
     }
 
     [Fact]
@@ -154,7 +154,7 @@ public class UnknownTypesTests
             Возврат 0;
         КонецФункции
         """);
-        Assert.DoesNotContain(diags, d => d.Message.Contains("Unknown type"));
+        Assert.DoesNotContain(diags, d => d.Message.Contains("Неизвестный тип"));
     }
 
     [Fact]
@@ -165,7 +165,7 @@ public class UnknownTypesTests
             Возврат 0;
         КонецФункции
         """);
-        Assert.DoesNotContain(diags, d => d.Message.Contains("Unknown type"));
+        Assert.DoesNotContain(diags, d => d.Message.Contains("Неизвестный тип"));
     }
 
     [Fact]
@@ -178,7 +178,7 @@ public class UnknownTypesTests
             Возврат P.X;
         КонецФункции
         """);
-        Assert.DoesNotContain(diags, d => d.Message.Contains("Unknown type"));
+        Assert.DoesNotContain(diags, d => d.Message.Contains("Неизвестный тип"));
     }
 
     [Fact]
@@ -189,7 +189,7 @@ public class UnknownTypesTests
             Возврат X;
         КонецФункции
         """);
-        Assert.DoesNotContain(diags, d => d.Message.Contains("Unknown type"));
+        Assert.DoesNotContain(diags, d => d.Message.Contains("Неизвестный тип"));
     }
 
     [Fact]
@@ -200,7 +200,7 @@ public class UnknownTypesTests
             Возврат 0;
         КонецФункции
         """);
-        Assert.DoesNotContain(diags, d => d.Message.Contains("Unknown type"));
+        Assert.DoesNotContain(diags, d => d.Message.Contains("Неизвестный тип"));
     }
 
     [Fact]
@@ -211,7 +211,7 @@ public class UnknownTypesTests
             Возврат 0;
         КонецФункции
         """);
-        Assert.DoesNotContain(diags, d => d.Message.Contains("Unknown type"));
+        Assert.DoesNotContain(diags, d => d.Message.Contains("Неизвестный тип"));
     }
 
     [Fact]
@@ -221,7 +221,7 @@ public class UnknownTypesTests
     Перем T: Тип;
     T = ТипЗнч(5);
     """);
-        Assert.DoesNotContain(diags, d => d.Message.Contains("Unknown type"));
+        Assert.DoesNotContain(diags, d => d.Message.Contains("Неизвестный тип"));
     }
 
     [Fact]
@@ -233,6 +233,6 @@ public class UnknownTypesTests
         Возврат ТипЗнч(X);
     КонецФункции
     """);
-        Assert.DoesNotContain(diags, d => d.Message.Contains("Unknown type"));
+        Assert.DoesNotContain(diags, d => d.Message.Contains("Неизвестный тип"));
     }
 }

@@ -197,9 +197,10 @@ structField      : (IDENTIFIER | STRING) COLON expression
 //   `Рекорд ПолныйКонтакт = Расширить<ДанныеОСтране, {УчастникЕАЭС: Булево}>` —
 //   именованный производный Record (P2-15h): схема берётся из выражения типа
 //   (`Расширить` / `ТолькоПоля` / `БезПолей` / имя другого Record'а).
+// В теле Record'а — `Функция` или `Процедура` (P3-8: void-методы).
 recordDeclaration : RECORD_KEYWORD IDENTIFIER
                     (LPAREN paramList? RPAREN | ASSIGN typeExpr) EXPORT_KEYWORD?
-                    (function* ENDRECORD_KEYWORD)?
+                    ((function | procedure)* ENDRECORD_KEYWORD)?
                     SEMICOLON?;
 
 // vars

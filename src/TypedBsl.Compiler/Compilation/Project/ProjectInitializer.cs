@@ -63,9 +63,9 @@ public static class ProjectInitializer
             if (conflict is not null)
             {
                 warnings.Add(
-                    $"Module name '{entry.Name}' of '{relative}' is already used by " +
-                    $"'{conflict.File}' — entry skipped. Rename the module " +
-                    "(file name or control comment) and run --init again.");
+                    $"Имя модуля '{entry.Name}' из '{relative}' уже занято " +
+                    $"'{conflict.File}' — запись пропущена. Переименуйте модуль " +
+                    "(имя файла или control comment) и повторите --init.");
                 continue;
             }
 

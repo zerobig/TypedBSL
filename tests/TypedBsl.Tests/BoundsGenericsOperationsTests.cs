@@ -146,6 +146,6 @@ public class BoundsGenericsOperationsTests
         """);
         Assert.Contains(diags, d =>
             d.Severity == DiagnosticSeverity.Error &&
-            d.Message.Contains("requires Number or String"));
+            d.Message.Contains("требует операнды Число или Строка"));
     }
 }

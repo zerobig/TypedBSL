@@ -275,7 +275,7 @@ public class DerivedRecordTests
         """);
         var diag = Assert.Single(diags);
         Assert.Equal(DiagnosticSeverity.Error, diag.Severity);
-        Assert.Contains("Cannot assign 'String' to 'Number'", diag.Message);
+        Assert.Contains("Нельзя присвоить 'String' в 'Number'", diag.Message);
     }
 
     [Fact]

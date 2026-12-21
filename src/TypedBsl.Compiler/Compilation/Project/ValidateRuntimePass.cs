@@ -30,8 +30,8 @@ public sealed class ValidateRuntimePass : IProjectPass
             {
                 diagnostics.Add(new Diagnostic(
                     SourceSpan.None,
-                    $"Module name '{m.Name}' is reserved for the runtime. " +
-                    "Rename your module in typedbsl.json.",
+                    $"Имя модуля '{m.Name}' зарезервировано за runtime. " +
+                    "Переименуйте модуль в typedbsl.json.",
                     DiagnosticSeverity.Error));
             }
         }

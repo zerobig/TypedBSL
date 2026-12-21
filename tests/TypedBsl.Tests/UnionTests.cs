@@ -279,7 +279,7 @@ public class UnionTests
         """);
         Assert.Contains(diags, d =>
             d.Severity == DiagnosticSeverity.Error &&
-            d.Message.Contains("multiple type parameters"));
+            d.Message.Contains("несколько обобщённых параметров"));
     }
 
     [Fact]

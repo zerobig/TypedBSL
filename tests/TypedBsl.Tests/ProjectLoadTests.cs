@@ -70,7 +70,7 @@ public class ProjectLoadTests
         var ctx = new ProjectContext(false, p.Root);
         var result = new LoadProjectPass().Run(ctx);
         Assert.Contains(result.Diagnostics, d =>
-            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("not found"));
+            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("не найден"));
         Assert.Empty(ctx.Modules);
     }
 
@@ -88,7 +88,7 @@ public class ProjectLoadTests
         var ctx = new ProjectContext(false, p.Root);
         var result = new LoadProjectPass().Run(ctx);
         Assert.Contains(result.Diagnostics, d =>
-            d.Message.Contains("Module name not defined"));
+            d.Message.Contains("Не задано имя модуля"));
     }
 
     [Fact]
@@ -128,7 +128,7 @@ public class ProjectLoadTests
 
         var ctx = new ProjectContext(false, p.Root);
         var result = new LoadProjectPass().Run(ctx);
-        Assert.Contains(result.Diagnostics, d => d.Message.Contains("Duplicate module name"));
+        Assert.Contains(result.Diagnostics, d => d.Message.Contains("Дублирующееся имя модуля"));
         Assert.Single(ctx.Modules);  // только первый прошёл
     }
 
@@ -219,8 +219,8 @@ public class ProjectLoadTests
         var result = new LoadProjectPass().Run(new ProjectContext(false, p.Root));
 
         var error = Assert.Single(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
-        Assert.Contains("version 2", error.Message);
-        Assert.Contains("supported: 1", error.Message);
+        Assert.Contains("версия typedbsl.json: 2", error.Message);
+        Assert.Contains("поддерживается: 1", error.Message);
     }
 
     [Fact]

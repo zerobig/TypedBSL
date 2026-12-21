@@ -133,6 +133,15 @@ public sealed partial class SemanticAnalyzer
     /// </summary>
     private List<Type>? _inferredReturnTypes;
 
+    /// <summary>
+    /// Идёт ли сейчас проверка тела <c>Функции</c> (не <c>Процедуры</c>). Нужно
+    /// для <c>Возврат;</c> без значения: в процедуре это корректно, в функции —
+    /// синтаксическая ошибка платформы 1С («Ожидается выражение»), независимо
+    /// от аннотации возврата (<c>: Неопределено</c> тоже не даёт права на
+    /// голый <c>Возврат;</c>).
+    /// </summary>
+    private bool _isFunctionBody;
+
     private Scope _moduleScope = new();
 
     private static readonly HashSet<string> StructPlatformMethods = new(StringComparer.OrdinalIgnoreCase)
@@ -158,6 +167,7 @@ public sealed partial class SemanticAnalyzer
         _diagnostics.Clear();
         ClearCheckState();
         _currentModuleName = module.ModuleName;
+        _isFunctionBody = false;
         _moduleScope = new Scope();
         CollectModuleDeclarations(module);
 
@@ -298,29 +308,42 @@ public sealed partial class SemanticAnalyzer
             if (r.IsAlias) continue;   // схема производного — фаза A.2
             var fields = new List<RecordField>();
             var seenFieldNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            // P3-7: значение по умолчанию — только у хвостовых полей (конструктор
+            // позиционный), и оно должно быть совместимо с типом поля.
+            var seenDefault = false;
             foreach (var f in r.Fields)
             {
                 if (f.Type is null)
                 {
                     Error(f.Span,
-                        $"Field '{f.Name}' in Record '{r.Name}' must have an explicit type.");
-                    continue;
-                }
-                if (f.DefaultValue is not null)
-                    Error(f.Span,
-                        "Default values in Record fields are not supported yet.");
-                if (!seenFieldNames.Add(f.Name))
-                {
-                    Error(f.Span, $"Duplicate field '{f.Name}' in Record '{r.Name}'.");
+                        $"Поле '{f.Name}' в Record '{r.Name}' должно иметь явный тип.");
                     continue;
                 }
                 var t = ResolveTypeRefWithRecords(f.Type, _moduleScope, null, recordMap);
+                if (f.DefaultValue is not null)
+                {
+                    seenDefault = true;
+                    CheckRecordFieldDefaultValue(f, t);
+                }
+                else if (seenDefault)
+                {
+                    Error(f.Span,
+                        $"Поле '{f.Name}' без значения по умолчанию не может идти после поля " +
+                        "со значением по умолчанию: конструктор Record'а позиционный.");
+                }
+                if (!seenFieldNames.Add(f.Name))
+                {
+                    Error(f.Span, $"Дублирующееся поле '{f.Name}' в Record '{r.Name}'.");
+                    continue;
+                }
                 fields.Add(new RecordField(f.Name, t));
             }
+            var optionalCount = CountOptionalRecordFields(r.Fields);
             var rtName = string.IsNullOrEmpty(_currentModuleName)
                 ? r.Name
                 : $"{_currentModuleName}.{r.Name}";
-            recordMap[r.Name] = new RecordType(rtName, fields, null);
+            recordMap[r.Name] = new RecordType(rtName, fields, null,
+                MethodParamNames: null, OptionalFieldCount: optionalCount);
         }
 
         // Фаза A.2 (P2-15h): именованные производные Record'ы — `Рекорд X = <тип>`.
@@ -368,20 +391,20 @@ public sealed partial class SemanticAnalyzer
                 if (m.GenericParamsOrEmpty.Count > 0)
                 {
                     Error(m.Span,
-                        $"Generic methods in Records are not supported yet ('{m.Name}').");
+                        $"Обобщённые методы в Record'ах пока не поддерживаются ('{m.Name}').");
                     continue;
                 }
                 if (existing.Fields.Any(f =>
                         f.Name.Equals(m.Name, StringComparison.OrdinalIgnoreCase)))
                 {
                     Error(m.Span,
-                        $"Record '{r.Name}': name '{m.Name}' is used both as field and method.");
+                        $"Record '{r.Name}': имя '{m.Name}' занято и полем, и методом.");
                     continue;
                 }
                 if (methods.ContainsKey(m.Name))
                 {
                     Error(m.Span,
-                        $"Duplicate method '{m.Name}' in Record '{r.Name}'.");
+                        $"Дублирующийся метод '{m.Name}' в Record '{r.Name}'.");
                     continue;
                 }
                 methods[m.Name] = BuildMethodType(m, recordMap);
@@ -430,7 +453,7 @@ public sealed partial class SemanticAnalyzer
         foreach (var r in module.RecordsOrEmpty)
         {
             if (!_moduleScope.TryDeclare(r.Name, recordMap[r.Name], SymbolKind.Record))
-                Error(r.Span, $"Duplicate Record '{r.Name}'");
+                Error(r.Span, $"Дублирующийся Record '{r.Name}'.");
         }
 
         // ─── Module variables ───
@@ -438,7 +461,7 @@ public sealed partial class SemanticAnalyzer
         {
             var t = ResolveTypeRef(v.Type, _moduleScope);
             if (!_moduleScope.TryDeclare(v.Name, t, SymbolKind.Variable))
-                Error(v.Span, $"Duplicate module variable '{v.Name}'");
+                Error(v.Span, $"Дублирующаяся переменная модуля '{v.Name}'.");
         }
 
         // ─── Functions ───
@@ -446,7 +469,7 @@ public sealed partial class SemanticAnalyzer
         {
             if (ReservedFunctionNames.Contains(f.Name))
             {
-                Error(f.Span, $"Function name '{f.Name}' is reserved by the compiler.");
+                Error(f.Span, $"Имя метода '{f.Name}' зарезервировано компилятором.");
                 continue;
             }
 
@@ -466,7 +489,7 @@ public sealed partial class SemanticAnalyzer
                         // P4-25: на верхнем уровне модуля переменная и метод делят
                         // одно пространство имён (`Р: Соответствие = Р();` + `Функция Р()`).
                         ? $"Имя функции '{f.Name}' совпадает с именем переменной модуля."
-                        : $"Duplicate function '{f.Name}'");
+                        : $"Дублирующийся метод '{f.Name}'.");
         }
     }
 
@@ -563,12 +586,28 @@ public sealed partial class SemanticAnalyzer
             ? new List<Type>()
             : null;
 
+        var wasFunctionBody = _isFunctionBody;
+        _isFunctionBody = f.IsFunction;
         CheckBlock(f.Body, scope, returnType);
+        _isFunctionBody = wasFunctionBody;
         if (!inferenceOnly)
         {
             SaveTableSnapshot(scope);
             FinalizeArrayElementHints();
         }
+
+        // P4-24d: код может «провалиться» в конец функции (не все ветки
+        // завершаются `Возврат`/`ВызватьИсключение`) — такой путь в 1С вернёт
+        // `Неопределено`, поэтому он обязан попасть в выведенный тип. Иначе
+        // `Функция Ф(У: Булево) Если У Тогда Возврат 1; КонецЕсли; КонецФункции`
+        // типизировалась бы как `Число`, а вызов возвращал `Неопределено`.
+        // Добавляем только если хоть один тип уже выведен: функция без
+        // `Возврат X` вовсе остаётся `Unknown` (не сужаем до `Неопределено` —
+        // это отдельное решение, см. lint-правило 6).
+        if (_inferredReturnTypes is { } collected
+            && collected.Any(t => t is not UnknownType)
+            && !AllPathsReturn(f.Body))
+            collected.Add(Type.Undefined);
 
         var changed = f.IsFunction && !hasExplicitReturn && ApplyInferredReturnType(f);
 
@@ -659,6 +698,39 @@ public sealed partial class SemanticAnalyzer
     }
 
     /// <summary>
+    /// P3-7: число <b>хвостовых</b> полей Record'а со значением по умолчанию.
+    /// Только их можно не передавать в <c>Новый X(...)</c> (конструктор позиционный).
+    /// </summary>
+    private static int CountOptionalRecordFields(IReadOnlyList<ParamAst> fields)
+    {
+        var count = 0;
+        for (var i = fields.Count - 1; i >= 0; i--)
+        {
+            if (fields[i].DefaultValue is null) break;
+            count++;
+        }
+        return count;
+    }
+
+    /// <summary>
+    /// P3-7: значение по умолчанию поля Record'а должно быть совместимо с его
+    /// типом (<c>Record R(X: Число = "нет")</c> → ошибка). Unknown с любой стороны —
+    /// permissive, как и у параметров (<see cref="CheckParamDefaultValue"/>).
+    /// </summary>
+    private void CheckRecordFieldDefaultValue(ParamAst f, Type declared)
+    {
+        var dv = f.DefaultValue;
+        if (dv is null) return;
+        var dvType = TypeOf(dv, _moduleScope);
+        if (dvType is UnknownType || declared is UnknownType) return;
+        if (IsCompatible(declared, dvType)) return;
+
+        var msg = $"Значение по умолчанию '{dvType}' несовместимо с типом поля '{declared}'.";
+        if (!_diagnostics.Any(d => d.Span == dv.Span && d.Message == msg))
+            TypeErrorOrWarn(dv.Span, msg);
+    }
+
+    /// <summary>
     /// Проверяет совместимость значения по умолчанию с аннотированным типом
     /// параметра (<c>Знач В: Строка = 1</c> → ошибка). Unknown с любой стороны —
     /// permissive (тип не выведен — не за что цепляться).
@@ -693,7 +765,7 @@ public sealed partial class SemanticAnalyzer
         {
             var t = ResolveTypeRef(v.Type, _moduleScope, typeVars, typeVarBounds);
             if (!scope.TryDeclare(v.Name, t, SymbolKind.Variable) && emitDiagnostics)
-                Error(v.Span, $"Duplicate local variable '{v.Name}'");
+                Error(v.Span, $"Дублирующаяся локальная переменная '{v.Name}'.");
         }
         return scope;
     }
@@ -933,7 +1005,7 @@ public sealed partial class SemanticAnalyzer
         var valueType = TypeOf(let.Initializer, scope, declared);
         if (!IsCompatible(declared, valueType))
             TypeErrorOrWarn(let.Initializer.Span,
-                $"Cannot assign '{valueType}' to '{declared}'");
+                $"Нельзя присвоить '{valueType}' в '{declared}'.");
         // P4-25: одноимённая функция модуля не мешает объявить переменную
         // (в позиции переменной метод не участвует, см. LookupVariable).
         if (LookupVariable(scope, let.Name) is null
@@ -997,9 +1069,9 @@ public sealed partial class SemanticAnalyzer
         var targetType = declaredSymbol?.Type ?? targetSymbol?.Type ?? TypeOf(a.Target, scope);
         if (!IsCompatible(targetType, valueType))
         {
-            var message = $"Cannot assign '{valueType}' to '{targetType}'";
+            var message = $"Нельзя присвоить '{valueType}' в '{targetType}'.";
             if (_strict) Error(a.Value.Span, message);
-            else Warn(a.Value.Span, message + " (non-strict: use --strict to fail on this)");
+            else Warn(a.Value.Span, message + NonStrictSuffix);
         }
 
         // P2-1i: присваивание сужает переменную для последующих операторов
@@ -1042,7 +1114,7 @@ public sealed partial class SemanticAnalyzer
             {
                 var colMsg = $"Таблица значений '{rowTable}' не имеет колонки '{target.Member}'.";
                 if (_strict) Error(target.Span, colMsg);
-                else Warn(target.Span, colMsg + " (non-strict: use --strict to fail on this)");
+                else Warn(target.Span, colMsg + NonStrictSuffix);
                 return;
             }
         }
@@ -1062,7 +1134,7 @@ public sealed partial class SemanticAnalyzer
 
             var msg = $"Record '{rt.Name}' не имеет поля '{target.Member}'.";
             if (_strict) Error(target.Span, msg);
-            else Warn(target.Span, msg + " (non-strict: use --strict to fail on this)");
+            else Warn(target.Span, msg + NonStrictSuffix);
             return;
         }
 
@@ -1083,7 +1155,7 @@ public sealed partial class SemanticAnalyzer
 
             var msg = $"Платформенный тип '{pt.Name}' не имеет поля '{target.Member}'.";
             if (_strict) Error(target.Span, msg);
-            else Warn(target.Span, msg + " (non-strict: use --strict to fail on this)");
+            else Warn(target.Span, msg + NonStrictSuffix);
             return;
         }
 
@@ -1105,28 +1177,37 @@ public sealed partial class SemanticAnalyzer
         var structMsg = $"Структура не имеет поля '{target.Member}'. " +
                         "Для добавления полей объявите переменную как 'Перем X: Структура'.";
         if (_strict) Error(target.Span, structMsg);
-        else Warn(target.Span, structMsg + " (non-strict: use --strict to fail on this)");
+        else Warn(target.Span, structMsg + NonStrictSuffix);
     }
 
     private void CheckReturn(ReturnStmtAst r, Scope scope, Type returnType)
     {
+        // P4-24c: `Возврат;` в функции — не «вернуть Неопределено», а
+        // синтаксическая ошибка платформы 1С («Ожидается выражение»). Генерируем
+        // ошибку всегда, независимо от аннотации возврата (в том числе для
+        // `Функция Ф(): Неопределено`): иначе на выходе получился бы BSL,
+        // который 1С не примет.
+        if (r.Value is null && _isFunctionBody)
+        {
+            Error(r.Span,
+                "'Возврат' без значения недопустим в функции — в 1С это синтаксическая " +
+                "ошибка «Ожидается выражение». Верните значение (в том числе " +
+                "'Возврат Неопределено;') или объявите метод 'Процедурой'.");
+            return;
+        }
+        var value = r.Value;
+        if (value is null) return;   // `Возврат;` в процедуре — без выражения
         if (returnType == Type.Undefined)
         {
-            if (r.Value is not null) TypeOf(r.Value, scope);
+            TypeOf(value, scope);
             return;
         }
-        if (r.Value is null)
-        {
-            if (!IsCompatible(returnType, Type.Undefined))
-                Error(r.Span, $"Return without value, expected '{returnType}'");
-            return;
-        }
-        var actual = TypeOf(r.Value, scope, returnType);
+        var actual = TypeOf(value, scope, returnType);
         if (_inferredReturnTypes is not null)
             _inferredReturnTypes.Add(actual);
         if (!IsCompatible(returnType, actual))
-            TypeErrorOrWarn(r.Value.Span,
-                $"Return type mismatch: expected '{returnType}', got '{actual}'");
+            TypeErrorOrWarn(value.Span,
+                $"Тип возвращаемого значения '{actual}' несовместим с объявленным '{returnType}'.");
     }
 
     /// <summary>
@@ -1355,7 +1436,12 @@ public sealed partial class SemanticAnalyzer
         var paramTypes = method.Params
             .Select(p => ResolveTypeRefWithRecords(p.Type, _moduleScope, null, recordMap))
             .ToArray();
-        var returnType = ResolveTypeRefWithRecords(method.ReturnType, _moduleScope, null, recordMap);
+        // P3-8: void-метод (`Процедура`) ничего не возвращает. Явно Undefined,
+        // а не Unknown (как дал бы ResolveTypeRefWithRecords(null)): иначе
+        // результат процедуры считался бы динамикой и легко присваивался куда угодно.
+        var returnType = method.IsFunction
+            ? ResolveTypeRefWithRecords(method.ReturnType, _moduleScope, null, recordMap)
+            : Type.Undefined;
         return new FunctionType(paramTypes, returnType);
     }
 }

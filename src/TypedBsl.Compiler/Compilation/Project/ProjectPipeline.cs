@@ -22,14 +22,14 @@ public sealed class ProjectPipeline
         var fullManifestPath = Path.GetFullPath(manifestPath);
         var manifestDir = Path.GetDirectoryName(fullManifestPath)
             ?? throw new ArgumentException(
-                $"Cannot determine directory of manifest '{manifestPath}'.", nameof(manifestPath));
+                $"Не удалось определить каталог манифеста '{manifestPath}'.", nameof(manifestPath));
 
         if (!File.Exists(fullManifestPath))
             return ProjectPipelineResult.Failed(new[]
             {
                 new Diagnostic(
                     SourceSpan.None,
-                    $"Manifest not found: {manifestPath}",
+                    $"Манифест не найден: {manifestPath}",
                     DiagnosticSeverity.Error),
             });
 

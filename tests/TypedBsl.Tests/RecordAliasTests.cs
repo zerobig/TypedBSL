@@ -76,7 +76,7 @@ public class RecordAliasTests
         """);
         var diag = Assert.Single(diags);
         Assert.Equal(DiagnosticSeverity.Error, diag.Severity);
-        Assert.Contains("Record 'Краткий' has no field 'Б'", diag.Message);
+        Assert.Contains("Record 'Краткий' не имеет поля 'Б'", diag.Message);
     }
 
     [Fact]
@@ -258,7 +258,7 @@ public class RecordAliasTests
         """);
         var diag = Assert.Single(diags);
         Assert.Equal(DiagnosticSeverity.Error, diag.Severity);
-        Assert.Contains("both as field and method", diag.Message);
+        Assert.Contains("занято и полем, и методом", diag.Message);
     }
 
     [Fact]

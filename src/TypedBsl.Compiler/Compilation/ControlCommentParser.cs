@@ -63,9 +63,9 @@ public static class ControlCommentParser
             if (consumed)
             {
                 warnings.Add(
-                    $"Control comment '{Prefix} ...' on line {i + 1} " +
-                    "is after the first code element; ignored. " +
-                    "Move it to the top of the file (before any declaration).");
+                    $"Управляющий комментарий '{Prefix} ...' в строке {i + 1} " +
+                    "идёт после первого элемента кода и игнорируется. " +
+                    "Перенесите его в начало файла (до любых объявлений).");
                 continue;
             }
 
@@ -74,13 +74,13 @@ public static class ControlCommentParser
             {
                 if (!token.StartsWith("--"))
                 {
-                    warnings.Add($"Control comment token '{token}' — expected '--key=value'.");
+                    warnings.Add($"Токен управляющего комментария '{token}' — ожидается '--key=value'.");
                     continue;
                 }
                 var eq = token.IndexOf('=');
                 if (eq < 0)
                 {
-                    warnings.Add($"Control comment token '{token}' — missing '=value'.");
+                    warnings.Add($"Токен управляющего комментария '{token}' — нет '=value'.");
                     continue;
                 }
                 var key = token[2..eq];
@@ -90,19 +90,19 @@ public static class ControlCommentParser
                 {
                     case "module-type":
                         if (kind is not null)
-                            warnings.Add("Duplicate --module-type in control comment.");
+                            warnings.Add("Повторный --module-type в управляющем комментарии.");
                         else
                             kind = ParseKind(value, warnings);
                         break;
                     case "module-name":
                         if (name is not null)
-                            warnings.Add("Duplicate --module-name in control comment.");
+                            warnings.Add("Повторный --module-name в управляющем комментарии.");
                         else
                             name = value;
                         break;
                     default:
                         warnings.Add(
-                            $"Unknown control comment key '--{key}', ignored.");
+                            $"Неизвестный ключ управляющего комментария '--{key}', игнорируется.");
                         break;
                 }
             }
@@ -116,7 +116,7 @@ public static class ControlCommentParser
         if (ModuleKindExtensions.TryParse(value, out var kind))
             return kind;
 
-        warnings.Add($"Unknown --module-type '{value}'.");
+        warnings.Add($"Неизвестный --module-type '{value}'.");
         return null;
     }
 }

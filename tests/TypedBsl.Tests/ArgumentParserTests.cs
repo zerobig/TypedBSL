@@ -38,7 +38,7 @@ public class ArgumentParserTests
         // ровно тот баг: `module-type=form` без `--` попадало в positional
         var r = ArgumentParser.Parse(new[] { "module-type=form", "f.tbsl" });
         Assert.NotNull(r.Error);
-        Assert.Contains("Multiple positional", r.Error);
+        Assert.Contains("Несколько позиционных", r.Error);
     }
 
     [Fact]
@@ -47,7 +47,7 @@ public class ArgumentParserTests
         var r = ArgumentParser.Parse(new[] { "module-type=form" });
         Assert.Null(r.Error);
         Assert.Equal("module-type=form", r.SourcePath);
-        Assert.Contains(r.Warnings, w => w.Contains("Did you mean a flag"));
+        Assert.Contains(r.Warnings, w => w.Contains("Возможно, вы имели в виду флаг"));
     }
 
     [Fact]
@@ -70,7 +70,7 @@ public class ArgumentParserTests
     {
         var r = ArgumentParser.Parse(new[] { "--unknown" });
         Assert.NotNull(r.Error);
-        Assert.Contains("Unknown flag", r.Error);
+        Assert.Contains("Неизвестный флаг", r.Error);
     }
 
     [Fact]

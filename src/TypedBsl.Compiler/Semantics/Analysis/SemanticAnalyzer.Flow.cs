@@ -17,7 +17,7 @@ public sealed partial class SemanticAnalyzer
             && !KnownOpaqueTypes.Contains(nt.QualifiedName))
         {
             var span = tref?.Span ?? SourceSpan.None;
-            var msg = $"Unknown type '{nt.QualifiedName}'";
+            var msg = $"Неизвестный тип '{nt.QualifiedName}'.";
             // Дедуп: params резолвятся дважды (CollectModuleDeclarations + CheckFunction).
             if (!_diagnostics.Any(d => d.Span == span && d.Message == msg))
                 Error(span, msg);
@@ -860,7 +860,20 @@ public sealed partial class SemanticAnalyzer
         var rt = ResolveRecordType(typeName, scope);
         if (rt is not null)
         {
-            var ctorType = new FunctionType(rt.Fields.Select(f => f.Type).ToArray(), rt);
+            // P3-7: хвостовые поля со значением по умолчанию можно не передавать.
+            var optionalCount = rt.OptionalFieldCount;
+            var required = rt.Fields.Count - optionalCount;
+            if (n.Arguments.Count < required)
+            {
+                // Аргументы короче обязательной части: `CheckFunctionCallArgs`
+                // обходит только переданные позиции, поэтому недобор ловим здесь.
+                Error(n.Span,
+                    $"Недостаточно аргументов для Record '{rt.Name}': " +
+                    $"всего полей {rt.Fields.Count}, обязательно {required}, " +
+                    $"передано {n.Arguments.Count}.");
+            }
+            var ctorType = new FunctionType(
+                rt.Fields.Select(f => f.Type).ToArray(), rt, optionalCount);
             var result = CheckFunctionCallArgs(ctorType, n.Arguments, scope, n.Span);
 
             // Cross-module: имя "A.Point", текущий модуль ≠ "A" — записываем для RecordResolvePass
@@ -920,7 +933,7 @@ public sealed partial class SemanticAnalyzer
             var expected = ft.Parameters[i];
             if (!TypeCompat.IsCompatible(expected, actual))
                 TypeErrorOrWarn(n.Arguments[i]!.Span,
-                    $"Argument {i + 1}: expected '{expected}', got '{actual}'");
+                    $"Аргумент {i + 1}: ожидается '{expected}', получено '{actual}'.");
         }
     }
 
@@ -989,7 +1002,7 @@ public sealed partial class SemanticAnalyzer
             && !TypeCompat.IsCompatible(returnExpected, bodyType))
         {
             TypeErrorOrWarn(lam.Body.Span,
-                $"Lambda body returns '{bodyType}', expected '{returnExpected}'");
+                $"Тело лямбды возвращает '{bodyType}', а ожидается '{returnExpected}'.");
         }
 
         return new FunctionType(paramTypes, bodyType);
@@ -1037,7 +1050,7 @@ public sealed partial class SemanticAnalyzer
             var message = "Массив содержит элементы несовместимых типов: " +
                           string.Join(", ", types.Select(x => $"'{x}'"));
             if (_strict) Error(span, message);
-            else Warn(span, message + " (non-strict: use --strict to fail on this)");
+            else Warn(span, message + NonStrictSuffix);
             return Type.Unknown;
         }
         return elementType;
@@ -1182,7 +1195,7 @@ public sealed partial class SemanticAnalyzer
         if (!_projectContext.Symbols.IsExported(moduleName, funcName))
         {
             Error(c.Span,
-                $"Function '{funcName}' in module '{moduleName}' is not exported.");
+                $"Функция '{funcName}' в модуле '{moduleName}' не экспортная.");
             foreach (var a in c.Arguments)
                 if (a is not null) TypeOf(a, scope);
             return Type.Unknown;
@@ -1202,8 +1215,8 @@ public sealed partial class SemanticAnalyzer
         if (HasLambdaArg(c) && _currentDispatcherModuleName is null)
         {
             Error(c.Span,
-                $"Cross-module HoF with lambda is not supported yet. " +
-                $"Module '{moduleName}' cannot invoke a lambda defined in the current module.");
+                "Межмодульная функция высшего порядка с лямбдой пока не поддерживается. " +
+                $"Модуль '{moduleName}' не может вызвать лямбду, определённую в текущем модуле.");
             foreach (var a in c.Arguments)
                 if (a is not null) TypeOf(a, scope);
             return Type.Unknown;
@@ -1253,7 +1266,7 @@ public sealed partial class SemanticAnalyzer
     private void Warn(SourceSpan span, string message)
         => _diagnostics.Add(new Diagnostic(span, message, DiagnosticSeverity.Warning));
 
-    private const string NonStrictSuffix = " (non-strict: use --strict to fail on this)";
+    private const string NonStrictSuffix = " (нестрогий режим: --strict сделает это ошибкой)";
 
     private void TypeErrorOrWarn(SourceSpan span, string message)
     {

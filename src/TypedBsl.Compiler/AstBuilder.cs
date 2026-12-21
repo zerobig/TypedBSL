@@ -128,9 +128,18 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
             foreach (var p in pl.param())
                 if (Visit(p) is ParamAst pa) fields.Add(pa);
 
+        // P3-8: в теле Record'а допустимы и функции, и процедуры (void-методы).
+        // Идём по children, чтобы сохранить порядок объявления.
         var methods = new List<FuncDeclAst>();
-        foreach (var fn in context.function())
-            if (Visit(fn) is FuncDeclAst m) methods.Add(m);
+        if (context.children is not null)
+        {
+            foreach (var child in context.children)
+            {
+                if (child is BSLParser.FunctionContext or BSLParser.ProcedureContext
+                    && Visit(child) is FuncDeclAst m)
+                    methods.Add(m);
+            }
+        }
 
         // P2-15h: `Рекорд X = <тип>` — именованный производный Record:
         // схема полей берётся из выражения типа (резолвит семантика).

@@ -12,11 +12,11 @@ using TypedBsl.Compiler.Extern;
 var parsed = ArgumentParser.Parse(args);
 
 foreach (var w in parsed.Warnings)
-    Console.Error.WriteLine($"Warning: {w}");
+    Console.Error.WriteLine($"Предупреждение: {w}");
 
 if (parsed.Error is not null)
 {
-    Console.Error.WriteLine($"Error: {parsed.Error}");
+    Console.Error.WriteLine($"Ошибка: {parsed.Error}");
     return 2;
 }
 
@@ -39,8 +39,8 @@ if (parsed.Init)
         || parsed.OutputDir is not null || parsed.GenExternInput is not null)
     {
         Console.Error.WriteLine(
-            "Error: --init cannot be combined with a source file, --out, --out-dir " +
-            "or --gen-extern. Use --project <dir|typedbsl.json> to pick the manifest location.");
+            "Ошибка: --init не сочетается с исходным файлом, --out, --out-dir " +
+            "и --gen-extern. Каталог манифеста задайте через --project <dir|typedbsl.json>.");
         return 2;
     }
 
@@ -50,18 +50,18 @@ if (parsed.Init)
         var init = ProjectInitializer.Initialize(manifestPath);
 
         foreach (var w in init.Warnings)
-            Console.Error.WriteLine($"Warning: {w}");
+            Console.Error.WriteLine($"Предупреждение: {w}");
 
         if (init.Created)
-            Console.WriteLine($"Initialized {manifestPath} ({init.Added.Count} module(s)).");
+            Console.WriteLine($"Инициализирован {manifestPath} (модулей: {init.Added.Count}).");
         else if (init.Added.Count > 0)
-            Console.WriteLine($"Updated {manifestPath}: {init.Added.Count} module(s) added.");
+            Console.WriteLine($"Обновлён {manifestPath}: добавлено модулей — {init.Added.Count}.");
         else
             Console.WriteLine(
-                $"{manifestPath} is up to date ({init.Manifest.Modules.Count} module(s)).");
+                $"{manifestPath} уже актуален (модулей: {init.Manifest.Modules.Count}).");
 
         foreach (var e in init.Added)
-            Console.WriteLine($"  + {e.File} ({e.Name}{(e.External ? ", external" : "")})");
+            Console.WriteLine($"  + {e.File} ({e.Name}{(e.External ? ", внешний" : "")})");
 
         return 0;
     }
@@ -69,7 +69,7 @@ if (parsed.Init)
         or System.Text.Json.JsonException
         or UnauthorizedAccessException)
     {
-        Console.Error.WriteLine($"Error: cannot initialize {manifestPath}: {ex.Message}");
+        Console.Error.WriteLine($"Ошибка: не удалось инициализировать {manifestPath}: {ex.Message}");
         return 2;
     }
 }
@@ -80,8 +80,8 @@ if (parsed.GenExternInput is not null)
     if (parsed.ProjectPath is not null && parsed.OutputPath is null)
     {
         Console.Error.WriteLine(
-            "Error: --project with --gen-extern requires --out <file.d.tbsl>: " +
-            "declaration must be saved to register it in typedbsl.json.");
+            "Ошибка: --project вместе с --gen-extern требует --out <file.d.tbsl>: " +
+            "декларацию нужно сохранить, чтобы прописать её в typedbsl.json.");
         return 2;
     }
 
@@ -90,7 +90,7 @@ if (parsed.GenExternInput is not null)
     var gen = new ExternDeclarationGenerator().Generate(bslSource, moduleName);
 
     foreach (var u in gen.UnknownTypes)
-        Console.Error.WriteLine($"Unknown type (left unannotated): {u}");
+        Console.Error.WriteLine($"Неизвестный тип (оставлен без аннотации): {u}");
 
     if (parsed.OutputPath is not null)
     {
@@ -119,12 +119,12 @@ if (parsed.GenExternInput is not null)
             {
                 manifest.Save(projectFull);
                 Console.Error.WriteLine(
-                    $"Registered external module '{moduleName}' ({relFile}) in typedbsl.json.");
+                    $"Внешний модуль '{moduleName}' ({relFile}) прописан в typedbsl.json.");
             }
             else
             {
                 Console.Error.WriteLine(
-                    $"External module '{moduleName}' ({relFile}) is already registered in typedbsl.json.");
+                    $"Внешний модуль '{moduleName}' ({relFile}) уже прописан в typedbsl.json.");
             }
         }
         catch (Exception ex) when (ex is System.IO.IOException
@@ -132,7 +132,7 @@ if (parsed.GenExternInput is not null)
             or InvalidOperationException
             or UnauthorizedAccessException)
         {
-            Console.Error.WriteLine($"Error: cannot register in typedbsl.json: {ex.Message}");
+            Console.Error.WriteLine($"Ошибка: не удалось прописать модуль в typedbsl.json: {ex.Message}");
             return 2;
         }
     }
@@ -146,19 +146,19 @@ if (parsed.ProjectPath is not null)
     if (parsed.SourcePath is not null)
     {
         Console.Error.WriteLine(
-            "Error: Cannot mix --project and positional source file.");
+            "Ошибка: нельзя сочетать --project и позиционный файл исходника.");
         return 2;
     }
     if (parsed.OutputDir is null)
     {
         Console.Error.WriteLine(
-            "Error: --out-dir is required with --project.");
+            "Ошибка: с --project обязателен --out-dir.");
         return 2;
     }
     if (parsed.OutputPath is not null)
     {
         Console.Error.WriteLine(
-            "Error: Cannot use --out with --project. Use --out-dir.");
+            "Ошибка: с --project нельзя использовать --out — нужен --out-dir.");
         return 2;
     }
 
@@ -167,12 +167,12 @@ if (parsed.ProjectPath is not null)
     if (parsed.DiagnosticsOnly)
     {
         foreach (var d in result.Diagnostics)
-            Console.WriteLine($"{d.Severity} ({d.Span.Line}:{d.Span.Column}): {d.Message}");
+            Console.WriteLine($"{SeverityText(d.Severity)} ({d.Span.Line}:{d.Span.Column}): {d.Message}");
         return result.HasErrors ? 1 : 0;
     }
 
     foreach (var d in result.Diagnostics)
-        Console.Error.WriteLine($"{d.Severity} ({d.Span.Line}:{d.Span.Column}): {d.Message}");
+        Console.Error.WriteLine($"{SeverityText(d.Severity)} ({d.Span.Line}:{d.Span.Column}): {d.Message}");
 
     if (result.HasErrors) return 1;
 
@@ -190,31 +190,31 @@ if (parsed.ProjectPath is not null)
         var path = Path.Combine(parsed.OutputDir, m.RelativePath);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, m.Code);
-        Console.Error.WriteLine($"Generated (runtime): {path}");
+        Console.Error.WriteLine($"Сгенерирован (runtime): {path}");
     }
     foreach (var m in userModules)
     {
         var path = Path.Combine(parsed.OutputDir, m.RelativePath);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, m.Code);
-        Console.Error.WriteLine($"Generated: {path}");
+        Console.Error.WriteLine($"Сгенерирован: {path}");
     }
 
     // Подсказка по развёртыванию
     if (runtimeModules.Count > 0)
     {
         Console.Error.WriteLine();
-        Console.Error.WriteLine("Deploy reminder:");
+        Console.Error.WriteLine("Напоминание о развёртывании:");
         foreach (var rt in runtimeModules)
         {
             var flags = rt.Name == GeneratedNames.ServerRuntimeModuleName
                 ? "Сервер = Истина, ВнешнееСоединение = Истина"
                 : "Клиент (управляемое приложение) = Истина, ВнешнееСоединение = Истина";
             Console.Error.WriteLine(
-                $"  • Add '{rt.Name}.bsl' as a Common Module in your config ({flags}).");
+                $"  • Добавьте '{rt.Name}.bsl' как общий модуль конфигурации ({flags}).");
         }
         Console.Error.WriteLine(
-            "  • Runtime modules are wired automatically — nothing to add to user modules.");
+            "  • Runtime-модули связываются автоматически — в пользовательские модули ничего добавлять не нужно.");
     }
 
     return 0;
@@ -228,11 +228,11 @@ if (parsed.SourcePath is not null)
     if (string.Equals(ext, ".bsl", StringComparison.OrdinalIgnoreCase) && !parsed.Force)
     {
         Console.Error.WriteLine(
-            $"Warning: '{parsed.SourcePath}' has extension '.bsl', but Typed BSL sources usually use '.tbsl'.");
+            $"Предупреждение: у '{parsed.SourcePath}' расширение '.bsl', а исходники Typed BSL обычно используют '.tbsl'.");
         Console.Error.WriteLine(
-            "         If you're sure this is a Typed BSL source, re-run with --force.");
+            "         Если вы уверены, что это исходник Typed BSL, запустите с --force.");
         Console.Error.WriteLine(
-            "         (Feeding an already-generated .bsl back into the compiler is a common mistake.)");
+            "         (Подать на вход уже сгенерированный .bsl — частая ошибка.)");
         return 2;
     }
 }
@@ -252,7 +252,7 @@ var parseResult = new BslParserService().Parse(source);
 if (!parseResult.Success)
 {
     foreach (var e in parseResult.Errors)
-        Console.Error.WriteLine($"Parse error {e}");
+        Console.Error.WriteLine($"Ошибка разбора {e}");
     return 1;
 }
 
@@ -290,26 +290,26 @@ if (parsed.DiagnosticsOnly)
         diagnostics.AddRange(cg.Diagnostics);
     }
     foreach (var d in diagnostics)
-        Console.WriteLine($"{d.Severity} ({d.Span.Line}:{d.Span.Column}): {d.Message}");
+        Console.WriteLine($"{SeverityText(d.Severity)} ({d.Span.Line}:{d.Span.Column}): {d.Message}");
     return diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error) ? 1 : 0;
 }
 
 foreach (var d in pipelineResult.Diagnostics)
-    Console.Error.WriteLine($"{d.Severity} ({d.Span.Line}:{d.Span.Column}): {d.Message}");
+    Console.Error.WriteLine($"{SeverityText(d.Severity)} ({d.Span.Line}:{d.Span.Column}): {d.Message}");
 
 if (pipelineResult.HasErrors) return 1;
 
 var codegen = new BslCodeGenerator().Generate(
     pipelineResult.FinalModule, emitDirectives: emitDirectives);
 foreach (var d in codegen.Diagnostics)
-    Console.Error.WriteLine($"{d.Severity} ({d.Span.Line}:{d.Span.Column}): {d.Message}");
+    Console.Error.WriteLine($"{SeverityText(d.Severity)} ({d.Span.Line}:{d.Span.Column}): {d.Message}");
 
 if (!codegen.Success) return 1;
 
 if (parsed.OutputPath is not null)
 {
     File.WriteAllText(parsed.OutputPath, codegen.Code);
-    Console.Error.WriteLine($"Generated BSL written to {parsed.OutputPath}");
+    Console.Error.WriteLine($"BSL записан в {parsed.OutputPath}");
 }
 else
 {
@@ -317,6 +317,14 @@ else
 }
 
 return 0;
+
+// P4-4: строка диагностики в выводе CLI — «Ошибка (5:10): …» / «Предупреждение (5:10): …».
+static string SeverityText(DiagnosticSeverity severity) => severity switch
+{
+    DiagnosticSeverity.Error => "Ошибка",
+    DiagnosticSeverity.Warning => "Предупреждение",
+    _ => severity.ToString(),
+};
 
 static string InferModuleName(string path)
 {
@@ -343,41 +351,41 @@ static string ResolveInitManifestPath(string? projectPath)
 
 static void PrintHelp()
 {
-    Console.WriteLine("TypedBsl compiler — type-checked BSL with lambdas, generics and higher-order functions.");
+    Console.WriteLine("Компилятор TypedBsl — BSL с проверкой типов, лямбдами, обобщениями и функциями высшего порядка.");
     Console.WriteLine();
-    Console.WriteLine("Usage:");
-    Console.WriteLine("  typedbsl [options] [input.tbsl]");
-    Console.WriteLine("  typedbsl --project typedbsl.json --out-dir <dir> [options]");
+    Console.WriteLine("Использование:");
+    Console.WriteLine("  typedbsl [опции] [input.tbsl]");
+    Console.WriteLine("  typedbsl --project typedbsl.json --out-dir <dir> [опции]");
     Console.WriteLine("  typedbsl --init [--project <dir|typedbsl.json>]");
     Console.WriteLine();
-    Console.WriteLine("Options:");
-    Console.WriteLine("  --out <path>          Single-file mode: write generated BSL to file");
-    Console.WriteLine("  --out-dir <dir>       Project mode: output directory (required with --project)");
-    Console.WriteLine("  --project <path>      Project mode: path to typedbsl.json");
-    Console.WriteLine("                        (with --init: target directory or manifest path)");
-    Console.WriteLine("  --init                Create or extend typedbsl.json from *.tbsl/*.d.tbsl");
-    Console.WriteLine("                        found in the project directory (existing entries kept)");
-    Console.WriteLine("  --gen-extern <file>   Generate .d.tbsl declaration from a BSL module (reads bsldoc)");
-    Console.WriteLine("                        With --out and --project also registers it in typedbsl.json");
+    Console.WriteLine("Опции:");
+    Console.WriteLine("  --out <path>          Режим одного файла: записать сгенерированный BSL в файл");
+    Console.WriteLine("  --out-dir <dir>       Режим проекта: каталог вывода (обязателен с --project)");
+    Console.WriteLine("  --project <path>      Режим проекта: путь к typedbsl.json");
+    Console.WriteLine("                        (с --init: целевой каталог или путь манифеста)");
+    Console.WriteLine("  --init                Создать или дополнить typedbsl.json по *.tbsl/*.d.tbsl");
+    Console.WriteLine("                        в каталоге проекта (существующие записи сохраняются)");
+    Console.WriteLine("  --gen-extern <file>   Сгенерировать декларацию .d.tbsl из BSL-модуля (читает bsldoc)");
+    Console.WriteLine("                        Вместе с --out и --project прописывает её в typedbsl.json");
     Console.WriteLine($"  --module-type <t>     {ModuleKindExtensions.ValidKindNames}");
-    Console.WriteLine("                        (default: server). Single-file only.");
-    Console.WriteLine("                        In project mode, kind comes from manifest/control comment.");
-    Console.WriteLine("  --no-directives       Never emit &НаКлиенте/&НаСервере (single-file only)");
-    Console.WriteLine("  --strict              Fail on type mismatches (default: warn)");
-    Console.WriteLine("  --lint                Enable correctness lint checks (unused type params,");
-    Console.WriteLine("                        function without return type, declared return without 'Возврат')");
-    Console.WriteLine("  --tree                Print ANTLR parse tree (debug, single-file only)");
-    Console.WriteLine("  --tokens              Print lexer tokens (debug, single-file only)");
-    Console.WriteLine("  --diagnostics-only    Print diagnostics and exit");
-    Console.WriteLine("  --force               Bypass .tbsl extension check (single-file only)");
-    Console.WriteLine("  --version             Print version and exit");
-    Console.WriteLine("  -h, --help            Show help");
+    Console.WriteLine("                        (по умолчанию: server). Только режим одного файла.");
+    Console.WriteLine("                        В режиме проекта kind берётся из манифеста/control comment.");
+    Console.WriteLine("  --no-directives       Не выводить &НаКлиенте/&НаСервере (только один файл)");
+    Console.WriteLine("  --strict              Считать несовпадение типов ошибкой (по умолчанию: предупреждение)");
+    Console.WriteLine("  --lint                Включить проверки корректности (неиспользуемые параметры типов,");
+    Console.WriteLine("                        функция без типа возврата, объявленный возврат без 'Возврат')");
+    Console.WriteLine("  --tree                Напечатать дерево разбора ANTLR (отладка, только один файл)");
+    Console.WriteLine("  --tokens              Напечатать токены лексера (отладка, только один файл)");
+    Console.WriteLine("  --diagnostics-only    Напечатать диагностики и выйти");
+    Console.WriteLine("  --force               Не проверять расширение .tbsl (только один файл)");
+    Console.WriteLine("  --version             Напечатать версию и выйти");
+    Console.WriteLine("  -h, --help            Показать справку");
     Console.WriteLine();
-    Console.WriteLine("Flag forms:");
-    Console.WriteLine("  --out file.bsl        two arguments (space)");
-    Console.WriteLine("  --out=file.bsl        one argument (equals)");
+    Console.WriteLine("Формы флагов:");
+    Console.WriteLine("  --out file.bsl        два аргумента (через пробел)");
+    Console.WriteLine("  --out=file.bsl        один аргумент (через =)");
     Console.WriteLine();
-    Console.WriteLine("Input convention:");
-    Console.WriteLine("  .tbsl — Typed BSL source (you write this)");
-    Console.WriteLine("  .bsl  — generated standard BSL (do not feed back)");
+    Console.WriteLine("Соглашение об именах файлов:");
+    Console.WriteLine("  .tbsl — исходник Typed BSL (вы пишете его)");
+    Console.WriteLine("  .bsl  — сгенерированный обычный BSL (не подавайте его на вход)");
 }

@@ -26,7 +26,7 @@ public class ErrorAccumulationTests
         КонецФункции
         """);
         var unknownErrors = diags
-            .Where(d => d.Message.Contains("Unknown type"))
+            .Where(d => d.Message.Contains("Неизвестный тип"))
             .ToList();
         Assert.Equal(3, unknownErrors.Count);
         Assert.Contains(unknownErrors, d => d.Message.Contains("Абракадабра"));
@@ -43,8 +43,8 @@ public class ErrorAccumulationTests
             Возврат X;
         КонецФункции
         """);
-        Assert.Contains(diags, d => d.Message.Contains("Unknown type"));
-        Assert.Contains(diags, d => d.Message.Contains("Cannot assign"));
+        Assert.Contains(diags, d => d.Message.Contains("Неизвестный тип"));
+        Assert.Contains(diags, d => d.Message.Contains("Нельзя присвоить"));
     }
 
     [Fact]
@@ -59,7 +59,7 @@ public class ErrorAccumulationTests
         КонецФункции
         """);
         var assignErrors = diags
-            .Where(d => d.Message.Contains("Cannot assign"))
+            .Where(d => d.Message.Contains("Нельзя присвоить"))
             .ToList();
         Assert.True(assignErrors.Count >= 3);
     }
@@ -75,7 +75,7 @@ public class ErrorAccumulationTests
         КонецФункции
         """);
         Assert.DoesNotContain(diags, d => d.Message.Contains("[internal]"));
-        Assert.Contains(diags, d => d.Message.Contains("Unknown type"));
+        Assert.Contains(diags, d => d.Message.Contains("Неизвестный тип"));
     }
 
     [Fact]

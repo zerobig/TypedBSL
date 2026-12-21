@@ -8,7 +8,7 @@ using Xunit;
 /// P4-25: переменная с именем функции модуля. В 1С позиция имени различает
 /// сущности: <c>Р = …</c> — присваивание переменной, <c>Р(…)</c> — вызов метода,
 /// поэтому <c>Р = Р(…)</c> (переменная + одноимённая функция) — легальный приём.
-/// До фикса вывод типа возврата (P4-24b) делал из него «Cannot assign
+/// До фикса вывод типа возврата (P4-24b) делал из него «Нельзя присвоить
 /// 'Соответствие' to '(?, ?, ?) => Соответствие'».
 /// </summary>
 public class ShadowingTests
@@ -79,7 +79,7 @@ public class ShadowingTests
         КонецФункции
         """);
         var d = Assert.Single(diags);
-        Assert.Contains("Cannot assign", d.Message);
+        Assert.Contains("Нельзя присвоить", d.Message);
         Assert.Contains("Number", d.Message);
     }
 
@@ -135,7 +135,7 @@ public class ShadowingTests
         КонецФункции
         """);
         var d = Assert.Single(diags);
-        Assert.Contains("Argument 1", d.Message);
+        Assert.Contains("Аргумент 1", d.Message);
         Assert.Contains("Number", d.Message);
     }
 
@@ -153,7 +153,7 @@ public class ShadowingTests
         КонецФункции
         """);
         var d = Assert.Single(diags);
-        Assert.Contains("Return type mismatch", d.Message);
+        Assert.Contains("Тип возвращаемого значения", d.Message);
         Assert.Contains("String", d.Message);
     }
 
@@ -170,7 +170,7 @@ public class ShadowingTests
         КонецФункции
         """);
         var d = Assert.Single(diags);
-        Assert.Contains("Argument 1", d.Message);
+        Assert.Contains("Аргумент 1", d.Message);
     }
 
     [Fact]

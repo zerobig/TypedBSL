@@ -42,7 +42,7 @@ public class BoundsGenericsSemanticTests
     """);
         Assert.Contains(diags, d =>
             d.Severity == DiagnosticSeverity.Error &&
-            d.Message.Contains("does not match generic parameter"));
+            d.Message.Contains("не соответствует обобщённому параметру"));
     }
 
     [Fact]

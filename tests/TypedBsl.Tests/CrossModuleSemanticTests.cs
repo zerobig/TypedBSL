@@ -140,7 +140,7 @@ public class CrossModuleSemanticTests
         });
 
         Assert.Contains(Analyze(ctx, asts["B"]),
-            d => d.Message.Contains("is not exported"));
+            d => d.Message.Contains("не экспортная"));
     }
 
     [Fact]
@@ -163,7 +163,7 @@ public class CrossModuleSemanticTests
         });
 
         Assert.Contains(Analyze(ctx, asts["B"]),
-            d => d.Message.Contains("Cross-module HoF"));
+            d => d.Message.Contains("Межмодульная функция высшего порядка"));
     }
 
     [Fact]
@@ -228,7 +228,7 @@ public class CrossModuleSemanticTests
 
         var diags = Analyze(ctx, asts["B"]);
         // Не пошло в cross-module ветку
-        Assert.DoesNotContain(diags, d => d.Message.Contains("is not exported"));
+        Assert.DoesNotContain(diags, d => d.Message.Contains("не экспортная"));
     }
 
     [Fact]
@@ -250,7 +250,7 @@ public class CrossModuleSemanticTests
 
         var diags = Analyze(ctx, asts["B"]);
         Assert.Contains(diags, d => d.Message.Contains("не имеет метода 'Первый'"));
-        Assert.DoesNotContain(diags, d => d.Message.Contains("is not exported"));
+        Assert.DoesNotContain(diags, d => d.Message.Contains("не экспортная"));
     }
 
     // ───────────── Trailing dot (P4-21a) ─────────────

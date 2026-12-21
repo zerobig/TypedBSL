@@ -312,7 +312,7 @@ public class BslCodeGeneratorTests
         Assert.Contains("__typedbsl_make_lambda_1()", r.Code);
 
         var invokeStart = r.Code.IndexOf("Функция __typedbsl_invoke", StringComparison.Ordinal);
-        Assert.True(invokeStart >= 0, "Dispatcher function not found in output.");
+        Assert.True(invokeStart >= 0, "Функция-диспетчер не найдена в выводе.");
         var invokeBlock = r.Code.Substring(invokeStart);
 
         // Каждая лямбда — отдельная ветка диспетчера
@@ -887,7 +887,7 @@ public class BslCodeGeneratorTests
     X = [1, 2, 3];
     """);
         Assert.False(r.Success);
-        Assert.Contains(r.Diagnostics, d => d.Message.Contains("Cannot assign"));
+        Assert.Contains(r.Diagnostics, d => d.Message.Contains("Нельзя присвоить"));
     }
 
     [Fact]

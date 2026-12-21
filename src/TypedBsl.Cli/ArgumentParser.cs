@@ -79,8 +79,8 @@ public static class ArgumentParser
                     if (!TryTakeValue(args, ref i, inlineValue, out var mType, out err))
                         return Fail(err);
                     if (!ModuleKindExtensions.TryParse(mType, out moduleKind))
-                        return Fail($"Unknown --module-type '{mType}'. " +
-                                    $"Expected: {ModuleKindExtensions.ValidKindNames}.");
+                        return Fail($"Неизвестный --module-type '{mType}'. " +
+                                    $"Ожидается: {ModuleKindExtensions.ValidKindNames}.");
                     break;
 
                 case "--tree":
@@ -135,20 +135,20 @@ public static class ArgumentParser
 
                 default:
                     if (arg.StartsWith("--"))
-                        return Fail($"Unknown flag: {arg}");
+                        return Fail($"Неизвестный флаг: {arg}");
 
                     // Позиционный аргумент
                     if (sourcePath is not null)
                         return Fail(
-                            $"Multiple positional arguments: '{sourcePath}' and '{arg}'. " +
-                            "Specify exactly one source file. " +
-                            "Did you forget '--' before a flag? " +
-                            "(e.g. `--module-type form`, not `module-type=form`)");
+                            $"Несколько позиционных аргументов: '{sourcePath}' и '{arg}'. " +
+                            "Укажите ровно один файл исходника. " +
+                            "Не забыли ли вы '--' перед флагом? " +
+                            "(например, `--module-type form`, а не `module-type=form`)");
 
                     if (arg.Contains('='))
                         warnings.Add(
-                            $"Positional argument '{arg}' contains '='. " +
-                            "Did you mean a flag like '--{arg}'?");
+                            $"Позиционный аргумент '{arg}' содержит '='. " +
+                            "Возможно, вы имели в виду флаг '--{arg}'?");
 
                     sourcePath = arg;
                     break;
@@ -192,7 +192,7 @@ public static class ArgumentParser
             return true;
         }
         value = "";
-        error = "Missing value for flag";
+        error = "Не указано значение флага";
         return false;
     }
 
@@ -200,7 +200,7 @@ public static class ArgumentParser
         string? inlineValue, string flag, List<string> warnings)
     {
         if (inlineValue is not null)
-            warnings.Add($"Flag '{flag}' does not take a value (ignored '{inlineValue}').");
+            warnings.Add($"Флаг '{flag}' не принимает значение (значение '{inlineValue}' проигнорировано).");
     }
 
     private static ParsedArgs Fail(string error) => new(

@@ -132,7 +132,7 @@ public class RecordContextTests
         """, ModuleKind.Server);
         Assert.Contains(diags, d =>
             d.Severity == DiagnosticSeverity.Error &&
-            d.Message.Contains("Record methods are not supported in client context"));
+            d.Message.Contains("Методы Record в клиентском контексте"));
     }
 
     [Fact]
@@ -166,6 +166,6 @@ public class RecordContextTests
         """);
         Assert.Contains(diags, d =>
             d.Severity == DiagnosticSeverity.Error &&
-            d.Message.Contains("reserved by the compiler"));
+            d.Message.Contains("зарезервировано компилятором"));
     }
 }

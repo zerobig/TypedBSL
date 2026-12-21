@@ -144,7 +144,7 @@ public class RecordTests
         КонецПроцедуры
         """);
         Assert.Contains(diags, d =>
-            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Argument 2"));
+            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Аргумент 2"));
     }
 
     [Fact]
@@ -158,7 +158,7 @@ public class RecordTests
             Z: Число = P.Z;
         КонецПроцедуры
         """);
-        Assert.Contains(diags, d => d.Message.Contains("has no field 'Z'"));
+        Assert.Contains(diags, d => d.Message.Contains("не имеет поля 'Z'"));
     }
 
     [Fact]
@@ -185,7 +185,7 @@ public class RecordTests
             P = Point(1, 2);
         КонецПроцедуры
         """);
-        Assert.Contains(diags, d => d.Message.Contains("must be created via 'Новый"));
+        Assert.Contains(diags, d => d.Message.Contains("создаётся только через 'Новый"));
     }
 
     // ───────────── Nominal identity ─────────────
@@ -206,7 +206,7 @@ public class RecordTests
         КонецПроцедуры
         """);
         Assert.Contains(diags, d =>
-            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Argument 1"));
+            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Аргумент 1"));
     }
 
     [Fact]
@@ -305,7 +305,7 @@ public class RecordTests
     public void Field_Without_Type_Is_Error()
     {
         var diags = Analyze("Record Bad(X, Y);");
-        Assert.Contains(diags, d => d.Message.Contains("must have an explicit type"));
+        Assert.Contains(diags, d => d.Message.Contains("должно иметь явный тип"));
     }
 
     [Fact]
@@ -315,7 +315,7 @@ public class RecordTests
         Record Point(X: Число);
         Record Point(X: Число);
         """);
-        Assert.Contains(diags, d => d.Message.Contains("Duplicate Record 'Point'"));
+        Assert.Contains(diags, d => d.Message.Contains("Дублирующийся Record 'Point'"));
     }
 
     [Fact]

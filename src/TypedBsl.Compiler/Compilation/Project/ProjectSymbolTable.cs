@@ -231,8 +231,21 @@ public sealed class ProjectSymbolTable
                         f.Name, Resolve(f.Type, m.Name, null)));
                 }
 
+                // P3-7: хвостовые поля со значением по умолчанию можно не
+                // передавать в `Новый A.Point(...)` — счётчик нужен и в чужом модуле.
+                var optionalCount = 0;
+                for (var i = r.Fields.Count - 1; i >= 0; i--)
+                {
+                    if (r.Fields[i].DefaultValue is null) break;
+                    optionalCount++;
+                }
+
                 var existing = recordsByQualified[qualified];
-                recordsByQualified[qualified] = existing with { Fields = newFields };
+                recordsByQualified[qualified] = existing with
+                {
+                    Fields = newFields,
+                    OptionalFieldCount = optionalCount,
+                };
             }
         }
 

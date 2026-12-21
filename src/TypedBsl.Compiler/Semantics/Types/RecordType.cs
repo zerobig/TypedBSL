@@ -17,8 +17,18 @@ public sealed record RecordType(
     string Name,
     IReadOnlyList<RecordField> Fields,
     IReadOnlyDictionary<string, FunctionType>? Methods,
-    IReadOnlyDictionary<string, IReadOnlyList<string>>? MethodParamNames = null) : Type
+    IReadOnlyDictionary<string, IReadOnlyList<string>>? MethodParamNames = null,
+    int OptionalFieldCount = 0) : Type
 {
+    /// <summary>
+    /// P3-7: сколько <b>хвостовых</b> полей имеют значение по умолчанию
+    /// (<c>Record Point(X: Число, Y: Число = 0)</c> → 1). Конструктор `Новый`
+    /// позиционный, поэтому пропускать можно только хвост. У производных
+    /// Record'ов (`Расширить&lt;…&gt;`) всегда 0: их ctor-helper генерируется
+    /// без значений по умолчанию.
+    /// </summary>
+    public int OptionalFieldCount { get; init; } = OptionalFieldCount;
+
     public IReadOnlyDictionary<string, FunctionType> MethodsOrEmpty =>
         Methods ?? EmptyMethods;
 

@@ -264,9 +264,9 @@ public sealed class RecordMethodCallDesugarPass : IAstPass
                 if (!info.IsFieldFunction && IsClientContext(_currentContext))
                 {
                     _diagnostics.Add(new Diagnostic(c.Span,
-                        $"Record methods are not supported in client context yet " +
+                        $"Методы Record в клиентском контексте пока не поддерживаются " +
                         $"('{info.RecordName}.{info.MemberName}'). " +
-                        "Move the call to a server function, or use field-function instead.",
+                        "Перенесите вызов в серверную функцию или используйте поле-функцию.",
                         DiagnosticSeverity.Error));
                     return c;
                 }

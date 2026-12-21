@@ -34,7 +34,7 @@ public class TypeInferenceTests
         X = "hello";
         """, strict: true);
         Assert.Contains(diags, d =>
-            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Cannot assign"));
+            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Нельзя присвоить"));
     }
 
     [Fact]
@@ -44,7 +44,7 @@ public class TypeInferenceTests
     X = 5;
     X = "hello";
     """, strict: false);
-        var d = diags.First(x => x.Message.Contains("Cannot assign"));
+        var d = diags.First(x => x.Message.Contains("Нельзя присвоить"));
         Assert.Equal(DiagnosticSeverity.Warning, d.Severity);
     }
 
@@ -101,7 +101,7 @@ public class TypeInferenceTests
     X = [1, 2, 3];
     """, strict: true);
         Assert.Contains(diags, d =>
-            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Cannot assign"));
+            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Нельзя присвоить"));
     }
 
     [Fact]
@@ -163,7 +163,7 @@ public class TypeInferenceTests
         // ["a", "b"][0] → Строка, Строка + Число → Строка (1С конкатенация),
         // Строка несовместима с Число → Error
         Assert.Contains(diags, d =>
-            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Cannot assign"));
+            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Нельзя присвоить"));
     }
 
     // ───────────── Intrinsics + ArrayType ─────────────
@@ -210,7 +210,7 @@ public class TypeInferenceTests
     X = [1, 2, 3].Преобразовать(x => x * 2);
     """, strict: true);
         Assert.Contains(diags, d =>
-            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Cannot assign"));
+            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Нельзя присвоить"));
     }
 
     [Fact]
@@ -350,7 +350,7 @@ public class TypeInferenceTests
         Б: Строка = Основная();
         """);
         Assert.Contains(diags, d =>
-            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Cannot assign"));
+            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Нельзя присвоить"));
     }
 
     [Fact]
@@ -390,7 +390,7 @@ public class TypeInferenceTests
         Б: Число = Основная();
         """);
         Assert.Contains(diags, d =>
-            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Cannot assign"));
+            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Нельзя присвоить"));
     }
 
     [Fact]
@@ -434,7 +434,7 @@ public class TypeInferenceTests
         В: Строка = А(1);
         """);
         Assert.Contains(diags, d =>
-            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Cannot assign"));
+            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Нельзя присвоить"));
     }
 
     [Fact]
@@ -452,7 +452,7 @@ public class TypeInferenceTests
             Возврат 1;
         КонецФункции
         """);
-        Assert.Equal(1, diags.Count(d => d.Message.Contains("Cannot assign")));
+        Assert.Equal(1, diags.Count(d => d.Message.Contains("Нельзя присвоить")));
     }
 
 

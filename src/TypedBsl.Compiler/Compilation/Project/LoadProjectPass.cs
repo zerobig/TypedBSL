@@ -141,9 +141,12 @@ public sealed class LoadProjectPass : IProjectPass
             }
 
             // Валидация external-декларации: только сигнатуры, без исполняемого кода.
+            // Разметка областей (#Область / #КонецОбласти) — не код: декларации
+            // приходят из БСП с областями, и она не делает модуль исполняемым.
             if (entry.External)
             {
-                if (ast.TopLevelStatements.Statements.Count > 0)
+                if (ast.TopLevelStatements.Statements.Any(
+                        s => s is not RegionStmtAst and not EndRegionStmtAst))
                     diagnostics.Add(Error(
                         $"External module '{entry.File}' must not have top-level statements."));
                 foreach (var f in ast.Declarations)

@@ -285,6 +285,82 @@ public class ProjectPipelineTests
     }
 
     [Fact]
+    public void External_Module_With_TopLevel_Code_Is_Error()
+    {
+        using var p = new TempProject("""
+        { "version": 1, "modules": [
+            { "file": "extern/_JSON.d.tbsl", "name": "_JSON", "external": true, "kind": "server-common" }
+        ] }
+        """);
+        p.Write("extern/_JSON.d.tbsl", """
+        Функция ИзСтроки(СтрокаJSON: Строка): Строка Экспорт
+        КонецФункции
+
+        Сообщить("выполнится при загрузке");
+        """);
+
+        var result = new ProjectPipeline().Run(p.ManifestPath);
+        Assert.True(result.HasErrors);
+        Assert.Contains(result.Diagnostics, d => d.Message.Contains("top-level statements"));
+    }
+
+    [Fact]
+    public void External_Module_With_Regions_Is_Allowed()
+    {
+        // Разметка областей (#Область / #КонецОбласти) — не исполняемый код:
+        // декларации БСП приходят с ней (репозиторий TypedBSL.types).
+        using var p = new TempProject("""
+        { "version": 1, "modules": [
+            { "file": "extern/_JSON.d.tbsl", "name": "_JSON", "external": true, "kind": "server-common" },
+            { "file": "Main.tbsl", "name": "Main", "kind": "server-common" }
+        ] }
+        """);
+        p.Write("extern/_JSON.d.tbsl", """
+        #Область ПрограммныйИнтерфейс
+
+        Функция ИзСтроки(СтрокаJSON: Строка): Строка Экспорт
+        КонецФункции
+
+        #КонецОбласти
+
+        #Область СлужебныеПроцедурыИФункции
+        #КонецОбласти
+        """);
+        p.Write("Main.tbsl", """
+        Функция Разобрать(): Строка Экспорт
+            Возврат _JSON.ИзСтроки("{}");
+        КонецФункции
+        """);
+
+        var result = new ProjectPipeline().Run(p.ManifestPath, isStrict: true);
+        Assert.False(result.HasErrors, string.Join("; ", result.Diagnostics));
+        Assert.DoesNotContain(result.Modules, m => m.Name == "_JSON");
+    }
+
+    [Fact]
+    public void External_Module_Is_Not_Linted()
+    {
+        // Тела декларации пустые по определению: правила «объявляет возврат,
+        // но в теле нет 'Возврат'» и «нет 'Возврат X'» к ней не применимы.
+        using var p = new TempProject("""
+        { "version": 1, "modules": [
+            { "file": "extern/_JSON.d.tbsl", "name": "_JSON", "external": true, "kind": "server-common" }
+        ] }
+        """);
+        p.Write("extern/_JSON.d.tbsl", """
+        Функция ИзСтроки(СтрокаJSON: Строка): Строка Экспорт
+        КонецФункции
+
+        Функция БезТипа() Экспорт
+        КонецФункции
+        """);
+
+        var result = new ProjectPipeline().Run(p.ManifestPath, lint: true);
+        Assert.False(result.HasErrors, string.Join("; ", result.Diagnostics));
+        Assert.DoesNotContain(result.Diagnostics, d => d.Message.Contains("нет 'Возврат'"));
+    }
+
+    [Fact]
     public void Compiles_Multiple_Modules()
     {
         using var p = new TempProject("""

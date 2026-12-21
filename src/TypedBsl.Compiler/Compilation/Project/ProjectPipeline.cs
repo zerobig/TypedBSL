@@ -65,7 +65,10 @@ public sealed class ProjectPipeline
 
         foreach (var m in ctx.Modules)
         {
-            var (finalAst, comments, moduleDiags) = ProcessModule(m, ctx, lint);
+            // Lint — про корректность тел; у external-декларации тел нет по
+            // определению, поэтому её не линтим (иначе: «объявляет возврат, но
+            // в теле нет 'Возврат'» на каждой сигнатуре).
+            var (finalAst, comments, moduleDiags) = ProcessModule(m, ctx, lint && !m.External);
             allDiags.AddRange(moduleDiags);
             if (HasErrors(moduleDiags))
                 return new ProjectPipelineResult(Array.Empty<CompiledModule>(), allDiags);

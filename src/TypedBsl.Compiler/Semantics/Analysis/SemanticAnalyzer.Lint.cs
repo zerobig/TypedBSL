@@ -33,6 +33,9 @@ public sealed partial class SemanticAnalyzer
     //         много Возврат (полный список — в шапке LintSmells.cs).
     //  18. Uninferable type param     — <T> только в типе возврата (вызов не выведет).
     //
+    //  33. bsldoc экспортных методов (отдельный файл — BsldocLint.cs, проход
+    //      BsldocLintPass): правилу нужен исходник — комментарии над объявлением.
+    //
     // Реестр правил (реализованные + пул идей): docs/lint-rules.md.
 
     /// <summary>Правила корректности на уровне функции. Вызывается из CheckFunction

@@ -390,11 +390,11 @@ static void PrintHelp()
     Console.WriteLine("                        В режиме проекта kind берётся из манифеста/control comment.");
     Console.WriteLine("  --no-directives       Не выводить &НаКлиенте/&НаСервере (только один файл)");
     Console.WriteLine("  --strict              Считать несовпадение типов ошибкой (по умолчанию: предупреждение)");
-    Console.WriteLine("  --lint                Включить проверки корректности (32 правила: функция без типа");
+    Console.WriteLine("  --lint                Включить проверки корректности (33 правила: функция без типа");
     Console.WriteLine("                        возврата, объявленный возврат без 'Возврат', недостижимый код,");
     Console.WriteLine("                        X = X, пустой 'Исключение', дубли условий/веток, СтрШаблон,");
     Console.WriteLine("                        сравнение с Истина/Неопределено, тернарники, пустой блок,");
-    Console.WriteLine("                        ЭтотОбъект, Перейти, вложенность, много Возврат и др.;");
+    Console.WriteLine("                        ЭтотОбъект, Перейти, вложенность, много Возврат, bsldoc и др.;");
     Console.WriteLine("                        реестр — docs/lint-rules.md)");
     Console.WriteLine("                        Подавление на месте: // typedbsl-lint-disable-next-line <код>");
     Console.WriteLine("  --tree                Напечатать дерево разбора ANTLR (отладка, только один файл)");

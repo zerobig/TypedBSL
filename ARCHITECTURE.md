@@ -86,7 +86,10 @@ AstBuilder  — дерево разбора → AST (TypedBsl.Compiler.Ast)
   `Расширить<Point, {Цвет: Строка}>` / `Расширить<Point, Размер>`).
 - `Analysis/` — семантический анализ: `SemanticAnalyzer` (типизация выражений,
   member access, вызовы, narrowing), `FreeVarCollector` (свободные переменные),
-  `Defunctionalizer` (специализация HoF).
+  `Defunctionalizer` (специализация HoF), а также линтер (`LintRuleCodes`,
+  `AstFingerprint`, `BsldocLint` — правило 33: bsldoc экспортных методов,
+  проверяется проходом `BsldocLintPass` до `RecordDesugarPass`, т. к. нужен
+  исходник).
 - `Metadata/` — загрузка метаданных из XML (`MetadataLoader`, `MetadataIndex`,
   `MetadataTypeMapper`).
 - `Platform/` — платформенные данные 1С из JSON (`platform-types.json`,

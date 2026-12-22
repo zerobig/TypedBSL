@@ -1256,4 +1256,305 @@ public class LintRulesTests
         Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.TooManyReturns);
     }
 
+    // ───────────── Правило 33: bsldoc экспортных методов ─────────────
+
+    /// <summary>Правило 33 работает только с исходником (комментарии над объявлением).</summary>
+    private static IReadOnlyList<Diagnostic> AnalyzeWithSource(string source, bool strict = false)
+    {
+        var parse = new BslParserService().Parse(source);
+        Assert.True(parse.Success, string.Join("; ", parse.Errors));
+        var module = new AstBuilder().Build(parse.Tree);
+        return CompilationPipeline.CreateWithLint()
+            .Run(module, isStrict: strict, sourceText: source).Diagnostics;
+    }
+
+    private static bool IsBsldocDiag(Diagnostic d)
+        => d.Code == LintRuleCodes.MissingBsldoc || d.Code == LintRuleCodes.InvalidBsldoc;
+
+    [Fact]
+    public void Export_Method_Without_Bsldoc_Is_Warning()
+    {
+        var diags = AnalyzeWithSource("""
+        Функция Ф(): Число Экспорт
+            Возврат 1;
+        КонецФункции
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Code == LintRuleCodes.MissingBsldoc &&
+            d.Message.Contains("экспортная функция 'Ф'"));
+    }
+
+    [Fact]
+    public void Export_Method_With_Valid_Bsldoc_No_Warning()
+    {
+        var diags = AnalyzeWithSource("""
+        // Возвращает значение, увеличенное на единицу.
+        //
+        // Параметры:
+        //  * Х - Число - входное значение
+        //
+        // Возвращаемое значение:
+        //  * Число - результат
+        Функция Ф(Х: Число): Число Экспорт
+            Возврат Х + 1;
+        КонецФункции
+        """);
+        Assert.DoesNotContain(diags, IsBsldocDiag);
+    }
+
+    [Fact]
+    public void Non_Export_Method_Without_Bsldoc_No_Warning()
+    {
+        var diags = AnalyzeWithSource("""
+        Функция Ф(): Число
+            Возврат 1;
+        КонецФункции
+        """);
+        Assert.DoesNotContain(diags, IsBsldocDiag);
+    }
+
+    [Fact]
+    public void Bsldoc_Without_Description_Is_Warning()
+    {
+        var diags = AnalyzeWithSource("""
+        // Параметры:
+        //  * Х - Число - входное значение
+        //
+        // Возвращаемое значение:
+        //  * Число - результат
+        Функция Ф(Х: Число): Число Экспорт
+            Возврат Х;
+        КонецФункции
+        """);
+        Assert.Contains(diags, d =>
+            d.Code == LintRuleCodes.InvalidBsldoc && d.Message.Contains("нет описания"));
+    }
+
+    [Fact]
+    public void Bsldoc_Without_Params_Section_Is_Warning()
+    {
+        var diags = AnalyzeWithSource("""
+        // Складывает два числа.
+        //
+        // Возвращаемое значение:
+        //  * Число - сумма
+        Функция Сумма(А: Число, Б: Число): Число Экспорт
+            Возврат А + Б;
+        КонецФункции
+        """);
+        Assert.Contains(diags, d =>
+            d.Code == LintRuleCodes.InvalidBsldoc &&
+            d.Message.Contains("нет секции «Параметры:»") &&
+            d.Message.Contains("А, Б"));
+    }
+
+    [Fact]
+    public void Bsldoc_With_Undescribed_Param_Is_Warning()
+    {
+        var diags = AnalyzeWithSource("""
+        // Складывает два числа.
+        //
+        // Параметры:
+        //  * А - Число - первое слагаемое
+        //
+        // Возвращаемое значение:
+        //  * Число - сумма
+        Функция Сумма(А: Число, Б: Число): Число Экспорт
+            Возврат А + Б;
+        КонецФункции
+        """);
+        Assert.Contains(diags, d =>
+            d.Code == LintRuleCodes.InvalidBsldoc &&
+            d.Message.Contains("не описаны параметры: Б"));
+    }
+
+    [Fact]
+    public void Bsldoc_With_Extra_Param_Is_Warning()
+    {
+        var diags = AnalyzeWithSource("""
+        // Возвращает значение.
+        //
+        // Параметры:
+        //  * А - Число - значение
+        //  * Лишний - Строка - такого параметра нет
+        //
+        // Возвращаемое значение:
+        //  * Число - результат
+        Функция Ф(А: Число): Число Экспорт
+            Возврат А;
+        КонецФункции
+        """);
+        Assert.Contains(diags, d =>
+            d.Code == LintRuleCodes.InvalidBsldoc &&
+            d.Message.Contains("которых нет в сигнатуре: Лишний"));
+    }
+
+    [Fact]
+    public void Bsldoc_Function_Without_Returns_Section_Is_Warning()
+    {
+        var diags = AnalyzeWithSource("""
+        // Возвращает единицу.
+        Функция Ф(): Число Экспорт
+            Возврат 1;
+        КонецФункции
+        """);
+        Assert.Contains(diags, d =>
+            d.Code == LintRuleCodes.InvalidBsldoc &&
+            d.Message.Contains("нет секции «Возвращаемое значение:»"));
+    }
+
+    [Fact]
+    public void Bsldoc_Procedure_Without_Returns_Section_No_Warning()
+    {
+        var diags = AnalyzeWithSource("""
+        // Заполняет переданные данные.
+        //
+        // Параметры:
+        //  * Данные - Структура - куда писать
+        Процедура Заполнить(Знач Данные: Структура) Экспорт
+            Данные.Вставить("Готово", Истина);
+        КонецПроцедуры
+        """);
+        Assert.DoesNotContain(diags, IsBsldocDiag);
+    }
+
+    [Fact]
+    public void Bsldoc_Procedure_With_Returns_Section_Is_Warning()
+    {
+        var diags = AnalyzeWithSource("""
+        // Делает что-то.
+        //
+        // Возвращаемое значение:
+        //  * Булево - лишняя секция
+        Процедура П() Экспорт
+            Сообщить("ок");
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Code == LintRuleCodes.InvalidBsldoc &&
+            d.Message.Contains("у процедуры"));
+    }
+
+    [Fact]
+    public void Bsldoc_Example_Section_After_Returns_No_Warning()
+    {
+        var diags = AnalyzeWithSource("""
+        // Возвращает единицу.
+        //
+        // Возвращаемое значение:
+        //  * Число - единица
+        //
+        // Пример:
+        //  Результат = Ф();
+        Функция Ф(): Число Экспорт
+            Возврат 1;
+        КонецФункции
+        """);
+        Assert.DoesNotContain(diags, IsBsldocDiag);
+    }
+
+    [Fact]
+    public void Bsldoc_English_Headers_Accepted()
+    {
+        var diags = AnalyzeWithSource("""
+        // Adds one.
+        //
+        // Parameters:
+        //  * A - Number - input value
+        //
+        // Returns:
+        //  * Number - result
+        Функция Ф(A: Число): Число Экспорт
+            Возврат A + 1;
+        КонецФункции
+        """);
+        Assert.DoesNotContain(diags, IsBsldocDiag);
+    }
+
+    [Fact]
+    public void Bsldoc_Separated_By_Blank_Line_Is_Missing()
+    {
+        var diags = AnalyzeWithSource("""
+        // Возвращает единицу.
+
+        Функция Ф(): Число Экспорт
+            Возврат 1;
+        КонецФункции
+        """);
+        Assert.Contains(diags, d => d.Code == LintRuleCodes.MissingBsldoc);
+    }
+
+    [Fact]
+    public void Bsldoc_Before_Annotation_Is_Found()
+    {
+        var diags = AnalyzeWithSource("""
+        // Возвращает единицу.
+        //
+        // Возвращаемое значение:
+        //  * Число - единица
+        &НаСервере
+        Функция Ф(): Число Экспорт
+            Возврат 1;
+        КонецФункции
+        """);
+        Assert.DoesNotContain(diags, IsBsldocDiag);
+    }
+
+    [Fact]
+    public void Record_Method_Without_Bsldoc_Is_Warning()
+    {
+        var diags = AnalyzeWithSource("""
+        Record Point(X: Число, Y: Число)
+            Функция Sum(): Число
+                Возврат this.X + this.Y;
+            КонецФункции
+        КонецРекорда
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Code == LintRuleCodes.MissingBsldoc &&
+            d.Message.Contains("метод 'Sum' Рекорда 'Point'"));
+    }
+
+    [Fact]
+    public void Record_Method_With_Bsldoc_No_Warning()
+    {
+        var diags = AnalyzeWithSource("""
+        Record Point(X: Число, Y: Число)
+            // Сумма координат.
+            //
+            // Возвращаемое значение:
+            //  * Число - сумма
+            Функция Sum(): Число
+                Возврат this.X + this.Y;
+            КонецФункции
+        КонецРекорда
+        """);
+        Assert.DoesNotContain(diags, IsBsldocDiag);
+    }
+
+    [Fact]
+    public void Bsldoc_Missing_Can_Be_Suppressed()
+    {
+        var diags = AnalyzeWithSource("""
+        // typedbsl-lint-disable-next-line missing-bsldoc
+        Функция Ф(): Число Экспорт
+            Возврат 1;
+        КонецФункции
+        """);
+        Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.MissingBsldoc);
+    }
+
+    [Fact]
+    public void Bsldoc_Not_Checked_Without_Source_Text()
+    {
+        var diags = Analyze("""
+        Функция Ф(): Число Экспорт
+            Возврат 1;
+        КонецФункции
+        """);
+        Assert.DoesNotContain(diags, IsBsldocDiag);
+    }
+
 }

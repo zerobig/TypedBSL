@@ -51,6 +51,10 @@ public static class LintRuleCodes
     // Правило 18 — SemanticAnalyzer.Lint.cs
     public const string UninferableTypeParam = "uninferable-type-param";
 
+    // Правило 33 — BsldocLint.cs (нужен исходник: комментарии над объявлением)
+    public const string MissingBsldoc = "missing-bsldoc";
+    public const string InvalidBsldoc = "invalid-bsldoc";
+
     /// <summary>Все известные коды (порядок — как в docs/lint-rules.md).</summary>
     public static readonly IReadOnlyList<string> All = new[]
     {
@@ -87,6 +91,8 @@ public static class LintRuleCodes
         UnusedLambdaParam,
         DeepNesting,
         TooManyReturns,
+        MissingBsldoc,
+        InvalidBsldoc,
     };
 
     /// <summary>

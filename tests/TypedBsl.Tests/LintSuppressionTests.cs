@@ -179,6 +179,22 @@ public class LintSuppressionTests
         Assert.Equal(1, Count(diags, LintRuleCodes.SelfAssign));
     }
 
+    [Fact]
+    public void Unknown_Rule_Name_Reported_Once()
+    {
+        // Предупреждения разбора управляющих комментариев выдаёт только
+        // SemanticAnalyzePass (Apply); проходы со своими lint-диагностиками
+        // (BsldocLintPass) фильтруют через Filter и их не дублируют.
+        var diags = Analyze("""
+        Процедура П()
+            Х = 1;
+            // typedbsl-lint-disable-next-line self-asign
+            Х = Х;
+        КонецПроцедуры
+        """);
+        Assert.Equal(1, diags.Count(d => d.Message.Contains("Неизвестное правило линтера")));
+    }
+
     // ───────────── интеграция с остальным конвейером ─────────────
 
     [Fact]

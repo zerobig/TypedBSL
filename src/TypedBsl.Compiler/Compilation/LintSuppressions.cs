@@ -133,14 +133,38 @@ public sealed class LintSuppressions
 
         var suppress = Parse(sourceText);
         var result = new List<Diagnostic>(diagnostics.Count + suppress._commentDiagnostics.Count);
+        AppendUnsuppressed(diagnostics, suppress, result);
+        result.AddRange(suppress._commentDiagnostics);
+        return result;
+    }
+
+    /// <summary>
+    /// Отфильтровать подавленные lint-диагностики, НЕ добавляя предупреждений о
+    /// некорректных управляющих комментариях: их выдаёт <see cref="Apply"/> — один
+    /// раз на модуль (<c>SemanticAnalyzePass</c>). Нужен проходам, которые
+    /// добавляют свои lint-диагностики (<c>BsldocLintPass</c>), иначе предупреждения
+    /// о комментариях дублировались бы. Без исходника — возвращает диагностики как есть.
+    /// </summary>
+    public static IReadOnlyList<Diagnostic> Filter(
+        IReadOnlyList<Diagnostic> diagnostics, string? sourceText)
+    {
+        if (string.IsNullOrEmpty(sourceText)) return diagnostics;
+
+        var suppress = Parse(sourceText);
+        var result = new List<Diagnostic>(diagnostics.Count);
+        AppendUnsuppressed(diagnostics, suppress, result);
+        return result;
+    }
+
+    private static void AppendUnsuppressed(
+        IReadOnlyList<Diagnostic> diagnostics, LintSuppressions suppress, List<Diagnostic> result)
+    {
         foreach (var d in diagnostics)
         {
             if (LintRuleCodes.IsKnown(d.Code) && suppress.IsSuppressed(d.Span.Line, d.Code))
                 continue;
             result.Add(d);
         }
-        result.AddRange(suppress._commentDiagnostics);
-        return result;
     }
 
     // ───────────── разбор ─────────────

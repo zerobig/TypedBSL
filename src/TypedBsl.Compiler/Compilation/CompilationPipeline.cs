@@ -63,6 +63,10 @@ public sealed class CompilationPipeline
         };
         if (controlComments)
             passes.Add(new ControlCommentApplyPass());
+        // P4-14g: правило 33 (bsldoc экспортных методов) — до RecordDesugarPass:
+        // методы Рекорда ещё лежат в Records, а не развёрнуты в helper-функции.
+        if (lint)
+            passes.Add(new BsldocLintPass());
         passes.AddRange(new IAstPass[]
         {
             new LetDesugarPass(),

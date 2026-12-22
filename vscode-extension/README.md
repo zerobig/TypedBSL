@@ -98,6 +98,23 @@ done
 Ограничения навигации (переименование полей в производных схемах, платформенные
 типы, несохранённые модули и т.п.) — в [docs/limitations.md](https://github.com/zerobig/TypedBSL/blob/main/docs/limitations.md).
 
+## Демо
+
+Записано в VS Code с этим расширением; сценарии и как переснять —
+[docs/demo/README.md](https://github.com/zerobig/TypedBSL/blob/main/docs/demo/README.md).
+
+**`ТаблицаЗначений<Record>`: схема, completion, ошибка типа**
+
+![ТаблицаЗначений<Record>](https://github.com/zerobig/TypedBSL/raw/main/docs/demo/01-typed-value-table.gif)
+
+**`Выбор`: сужение union в ветке и исчерпывающая проверка**
+
+![Pattern matching](https://github.com/zerobig/TypedBSL/raw/main/docs/demo/02-pattern-matching.gif)
+
+**Навигация и рефакторинг через границу модуля (`F12` / `F2` / `Shift+F12`)**
+
+![Навигация между модулями](https://github.com/zerobig/TypedBSL/raw/main/docs/demo/03-navigation.gif)
+
 ## Настройки
 
 | Настройка | По умолчанию | Что делает |

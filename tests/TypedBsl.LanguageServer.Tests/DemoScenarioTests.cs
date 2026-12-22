@@ -308,5 +308,15 @@ public class DemoScenarioTests
         Assert.Contains(locations, l =>
             Path.GetFileName(l.Uri.ToUri().LocalPath) == "Report.tbsl"
             && l.Range.Start.Line == 2);                // строка 3: вызов
+        Assert.Contains(locations, l =>
+            Path.GetFileName(l.Uri.ToUri().LocalPath) == "Report.tbsl"
+            && l.Range.Start.Line == 8);                // строка 9: второй вызов
+
+        // Вхождений в `Report.tbsl` именно два: клиент (VS Code) при ответе
+        // ровно из двух локаций («объявление + одно использование»)
+        // переспрашивает сервер без декларации и показывает только одну
+        // ссылку — врезка References на демо-сценарии не открылась бы.
+        Assert.Equal(2, locations.Count(l =>
+            Path.GetFileName(l.Uri.ToUri().LocalPath) == "Report.tbsl"));
     }
 }

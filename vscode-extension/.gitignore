@@ -9,5 +9,8 @@ tsconfig.lsif.json
 *.db
 *.tsbuildinfo
 
+# Записи e2e-демо (видео/скриншоты прогонов e2e/record-demo.mjs)
+e2e/.recordings/
+
 # Don't check in API files. These should be pulled in during install
 vscode*.d.ts

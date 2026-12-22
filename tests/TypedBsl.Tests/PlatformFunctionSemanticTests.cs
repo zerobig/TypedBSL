@@ -36,6 +36,25 @@ public class PlatformFunctionSemanticTests
     }
 
     [Fact]
+    public void English_Name_Of_Platform_Function_Is_Typed()
+    {
+        // P3-9: `StrLen` — алиас `СтрДлина` из `name_en`.
+        var diags = Analyze("""
+        Перем N: Число;
+        N = StrLen("hello");
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void English_Name_Wrong_Arg_Type_Is_Error()
+    {
+        var diags = Analyze("StrLen(5);");
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Аргумент 1"));
+    }
+
+    [Fact]
     public void StrShablon_Return_Is_String()
     {
         var diags = Analyze("""

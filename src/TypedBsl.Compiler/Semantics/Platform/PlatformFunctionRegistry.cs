@@ -55,7 +55,16 @@ public static class PlatformFunctionRegistry
             var variadic = ps.Length > 0 && ps[^1].IsVariadic;
             var sig = BuildSignature(fn.Name, ps, fn.Return);
 
-            result[fn.Name] = new PlatformFunction(fnType, variadic, ps, fn.Return, returnType, sig);
+            var function = new PlatformFunction(fnType, variadic, ps, fn.Return, returnType, sig);
+            result[fn.Name] = function;
+            // P3-9: английское имя (`StrLen` → `СтрДлина`) — алиас на тот же
+            // объект: сигнатура одна, в BSL-выводе имя остаётся как написал
+            // пользователь (1С понимает оба варианта). Математические функции
+            // в 1С совпадают (`Sin`/`Sin`), поэтому алиас регистрируется только
+            // если имя ещё не занято — русская (или английская) запись в JSON
+            // остаётся главной.
+            if (!string.IsNullOrWhiteSpace(fn.NameEn) && !result.ContainsKey(fn.NameEn))
+                result[fn.NameEn] = function;
         }
         // Overrides: ручные правки (variadic, overloaded-like параметры).
         // Парсер HTML не различает `...` в Синтаксисе и не поддерживает

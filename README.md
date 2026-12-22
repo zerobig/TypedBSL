@@ -1008,6 +1008,13 @@ Inlay hints с типом неявной переменной (`X = 5` → `X: �
 `initializationOptions` и `workspace/didChangeConfiguration`). Имена полей
 конструктора `Новый Рекорд(…)` показываются всегда.
 
+Диагностики типов в редакторе строгие по умолчанию — настройка расширения
+`"typedbsl.strict": true` (аналог `--strict` в CLI): несовместимость типов это
+`Error`, а не предупреждение. CLI без `--strict` остаётся мягким — для миграции
+нетипизированного кода. В hover и completion Record'ы **текущего** модуля
+печатаются без префикса модуля (`Данные`, а не `Модуль.Данные`), чужие —
+квалифицированно (`Типы.Данные`).
+
 Логика — в `src/TypedBsl.Compiler/Semantics/Query/` (`NavigationIndex`,
 `TypeInfoProvider.Navigation`, `DocumentSymbols`, `SelectionRanges`, `InlayHints`);
 хендлеры — в `src/TypedBsl.LanguageServer/Handlers/`. Расширение VS Code —

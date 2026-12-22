@@ -41,27 +41,49 @@ public sealed class CompilationPipeline
     public static CompilationPipeline CreateWithRecheck()
         => new(BuildPasses(lint: false).Append(new SemanticRecheckPass()).ToArray());
 
-    private static IAstPass[] BuildPasses(bool lint) => new IAstPass[]
+    /// <summary>
+    /// P4-16: единый список per-module проходов для однофайлового и проектного
+    /// (<see cref="ProjectPipeline"/>) режимов — раньше списки были двумя
+    /// копиями и разошлись.
+    ///
+    /// Режимы различаются только окружением, а не составом проходов:
+    ///   - <see cref="ProjectContext"/> (символы проекта, метаданные) лежит в
+    ///     <see cref="PassContext.Project"/>, поэтому <see cref="SemanticAnalyzePass"/>
+    ///     один и тот же;
+    ///   - control comments (<c>//@module-name</c>, <c>//@module-type</c>) в
+    ///     проектном режиме не применяются (<c>controlComments: false</c>):
+    ///     тип модуля задан манифестом, а имя уже проставил
+    ///     <c>LoadProjectPass</c> (см. P4-15) — иначе они бы дублировались.
+    /// </summary>
+    internal static IAstPass[] BuildPasses(bool lint, bool controlComments = true)
     {
-        new CommentCapturePass(),
-        new ControlCommentApplyPass(),
-        new LetDesugarPass(),
-        new UfcsDesugarPass(),
-        new RecordDesugarPass(),
-        new ResolveModuleContextPass(),
-        new SemanticAnalyzePass(lint: lint),
-        new RecordAliasMaterializePass(),
-        new MatchDesugarPass(),
-        new RecordResolvePass(),
-        new ContextValidatePass(),
-        new RecordMethodCallDesugarPass(),
-        new EscapeAnalysisPass(),
-        new InlineArrayDesugarPass(),
-        new InlineStructDesugarPass(),
-        new DefunctionalizePass(),
-        new LambdaMaterializerPass(),
-        new RewriteHoFBodiesPass(),
-    };
+        var passes = new List<IAstPass>
+        {
+            new CommentCapturePass(),
+        };
+        if (controlComments)
+            passes.Add(new ControlCommentApplyPass());
+        passes.AddRange(new IAstPass[]
+        {
+            new LetDesugarPass(),
+            new UfcsDesugarPass(),
+            new RecordDesugarPass(),
+            new ResolveModuleContextPass(),
+            new SemanticAnalyzePass(lint: lint),
+            new RecordAliasMaterializePass(),
+            new MatchDesugarPass(),
+            new RecordResolvePass(),
+            new ContextValidatePass(),
+            new RecordMethodCallDesugarPass(),
+            new EscapeAnalysisPass(),
+            new InlineArrayDesugarPass(),
+            new InlineStructDesugarPass(),
+            new DefunctionalizePass(),
+            new LambdaMaterializerPass(),
+            new RewriteHoFBodiesPass(),
+        });
+        return passes.ToArray();
+    }
 
     /// <param name="timings">P3-19: куда складывать замеры времени по проходам.
     /// <c>null</c> — не мерить (обычный путь).</param>

@@ -4,6 +4,7 @@ using TypedBsl.Compiler.Compilation;
 using TypedBsl.Compiler.Compilation.Passes;
 using TypedBsl.Compiler.Semantics;
 using TypedBsl.Compiler.Semantics.Analysis;
+using TypedBsl.Compiler.Semantics.Query;
 
 namespace TypedBsl.Compiler.Lowering;
 
@@ -635,126 +636,24 @@ internal static class RuntimeIntrinsicDetector
     public static IEnumerable<(MethodContext Context, CallExprAst Call)> Find(ModuleAst module)
     {
         foreach (var f in module.Declarations)
-            foreach (var c in WalkBlock(f.Body, f.Context))
-                yield return (f.Context, c);
-        foreach (var c in WalkBlock(module.TopLevelStatements, module.DefaultContext))
-            yield return (module.DefaultContext, c);
+            foreach (var call in Walk(f.Body))
+                yield return (f.Context, call);
+        foreach (var call in Walk(module.TopLevelStatements))
+            yield return (module.DefaultContext, call);
     }
 
-    private static IEnumerable<CallExprAst> WalkBlock(BlockStmtAst block, MethodContext ctx)
+    /// <summary>
+    /// P4-19: обход дерева — через общий <see cref="AstQuery.ChildrenOf"/>
+    /// (тот же, что у LSP), своих WalkStmt/WalkExpr больше нет. Раньше здесь
+    /// был свой switch по всем видам операторов и выражений — и он
+    /// разошёлся с остальными обходчиками (например, не заходил в `Выбор`).
+    /// </summary>
+    private static IEnumerable<CallExprAst> Walk(AstNode node)
     {
-        foreach (var s in block.Statements)
-            foreach (var c in WalkStmt(s, ctx))
-                yield return c;
-    }
-
-    private static IEnumerable<CallExprAst> WalkStmt(StmtAst stmt, MethodContext ctx)
-    {
-        switch (stmt)
-        {
-            case AssignmentStmtAst a:
-                foreach (var c in WalkExpr(a.Target, ctx)) yield return c;
-                foreach (var c in WalkExpr(a.Value, ctx)) yield return c;
-                break;
-            case CallStmtAst cs:
-                foreach (var c in WalkExpr(cs.Call, ctx)) yield return c;
-                break;
-            case ReturnStmtAst r:
-                if (r.Value is not null)
-                    foreach (var c in WalkExpr(r.Value, ctx)) yield return c;
-                break;
-            case IfStmtAst i:
-                foreach (var c in WalkExpr(i.Condition, ctx)) yield return c;
-                foreach (var c in WalkBlock(i.ThenBody, ctx)) yield return c;
-                foreach (var (cond, body) in i.ElseIfs)
-                {
-                    foreach (var c in WalkExpr(cond, ctx)) yield return c;
-                    foreach (var c in WalkBlock(body, ctx)) yield return c;
-                }
-                if (i.ElseBody is not null)
-                    foreach (var c in WalkBlock(i.ElseBody, ctx)) yield return c;
-                break;
-            case WhileStmtAst w:
-                foreach (var c in WalkExpr(w.Condition, ctx)) yield return c;
-                foreach (var c in WalkBlock(w.Body, ctx)) yield return c;
-                break;
-            case ForStmtAst fo:
-                foreach (var c in WalkExpr(fo.From, ctx)) yield return c;
-                foreach (var c in WalkExpr(fo.To, ctx)) yield return c;
-                foreach (var c in WalkBlock(fo.Body, ctx)) yield return c;
-                break;
-            case ForEachStmtAst fe:
-                foreach (var c in WalkExpr(fe.In, ctx)) yield return c;
-                foreach (var c in WalkBlock(fe.Body, ctx)) yield return c;
-                break;
-            case TryStmtAst t:
-                foreach (var c in WalkBlock(t.TryBody, ctx)) yield return c;
-                foreach (var c in WalkBlock(t.ExceptBody, ctx)) yield return c;
-                break;
-            case RaiseStmtAst ra:
-                if (ra.Value is not null)
-                    foreach (var c in WalkExpr(ra.Value, ctx)) yield return c;
-                break;
-            case ExecuteStmtAst ex:
-                foreach (var c in WalkExpr(ex.Arg, ctx)) yield return c;
-                break;
-            case WaitStmtAst ws:
-                foreach (var c in WalkExpr(ws.Operand, ctx)) yield return c;
-                break;
-            case LabelStmtAst lbl:
-                if (lbl.Inner is not null)
-                    foreach (var c in WalkStmt(lbl.Inner, ctx)) yield return c;
-                break;
-            case BlockStmtAst b:
-                foreach (var c in WalkBlock(b, ctx)) yield return c;
-                break;
-        }
-    }
-
-    private static IEnumerable<CallExprAst> WalkExpr(ExprAst expr, MethodContext ctx)
-    {
-        switch (expr)
-        {
-            case CallExprAst c:
-                if (IsRuntimeIntrinsicCall(c)) yield return c;
-                foreach (var inner in WalkExpr(c.Target, ctx)) yield return inner;
-                foreach (var a in c.Arguments)
-                    if (a is not null)
-                        foreach (var inner in WalkExpr(a, ctx)) yield return inner;
-                break;
-            case MemberAccessExprAst m:
-                foreach (var inner in WalkExpr(m.Target, ctx)) yield return inner;
-                break;
-            case IndexAccessExprAst ix:
-                foreach (var inner in WalkExpr(ix.Target, ctx)) yield return inner;
-                foreach (var inner in WalkExpr(ix.Index, ctx)) yield return inner;
-                break;
-            case BinaryExprAst b:
-                foreach (var inner in WalkExpr(b.Left, ctx)) yield return inner;
-                foreach (var inner in WalkExpr(b.Right, ctx)) yield return inner;
-                break;
-            case UnaryExprAst u:
-                foreach (var inner in WalkExpr(u.Operand, ctx)) yield return inner;
-                break;
-            case TernaryExprAst t:
-                foreach (var inner in WalkExpr(t.Condition, ctx)) yield return inner;
-                foreach (var inner in WalkExpr(t.Then, ctx)) yield return inner;
-                foreach (var inner in WalkExpr(t.Else, ctx)) yield return inner;
-                break;
-            case NewExprAst n:
-                if (n.TypeExpr is not null)
-                    foreach (var inner in WalkExpr(n.TypeExpr, ctx)) yield return inner;
-                foreach (var a in n.Arguments)
-                    if (a is not null)
-                        foreach (var inner in WalkExpr(a, ctx)) yield return inner;
-                break;
-            case WaitExprAst w:
-                foreach (var inner in WalkExpr(w.Operand, ctx)) yield return inner;
-                break;
-            case LambdaExprAst lam:
-                foreach (var inner in WalkExpr(lam.Body, ctx)) yield return inner;
-                break;
-        }
+        if (node is CallExprAst c && IsRuntimeIntrinsicCall(c)) yield return c;
+        foreach (var child in AstQuery.ChildrenOf(node))
+            foreach (var inner in Walk(child))
+                yield return inner;
     }
 
     private static bool IsRuntimeIntrinsicCall(CallExprAst c)

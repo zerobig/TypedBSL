@@ -233,4 +233,37 @@ public class ContextValidateTests
         """);
         Assert.Contains(diags, d => d.Message.Contains("Нельзя вызвать 'Сервер'"));
     }
+
+    // ───────────── P4-19: общий обход AstQuery.ChildrenOf ─────────────
+
+    [Fact]
+    public void EtoT_Objekt_In_Case_Expression_NoContext_Is_Error()
+    {
+        // Раньше собственный CheckNoContextExpr не заходил в `Выбор` —
+        // `ЭтотОбъект` в ветке не диагностировался.
+        var diags = Run("""
+        &НаСервереБезКонтекста
+        Процедура Тест()
+            Х = Выбор 1
+                Когда 1 => ЭтотОбъект
+                Иначе => 0
+            КонецВыбора;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d => d.Message.Contains("'ЭтотОбъект' недоступен"));
+    }
+
+    [Fact]
+    public void Wait_Nested_In_Wait_Operand_NoContext_Is_Error()
+    {
+        // Раньше `Ждать <оператор>;` не обходил операнд — вложенный `Ждать`
+        // в аргументе не диагностировался.
+        var diags = Run("""
+        &НаСервереБезКонтекста
+        Асинх Процедура Тест()
+            Ждать Ф(Ждать АсинхФункция());
+        КонецПроцедуры
+        """);
+        Assert.Equal(2, diags.Count(d => d.Message.Contains("'Ждать' не поддерживается")));
+    }
 }

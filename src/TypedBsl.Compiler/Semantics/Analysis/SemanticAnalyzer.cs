@@ -1312,127 +1312,52 @@ public sealed partial class SemanticAnalyzer
 
     /// <summary>
     /// Резолвинг TypeRef с учётом текущего scope (records) и generic-параметров.
-    /// Отличие от <see cref="TypeConversion.FromRef"/>: record-типы в аннотациях
-    /// (<c>Перем P: Point</c>, <c>Функция F(A: Point)</c>) разрешаются в
-    /// <see cref="RecordType"/> через scope, а не в <see cref="NamedType"/>.
     ///
-    /// Вложенные record в generic-параметрах (например, <c>Массив&lt;Point&gt;</c>)
-    /// пока не разрешаются — это ограничение этапа 1, задокументировано в бэклоге.
+    /// P4-3: вся логика — в <see cref="TypeRefResolver"/> (общий конвейер с
+    /// <c>ProjectSymbolTable</c>); здесь только колбэки: Records из scope (или
+    /// из <paramref name="records"/> — если передан, он приоритетнее scope),
+    /// кросс-модульные Records и метаданные проекта, диагностика
+    /// (<see cref="TypeErrorOrWarnOnce"/>) и постобработка результата
+    /// <see cref="TypeConversion"/> (обогащение реквизитами + проверка
+    /// известности типа).
     /// </summary>
     private Type ResolveTypeRef(
         TypeRef? tref,
         Scope scope,
         IReadOnlySet<string>? typeVars = null,
-        IReadOnlyDictionary<string, Type>? typeVarBounds = null)
+        IReadOnlyDictionary<string, Type>? typeVarBounds = null,
+        IReadOnlyDictionary<string, RecordType>? records = null)
+        => new TypeRefResolver(
+                lookupLocalRecord: name => records is not null && records.TryGetValue(name, out var rt)
+                    ? rt
+                    : scope.LookupType(name)?.Type as RecordType,
+                lookupQualifiedRecord: ResolveQualifiedRecord,
+                resolveDefinedType: ResolveDefinedType,
+                report: TypeErrorOrWarnOnce,
+                finalize: (t, resolved) => CheckResolvedType(t, EnrichWithMetadata(resolved)))
+            .Resolve(tref, typeVars, typeVarBounds);
+
+    /// <summary>P1-5: кросс-модульный Record по квалифицированному имени `A.Point`.</summary>
+    private RecordType? ResolveQualifiedRecord(string qualifiedName)
     {
-        if (tref is UnionTypeRef union)
-            return UnionType.Normalize(
-                union.Alternatives
-                    .Select(a => ResolveTypeRef(a, scope, typeVars, typeVarBounds))
-                    .ToArray());
-
-        // P2-15g: строковый литерал — не тип; допустим только как имя поля в
-        // аргументах БезПолей/ТолькоПоля (там его разбирает DerivedRecords.Resolve).
-        if (tref is StringLiteralTypeRef literal)
-        {
-            TypeErrorOrWarnOnce(literal.Span,
-                $"Строковый литерал '{literal.Value}' не является типом: он допустим только " +
-                $"как имя поля в {DerivedRecords.WithoutFields}/{DerivedRecords.OnlyFields}.");
-            return Type.Unknown;
-        }
-
-        if (tref is NamedTypeRef badq
-            && badq.Name.Parts.Count > 1
-            && (badq.Name.Parts[0] == "Неопределено" || badq.Name.Parts[0] == "Null"))
-        {
-            // Дедуп: params резолвятся дважды (CollectModuleDeclarations +
-            // CheckFunction), плюс рекурсия из UnionTypeRef — без дедупа
-            // одна ошибка в аннотации даёт 2+ диагностики подряд.
-            TypeErrorOrWarnOnce(badq.Span,
-                $"'{badq.Name.Parts[0]}' не может быть квалифицированным именем типа");
-            return Type.Unknown;
-        }
-
-        if (tref is NamedTypeRef named)
-        {
-            var name = named.Name.ToString();
-            if (typeVars is not null && typeVars.Contains(name))
-            {
-                var bound = typeVarBounds is not null && typeVarBounds.TryGetValue(name, out var b)
-                    ? b
-                    : null;
-                return new TypeVarType(name, bound);
-            }
-
-            // P2-15g: производные Record'ы — БезПолей/ТолькоПоля/Расширить.
-            if (DerivedRecords.IsConstructor(name))
-                return DerivedRecords.Resolve(named,
-                    arg => ResolveTypeRef(arg, scope, typeVars, typeVarBounds),
-                    TypeErrorOrWarnOnce);
-
-            // P2-14: ОпределяемыйТип.X → union подтипов из метаданных.
-            // Резолвится здесь (не в TypeConversion): требуется MetadataIndex.
-            if (name.StartsWith("ОпределяемыйТип.", StringComparison.OrdinalIgnoreCase)
-                && _projectContext?.Metadata is { } metadata
-                && metadata.ResolveDefinedType(name) is { } defined)
-                return defined;
-
-            // Параметризованный Массив<Inner>
-            if (name.Equals("Массив", StringComparison.OrdinalIgnoreCase)
-                && named.TypeArgsOrEmpty.Count == 1)
-            {
-                var inner = ResolveTypeRef(named.TypeArgsOrEmpty[0], scope, typeVars, typeVarBounds);
-                return new ArrayType(inner);
-            }
-
-            // Параметризованный Соответствие<K, V>
-            if (name.Equals("Соответствие", StringComparison.OrdinalIgnoreCase)
-                && named.TypeArgsOrEmpty.Count == 2)
-            {
-                var k = ResolveTypeRef(named.TypeArgsOrEmpty[0], scope, typeVars, typeVarBounds);
-                var v = ResolveTypeRef(named.TypeArgsOrEmpty[1], scope, typeVars, typeVarBounds);
-                return new MapType(k, v);
-            }
-
-            // P2-15a: ТаблицаЗначений<Record> — схема строки (колонки = поля Record'а).
-            if (name.Equals("ТаблицаЗначений", StringComparison.OrdinalIgnoreCase)
-                && named.TypeArgsOrEmpty.Count == 1)
-            {
-                return ResolveValueTableSchema(
-                    named.TypeArgsOrEmpty[0],
-                    arg => ResolveTypeRef(arg, scope, typeVars, typeVarBounds));
-            }
-
-            // P1-5: квалифицированное имя A.Point → cross-module RecordType.
-            // Без этого "A.Point" уходит в scope.Lookup (unqualified) → null,
-            // затем ResolveUnqualified → null, затем NamedType("A.Point").
-            if (named.Name.Parts.Count >= 2 && _projectContext?.Symbols is not null)
-            {
-                var mod = named.Name.Parts[0];
-                var recName = string.Join(".", named.Name.Parts.Skip(1));
-                if (_projectContext.Symbols.ResolveRecord(mod, recName) is { } qrt)
-                    return ResolveRecordRef(
-                        qrt, named,
-                        arg => ResolveTypeRef(arg, scope, typeVars, typeVarBounds));
-            }
-
-            // P1-6: Record'ы живут в type-namespace (не конфликтуют с
-            // одноимёнными переменными/параметрами/методами).
-            var sym = scope.LookupType(name);
-            if (sym is not null && sym.Type is RecordType recLocal)
-                return ResolveRecordRef(
-                    recLocal, named,
-                    arg => ResolveTypeRef(arg, scope, typeVars, typeVarBounds));
-
-            // Cross-module Record пишется квалифицированно (`A.Point`, P1-5) —
-            // обработано выше; неквалифицированных импортов в языке нет.
-        }
-        var result = typeVars is not null
-            ? TypeConversion.FromRefWithTypeVars(tref, typeVars, typeVarBounds)
-            : TypeConversion.FromRef(tref);
-        result = EnrichWithMetadata(result);
-        return CheckResolvedType(tref, result);
+        if (_projectContext?.Symbols is null) return null;
+        var dot = qualifiedName.IndexOf('.');
+        if (dot <= 0) return null;
+        return _projectContext.Symbols.ResolveRecord(
+            qualifiedName[..dot], qualifiedName[(dot + 1)..]);
     }
+
+    /// <summary>P2-14: `ОпределяемыйТип.X` → union подтипов из метаданных.</summary>
+    private Type? ResolveDefinedType(string name)
+        => _projectContext?.Metadata?.ResolveDefinedType(name);
+
+    /// <summary>
+    /// P2-10: инстанс generic-Record'а — тонкая обёртка над
+    /// <see cref="TypeRefResolver.InstantiateRecord"/> (нужна для
+    /// <c>Новый Pair&lt;Число&gt;(…)</c>, где схема уже найдена).
+    /// </summary>
+    private Type ResolveRecordRef(RecordType rec, NamedTypeRef named, Func<TypeRef, Type> resolveArg)
+        => TypeRefResolver.InstantiateRecord(rec, named, resolveArg, TypeErrorOrWarnOnce);
 
     /// <summary>
     /// Резолвит bounds generic-параметров функции в словарь имя → Type.
@@ -1463,143 +1388,18 @@ public sealed partial class SemanticAnalyzer
         return result;
     }
 
+    /// <summary>
+    /// То же, но Records берутся из <paramref name="records"/> (схемы модульных
+    /// Record'ов на фазе A — их ещё нет в scope). P4-3: отдельной копии резолвера
+    /// больше нет — <paramref name="records"/> приоритетнее scope.
+    /// </summary>
     private Type ResolveTypeRefWithRecords(
         TypeRef? tref,
         Scope scope,
         IReadOnlySet<string>? typeVars,
         IReadOnlyDictionary<string, RecordType> records,
         IReadOnlyDictionary<string, Type>? typeVarBounds = null)
-    {
-        if (tref is UnionTypeRef union)
-            return UnionType.Normalize(
-                union.Alternatives
-                    .Select(a => ResolveTypeRefWithRecords(a, scope, typeVars, records, typeVarBounds))
-                    .ToArray());
-
-        if (tref is NamedTypeRef named)
-        {
-            var name = named.Name.ToString();
-            if (typeVars is not null && typeVars.Contains(name))
-            {
-                // P3-6: bounds generic-параметров метода Record'а (`<T: Число>`).
-                var bound = typeVarBounds is not null && typeVarBounds.TryGetValue(name, out var b)
-                    ? b
-                    : null;
-                return new TypeVarType(name, bound);
-            }
-
-            // P2-15g: производные Record'ы — БезПолей/ТолькоПоля/Расширить.
-            if (DerivedRecords.IsConstructor(name))
-                return DerivedRecords.Resolve(named,
-                    arg => ResolveTypeRefWithRecords(arg, scope, typeVars, records, typeVarBounds),
-                    TypeErrorOrWarnOnce);
-
-            if (name.Equals("Массив", StringComparison.OrdinalIgnoreCase)
-                && named.TypeArgsOrEmpty.Count == 1)
-            {
-                var inner = ResolveTypeRefWithRecords(
-                    named.TypeArgsOrEmpty[0], scope, typeVars, records, typeVarBounds);
-                return new ArrayType(inner);
-            }
-
-            if (name.Equals("Соответствие", StringComparison.OrdinalIgnoreCase)
-                && named.TypeArgsOrEmpty.Count == 2)
-            {
-                var k = ResolveTypeRefWithRecords(
-                    named.TypeArgsOrEmpty[0], scope, typeVars, records, typeVarBounds);
-                var v = ResolveTypeRefWithRecords(
-                    named.TypeArgsOrEmpty[1], scope, typeVars, records, typeVarBounds);
-                return new MapType(k, v);
-            }
-
-            // P2-15a: ТаблицаЗначений<Record> — схема строки.
-            if (name.Equals("ТаблицаЗначений", StringComparison.OrdinalIgnoreCase)
-                && named.TypeArgsOrEmpty.Count == 1)
-            {
-                return ResolveValueTableSchema(
-                    named.TypeArgsOrEmpty[0],
-                    arg => ResolveTypeRefWithRecords(arg, scope, typeVars, records, typeVarBounds));
-            }
-
-            if (records.TryGetValue(name, out var rt))
-                return ResolveRecordRef(rt, named,
-                    arg => ResolveTypeRefWithRecords(arg, scope, typeVars, records, typeVarBounds));
-        }
-        return ResolveTypeRef(tref, scope, typeVars, typeVarBounds);
-    }
-
-    /// <summary>
-    /// P2-10: ссылка на Record в позиции типа — <see cref="RecordType"/> как есть
-    /// либо инстанс generic-схемы (<c>Pair&lt;Число&gt;</c>). Диагностика:
-    /// аргументы у не-generic Record'а, отсутствующие/лишние аргументы у
-    /// generic-схемы, аргумент вне bound'а (<c>Рекорд Pair&lt;T: Число&gt;</c>).
-    /// </summary>
-    private Type ResolveRecordRef(
-        RecordType rec, NamedTypeRef named, Func<TypeRef, Type> resolveArg)
-    {
-        var argsRef = named.TypeArgsOrEmpty;
-
-        if (!rec.IsGeneric)
-        {
-            if (argsRef.Count == 0) return rec;
-            TypeErrorOrWarnOnce(named.Span,
-                $"Record '{rec.Name}' не имеет параметров типа: передано {argsRef.Count}.");
-            return rec;
-        }
-
-        var parameters = rec.TypeParams!;
-        // Ссылка без аргументов у generic-схемы — «сырой» тип: остаётся схемой
-        // (поля-T ведут себя как TypeVar). Это нужно helper'ам методов Record'а
-        // (`__this: Pair`) и диагностируется отдельно в `Новый` (TypeOfNew).
-        if (argsRef.Count == 0) return rec;
-        if (argsRef.Count != parameters.Count)
-        {
-            TypeErrorOrWarnOnce(named.Span,
-                $"Record '{rec.Name}' ожидает параметров типа: {parameters.Count}, передано: {argsRef.Count}.");
-            return rec;
-        }
-
-        var args = new Type[argsRef.Count];
-        for (var i = 0; i < argsRef.Count; i++)
-        {
-            args[i] = resolveArg(argsRef[i]);
-            // Bound: `Рекорд Pair<T: Число>` — аргумент должен быть совместим с Число.
-            if (rec.TypeParamBounds is not null
-                && rec.TypeParamBounds.TryGetValue(parameters[i], out var bound)
-                && !TypeCompat.IsCompatible(bound, args[i]))
-            {
-                TypeErrorOrWarnOnce(argsRef[i].Span,
-                    $"Аргумент типа '{args[i]}' не удовлетворяет ограничению '{bound}' " +
-                    $"параметра '{parameters[i]}' Record'а '{rec.Name}'.");
-            }
-        }
-
-        return rec.Instantiate(args) ?? rec;
-    }
-
-    /// <summary>
-    /// P2-15a: аргумент <c>ТаблицаЗначений&lt;X&gt;</c> → схема строки.
-    /// Record → <see cref="ValueTableType"/> с этой схемой; <c>Любое</c>
-    /// (<see cref="UnknownType"/>) и generic-параметр (<see cref="TypeVarType"/>)
-    /// → обычная <c>NamedType("ТаблицаЗначений")</c> (динамика, без диагностик:
-    /// схема generic-параметра не выводится). Любой другой тип схемой быть не
-    /// может: в 1С колонки таблицы значений — имена полей, а не произвольный
-    /// тип. После диагностики возвращаем динамику, чтобы не плодить ошибки
-    /// каскадом (несовместимость с динамикой не проверяется).
-    /// </summary>
-    private Type ResolveValueTableSchema(TypeRef schemaRef, Func<TypeRef, Type> resolve)
-    {
-        var resolved = resolve(schemaRef);
-        if (resolved is RecordType record)
-            return new ValueTableType(record);
-        if (resolved is UnknownType or TypeVarType)
-            return new NamedType("ТаблицаЗначений");
-
-        // Дедуп: params резолвятся дважды (CollectModuleDeclarations + CheckFunction).
-        TypeErrorOrWarnOnce(schemaRef.Span,
-            $"Схема строки 'ТаблицаЗначений<...>' должна быть Record'ом, а не '{resolved}'.");
-        return new NamedType("ТаблицаЗначений");
-    }
+        => ResolveTypeRef(tref, scope, typeVars, typeVarBounds, records);
 
     private FunctionType BuildMethodType(
         FuncDeclAst method,

@@ -1,9 +1,7 @@
 ﻿using TypedBsl.Compiler.Ast;
 using TypedBsl.Compiler.Codegen;
 using TypedBsl.Compiler.Compilation.Passes;
-using TypedBsl.Compiler.Lowering;
 using TypedBsl.Compiler.Semantics;
-using TypedBsl.Compiler.Semantics.Analysis;
 
 namespace TypedBsl.Compiler.Compilation.Project;
 
@@ -153,26 +151,10 @@ public sealed class ProjectPipeline
             project: project,
             dispatcherModuleName: DispatcherFor(module.Kind));
 
-        IAstPass[] passes =
-        {
-        new CommentCapturePass(),
-        new LetDesugarPass(),
-        new UfcsDesugarPass(),
-        new RecordDesugarPass(),
-        new ResolveModuleContextPass(),
-        new SemanticAnalyzePass(project, lint: lint),
-        new RecordAliasMaterializePass(),
-        new MatchDesugarPass(),
-        new RecordResolvePass(),
-        new ContextValidatePass(),
-        new RecordMethodCallDesugarPass(),
-        new EscapeAnalysisPass(),
-        new InlineArrayDesugarPass(),
-        new InlineStructDesugarPass(),
-        new DefunctionalizePass(),
-        new LambdaMaterializerPass(),
-        new RewriteHoFBodiesPass(),
-    };
+        // P4-16: тот же список, что и в однофайловом режиме. Отличия только в
+        // окружении (ProjectContext приходит через PassContext), а control
+        // comments в проекте уже разобраны LoadProjectPass'ом.
+        var passes = CompilationPipeline.BuildPasses(lint, controlComments: false);
 
         var diags = new List<Diagnostic>();
         var current = module.Ast;

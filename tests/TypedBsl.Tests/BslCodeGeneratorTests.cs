@@ -987,6 +987,28 @@ public class BslCodeGeneratorTests
     }
 
     [Fact]
+    public void Runtime_Helper_Emits_Dispatcher_When_Intrinsic_Inside_Selection()
+    {
+        // P4-19: RuntimeIntrinsicDetector ходит через AstQuery.ChildrenOf —
+        // вызов интринсика внутри `Выбор` (раньше собственный WalkExpr туда
+        // не заходил) тоже включает диспетчер.
+        var r = Generate("""
+    Функция Внешняя(): (Число) => Число
+    КонецФункции
+
+    Функция Тест(Флаг: Булево): Массив
+        Возврат Выбор Флаг
+            Когда Истина => Преобразовать([1, 2, 3], Внешняя())
+            Иначе => Преобразовать([4], Внешняя())
+        КонецВыбора;
+    КонецФункции
+    """);
+        Assert.True(r.Success, string.Join("; ", r.Diagnostics));
+        Assert.Contains("__typedbsl_map_rt_0", r.Code);
+        Assert.Contains("Функция __typedbsl_invoke", r.Code);
+    }
+
+    [Fact]
     public void Multiline_String_Preserves_Line_Breaks()
     {
         var source = "Перем Запрос;\n" +

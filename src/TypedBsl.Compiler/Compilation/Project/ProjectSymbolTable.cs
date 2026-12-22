@@ -161,94 +161,23 @@ public sealed class ProjectSymbolTable
         // currentModule: для поиска локальных records (квалифицированные
         // `A.Point` ищутся по полному имени и от модуля не зависят).
         // typeVars: generic-параметры текущей функции (если есть).
+        //
+        // P4-3: сам резолв — в общем TypeRefResolver (как в SemanticAnalyzer);
+        // здесь только окружение: Records из `recordsByQualified` и метаданные
+        // проекта. Диагностик нет — ошибки аннотаций уже выдал семантический
+        // анализ самого модуля.
 
         BslType Resolve(
             TypeRef? tref, string currentModule,
             IReadOnlySet<string>? typeVars,
             IReadOnlyDictionary<string, BslType>? typeVarBounds = null)
-        {
-            if (tref is null) return BslType.Unknown;
-
-            if (tref is UnionTypeRef union)
-                return UnionType.Normalize(
-                    union.Alternatives
-                        .Select(a => Resolve(a, currentModule, typeVars, typeVarBounds))
-                        .ToArray());
-
-            if (tref is NamedTypeRef named)
-            {
-                var name = named.Name.ToString();
-
-                if (typeVars is not null && typeVars.Contains(name))
-                {
-                    // P3-6: bounds generic-параметров (`<T: Число>`).
-                    var bound = typeVarBounds is not null
-                        && typeVarBounds.TryGetValue(name, out var b) ? b : null;
-                    return new TypeVarType(name, bound);
-                }
-
-                // P2-15g: производные Record'ы — БезПолей/ТолькоПоля/Расширить
-                // (как в SemanticAnalyzer; диагностики здесь не собираем — их
-                // выдаёт семантический анализ самого модуля).
-                if (DerivedRecords.IsConstructor(name))
-                    return DerivedRecords.Resolve(named,
-                        arg => Resolve(arg, currentModule, typeVars, typeVarBounds),
-                        static (_, _) => { });
-
-                // P2-14: ОпределяемыйТип.X → union подтипов из метаданных.
-                if (name.StartsWith("ОпределяемыйТип.", StringComparison.OrdinalIgnoreCase)
-                    && context.Metadata is { } metadata
-                    && metadata.ResolveDefinedType(name) is { } defined)
-                    return defined;
-
-                // Массив<Inner> — рекурсивно
-                if (name.Equals("Массив", StringComparison.OrdinalIgnoreCase)
-                    && named.TypeArgsOrEmpty.Count == 1)
-                {
-                    return new ArrayType(Resolve(
-                        named.TypeArgsOrEmpty[0], currentModule, typeVars, typeVarBounds));
-                }
-
-                // Соответствие<K, V> — рекурсивно
-                if (name.Equals("Соответствие", StringComparison.OrdinalIgnoreCase)
-                    && named.TypeArgsOrEmpty.Count == 2)
-                {
-                    var k = Resolve(named.TypeArgsOrEmpty[0], currentModule, typeVars, typeVarBounds);
-                    var v = Resolve(named.TypeArgsOrEmpty[1], currentModule, typeVars, typeVarBounds);
-                    return new MapType(k, v);
-                }
-
-                // P2-15a: ТаблицаЗначений<Record> — схема строки (как в
-                // SemanticAnalyzer.ResolveValueTableSchema): Record → ValueTableType,
-                // «Любое»/generic-параметр → динамика.
-                if (name.Equals("ТаблицаЗначений", StringComparison.OrdinalIgnoreCase)
-                    && named.TypeArgsOrEmpty.Count == 1)
-                {
-                    var schema = Resolve(named.TypeArgsOrEmpty[0], currentModule, typeVars, typeVarBounds);
-                    return schema is RecordType schemaRecord
-                        ? new ValueTableType(schemaRecord)
-                        : new NamedType("ТаблицаЗначений");
-                }
-
-                // P1-5: квалифицированное имя A.Point — прямой lookup в
-                // recordsByQualified (ключи вида "A.Point"). Без этого
-                // "A.Point" уходит в unqualified-поиск и не находится.
-                if (named.Name.Parts.Count >= 2)
-                {
-                    var qualifiedName = named.Name.ToString();
-                    if (recordsByQualified.TryGetValue(qualifiedName, out var qualified))
-                        return qualified;
-                }
-
-                // Локальный record
-                if (recordsByQualified.TryGetValue($"{currentModule}.{name}", out var local))
-                    return local;
-            }
-
-            return typeVars is not null
-                ? TypeConversion.FromRefWithTypeVars(tref, typeVars, typeVarBounds)
-                : TypeConversion.FromRef(tref);
-        }
+            => new TypeRefResolver(
+                    lookupLocalRecord: name => recordsByQualified.TryGetValue(
+                        $"{currentModule}.{name}", out var local) ? local : null,
+                    lookupQualifiedRecord: qualifiedName => recordsByQualified.TryGetValue(
+                        qualifiedName, out var qualified) ? qualified : null,
+                    resolveDefinedType: name => context.Metadata?.ResolveDefinedType(name))
+                .Resolve(tref, typeVars, typeVarBounds);
 
         // ─── Проход 2a: поля (методы пока пустые) ───
 
@@ -456,24 +385,12 @@ public sealed class ProjectSymbolTable
 
                 var paramTypes = f.Params
                     .Select(p => p.Type is not null
-                        ? Resolve(p.Type, m.Name, typeVars)
+                        ? Resolve(p.Type, m.Name, typeVars, typeVarBounds)
                         : ResolveDefaultValueType(p.DefaultValue))
                     .ToArray();
                 var returnType = f.IsFunction
-                    ? Resolve(f.ReturnType, m.Name, typeVars)
+                    ? Resolve(f.ReturnType, m.Name, typeVars, typeVarBounds)
                     : BslType.Undefined;
-
-                // Если функция generic — типы содержат TypeVarType("T", bound).
-                // Пересобираем через FromRefWithTypeVars, чтобы захватить bounds.
-                if (typeVars.Count > 0)
-                {
-                    paramTypes = f.Params
-                        .Select(p => TypeConversion.FromRefWithTypeVars(p.Type, typeVars, typeVarBounds))
-                        .ToArray();
-                    returnType = f.IsFunction
-                        ? TypeConversion.FromRefWithTypeVars(f.ReturnType, typeVars, typeVarBounds)
-                        : BslType.Undefined;
-                }
 
                 moduleSyms[f.Name] = new FunctionType(paramTypes, returnType, CountOptionalParams(f));
                 moduleFunctions[f.Name] = moduleSyms[f.Name];

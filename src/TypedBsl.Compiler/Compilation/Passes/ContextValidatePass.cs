@@ -1,6 +1,7 @@
 ﻿using TypedBsl.Compiler.Ast;
 using TypedBsl.Compiler.Semantics;
 using TypedBsl.Compiler.Semantics.Analysis;
+using TypedBsl.Compiler.Semantics.Query;
 
 namespace TypedBsl.Compiler.Compilation.Passes;
 
@@ -90,137 +91,37 @@ internal sealed class ContextValidator
         CheckNoContextRestrictions(f.Body, f.Context);
     }
 
-    private void CheckNoContextRestrictions(StmtAst stmt, MethodContext ctx)
+    /// <summary>
+    /// P4-19: обход — через общий <see cref="AstQuery.ChildrenOf"/> (как в LSP и
+    /// <c>RuntimeIntrinsicDetector</c>): своих switch'ей по видам операторов и
+    /// выражений больше нет. Заодно закрылись дыры прежних обходов: вложенный
+    /// <c>Ждать</c> в операнде <c>Ждать …;</c>, <c>Выбор</c> и block-лямбды.
+    /// </summary>
+    private void CheckNoContextRestrictions(AstNode node, MethodContext ctx)
     {
-        switch (stmt)
+        switch (node)
         {
             case WaitStmtAst ws:
-                Error(ws.Span,
-                    $"'Ждать' не поддерживается в контексте {ContextName(ctx)}: " +
-                    "в этом контексте нет асинхронного выполнения.");
+                Error(ws.Span, WaitNotSupported(ctx));
                 break;
-            case BlockStmtAst b:
-                foreach (var s in b.Statements) CheckNoContextRestrictions(s, ctx);
-                break;
-            case AssignmentStmtAst a:
-                CheckNoContextExpr(a.Target, ctx);
-                CheckNoContextExpr(a.Value, ctx);
-                break;
-            case CallStmtAst c:
-                CheckNoContextExpr(c.Call, ctx);
-                break;
-            case ReturnStmtAst r:
-                if (r.Value is not null) CheckNoContextExpr(r.Value, ctx);
-                break;
-            case IfStmtAst i:
-                CheckNoContextExpr(i.Condition, ctx);
-                CheckNoContextRestrictions(i.ThenBody, ctx);
-                foreach (var (cond, body) in i.ElseIfs)
-                {
-                    CheckNoContextExpr(cond, ctx);
-                    CheckNoContextRestrictions(body, ctx);
-                }
-                if (i.ElseBody is not null) CheckNoContextRestrictions(i.ElseBody, ctx);
-                break;
-            case WhileStmtAst w:
-                CheckNoContextExpr(w.Condition, ctx);
-                CheckNoContextRestrictions(w.Body, ctx);
-                break;
-            case ForStmtAst fs:
-                CheckNoContextExpr(fs.From, ctx);
-                CheckNoContextExpr(fs.To, ctx);
-                CheckNoContextRestrictions(fs.Body, ctx);
-                break;
-            case ForEachStmtAst fe:
-                CheckNoContextExpr(fe.In, ctx);
-                CheckNoContextRestrictions(fe.Body, ctx);
-                break;
-            case TryStmtAst t:
-                CheckNoContextRestrictions(t.TryBody, ctx);
-                CheckNoContextRestrictions(t.ExceptBody, ctx);
-                break;
-            case RaiseStmtAst ra:
-                if (ra.Value is not null) CheckNoContextExpr(ra.Value, ctx);
-                break;
-            case ExecuteStmtAst ex:
-                CheckNoContextExpr(ex.Arg, ctx);
-                break;
-            case AddHandlerStmtAst ah:
-                CheckNoContextExpr(ah.Event, ctx);
-                CheckNoContextExpr(ah.Handler, ctx);
-                break;
-            case RemoveHandlerStmtAst rh:
-                CheckNoContextExpr(rh.Event, ctx);
-                CheckNoContextExpr(rh.Handler, ctx);
-                break;
-            case LabelStmtAst lbl:
-                if (lbl.Inner is not null) CheckNoContextRestrictions(lbl.Inner, ctx);
-                break;
-        }
-    }
-
-    private void CheckNoContextExpr(ExprAst expr, MethodContext ctx)
-    {
-        switch (expr)
-        {
             case WaitExprAst w:
-                Error(w.Span,
-                    $"'Ждать' не поддерживается в контексте {ContextName(ctx)}: " +
-                    "в этом контексте нет асинхронного выполнения.");
-                CheckNoContextExpr(w.Operand, ctx);
+                Error(w.Span, WaitNotSupported(ctx));
                 break;
-            case IdentifierExprAst id when id.Name.Equals("ЭтотОбъект", StringComparison.OrdinalIgnoreCase):
+            case IdentifierExprAst id
+                when id.Name.Equals("ЭтотОбъект", StringComparison.OrdinalIgnoreCase):
                 Error(id.Span,
                     $"'ЭтотОбъект' недоступен в контексте {ContextName(ctx)}: " +
                     "контекст формы отсутствует.");
                 break;
-            case MemberAccessExprAst m:
-                CheckNoContextExpr(m.Target, ctx);
-                break;
-            case IndexAccessExprAst ix:
-                CheckNoContextExpr(ix.Target, ctx);
-                CheckNoContextExpr(ix.Index, ctx);
-                break;
-            case CallExprAst c:
-                CheckNoContextExpr(c.Target, ctx);
-                foreach (var a in c.Arguments)
-                    if (a is not null) CheckNoContextExpr(a, ctx);
-                break;
-            case BinaryExprAst b:
-                CheckNoContextExpr(b.Left, ctx);
-                CheckNoContextExpr(b.Right, ctx);
-                break;
-            case UnaryExprAst u:
-                CheckNoContextExpr(u.Operand, ctx);
-                break;
-            case TernaryExprAst t:
-                CheckNoContextExpr(t.Condition, ctx);
-                CheckNoContextExpr(t.Then, ctx);
-                CheckNoContextExpr(t.Else, ctx);
-                break;
-            case NewExprAst n:
-                if (n.TypeExpr is not null) CheckNoContextExpr(n.TypeExpr, ctx);
-                foreach (var a in n.Arguments)
-                    if (a is not null) CheckNoContextExpr(a, ctx);
-                break;
-            case LambdaExprAst lam:
-                CheckNoContextExpr(lam.Body, ctx);
-                break;
-            case ArrayLiteralExprAst arr:
-                foreach (var el in arr.Elements) CheckNoContextExpr(el.Value, ctx);
-                break;
-            case StructLiteralExprAst s:
-                foreach (var f in s.Fields)
-                {
-                    switch (f)
-                    {
-                        case NamedStructFieldAst nf: CheckNoContextExpr(nf.Value, ctx); break;
-                        case SpreadStructFieldAst sf: CheckNoContextExpr(sf.Value, ctx); break;
-                    }
-                }
-                break;
         }
+
+        foreach (var child in AstQuery.ChildrenOf(node))
+            CheckNoContextRestrictions(child, ctx);
     }
+
+    private static string WaitNotSupported(MethodContext ctx)
+        => $"'Ждать' не поддерживается в контексте {ContextName(ctx)}: " +
+           "в этом контексте нет асинхронного выполнения.";
 
     // ───────────── call-context checks ─────────────
 
@@ -229,127 +130,24 @@ internal sealed class ContextValidator
         foreach (var s in block.Statements) CheckStmt(s);
     }
 
+    /// <summary>
+    /// P4-19: обход операторов/выражений — через общий <see cref="AstQuery.ChildrenOf"/>
+    /// (как в LSP): своих switch'ей по всем видам операторов больше нет.
+    /// </summary>
     private void CheckStmt(StmtAst stmt)
     {
-        switch (stmt)
+        foreach (var child in AstQuery.ChildrenOf(stmt))
         {
-            case AssignmentStmtAst a:
-                CheckExpr(a.Target);
-                CheckExpr(a.Value);
-                break;
-            case CallStmtAst c:
-                CheckExpr(c.Call);
-                break;
-            case ReturnStmtAst r:
-                if (r.Value is not null) CheckExpr(r.Value);
-                break;
-            case IfStmtAst i:
-                CheckExpr(i.Condition);
-                CheckBlock(i.ThenBody);
-                foreach (var (cond, body) in i.ElseIfs)
-                {
-                    CheckExpr(cond);
-                    CheckBlock(body);
-                }
-                if (i.ElseBody is not null) CheckBlock(i.ElseBody);
-                break;
-            case WhileStmtAst w:
-                CheckExpr(w.Condition);
-                CheckBlock(w.Body);
-                break;
-            case ForStmtAst fs:
-                CheckExpr(fs.From);
-                CheckExpr(fs.To);
-                CheckBlock(fs.Body);
-                break;
-            case ForEachStmtAst fe:
-                CheckExpr(fe.In);
-                CheckBlock(fe.Body);
-                break;
-            case TryStmtAst t:
-                CheckBlock(t.TryBody);
-                CheckBlock(t.ExceptBody);
-                break;
-            case RaiseStmtAst ra:
-                if (ra.Value is not null) CheckExpr(ra.Value);
-                break;
-            case ExecuteStmtAst ex:
-                CheckExpr(ex.Arg);
-                break;
-            case AddHandlerStmtAst ah:
-                CheckExpr(ah.Event);
-                CheckExpr(ah.Handler);
-                break;
-            case RemoveHandlerStmtAst rh:
-                CheckExpr(rh.Event);
-                CheckExpr(rh.Handler);
-                break;
-            case WaitStmtAst ws:
-                CheckExpr(ws.Operand);
-                break;
-            case LabelStmtAst lbl:
-                if (lbl.Inner is not null) CheckStmt(lbl.Inner);
-                break;
-            case BlockStmtAst b:
-                CheckBlock(b);
-                break;
+            if (child is StmtAst inner) CheckStmt(inner);
+            else if (child is ExprAst expr) CheckExpr(expr);
         }
     }
 
     private void CheckExpr(ExprAst expr)
     {
-        switch (expr)
-        {
-            case CallExprAst c:
-                CheckCall(c);
-                CheckExpr(c.Target);
-                foreach (var a in c.Arguments)
-                    if (a is not null) CheckExpr(a);
-                break;
-            case MemberAccessExprAst m:
-                CheckExpr(m.Target);
-                break;
-            case IndexAccessExprAst ix:
-                CheckExpr(ix.Target);
-                CheckExpr(ix.Index);
-                break;
-            case BinaryExprAst b:
-                CheckExpr(b.Left);
-                CheckExpr(b.Right);
-                break;
-            case UnaryExprAst u:
-                CheckExpr(u.Operand);
-                break;
-            case TernaryExprAst t:
-                CheckExpr(t.Condition);
-                CheckExpr(t.Then);
-                CheckExpr(t.Else);
-                break;
-            case NewExprAst n:
-                if (n.TypeExpr is not null) CheckExpr(n.TypeExpr);
-                foreach (var a in n.Arguments)
-                    if (a is not null) CheckExpr(a);
-                break;
-            case WaitExprAst w:
-                CheckExpr(w.Operand);
-                break;
-            case LambdaExprAst lam:
-                CheckExpr(lam.Body);
-                break;
-            case ArrayLiteralExprAst arr:
-                foreach (var el in arr.Elements) CheckExpr(el.Value);
-                break;
-            case StructLiteralExprAst s:
-                foreach (var f in s.Fields)
-                {
-                    switch (f)
-                    {
-                        case NamedStructFieldAst nf: CheckExpr(nf.Value); break;
-                        case SpreadStructFieldAst sf: CheckExpr(sf.Value); break;
-                    }
-                }
-                break;
-        }
+        if (expr is CallExprAst c) CheckCall(c);
+        foreach (var child in AstQuery.ChildrenOf(expr))
+            if (child is ExprAst inner) CheckExpr(inner);
     }
 
     private void CheckCall(CallExprAst c)

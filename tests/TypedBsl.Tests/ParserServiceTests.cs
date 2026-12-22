@@ -220,4 +220,33 @@ public class ParserServiceTests
         """);
         Assert.True(result.Success, string.Join("; ", result.Errors));
     }
+
+    // P4-11: английские алиасы ключевых слов зарезервированы и в русской
+    // конфигурации (список — в README, «Зарезервированные слова»).
+    [Theory]
+    [InlineData("Raise")]
+    [InlineData("Function")]
+    [InlineData("If")]
+    [InlineData("Case")]
+    [InlineData("Await")]
+    [InlineData("Record")]
+    [InlineData("ВызватьИсключение")]
+    [InlineData("Рекорд")]
+    public void Keyword_Cannot_Be_Used_As_Identifier(string keyword)
+    {
+        var result = new BslParserService().Parse($"Перем {keyword} = 1;");
+        Assert.False(result.Success);
+    }
+
+    [Fact]
+    public void Keyword_Is_Allowed_After_Dot()
+    {
+        var result = new BslParserService().Parse("""
+        Процедура П()
+            С = Новый Структура;
+            С.Record = 2;
+        КонецПроцедуры
+        """);
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+    }
 }

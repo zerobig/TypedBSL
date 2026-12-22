@@ -32,7 +32,10 @@ public sealed class DiagnosticsHandler : IDisposable
     private readonly ProjectLoader _loader;
     private readonly TypedBslSettings _settings;
     private readonly ConcurrentDictionary<Uri, CancellationTokenSource> _pending = new();
-    private readonly ConcurrentDictionary<Uri, CancellationTokenSource> _lintPending = new();
+    // Линтер — по одному фоновому прогону на документ: повторный Schedule лишь
+    // помечает, что нужен ещё один круг (догоняем последнюю версию документа).
+    private readonly ConcurrentDictionary<Uri, byte> _lintRunning = new();
+    private readonly ConcurrentDictionary<Uri, byte> _lintDirty = new();
 
     public DiagnosticsHandler(
         DocumentStore store, AnalysisCache cache, ILanguageServerFacade server,
@@ -67,9 +70,9 @@ public sealed class DiagnosticsHandler : IDisposable
 
     public void Schedule(Uri uri)
     {
-        // Фоновый lint прошлой версии больше не нужен: не считаем и не публикуем.
-        if (_lintPending.TryRemove(uri, out var oldLint))
-            oldLint.Cancel();
+        // Идущему фоновому lint-прогону — сигнал пересчитать документ после
+        // текущего круга (второй параллельный анализ не запускаем).
+        _lintDirty[uri] = 0;
 
         var newCts = new CancellationTokenSource();
         if (_pending.TryGetValue(uri, out var old))
@@ -110,7 +113,12 @@ public sealed class DiagnosticsHandler : IDisposable
     private void PublishDiagnostics(Uri uri)
     {
         var doc = _store.Get(uri);
-        if (doc is null) return;
+        if (doc is null)
+        {
+            // Документ закрыт — фоновый lint ему больше не нужен.
+            _lintDirty.TryRemove(uri, out _);
+            return;
+        }
 
         var provider = doc.Ast is not null
             ? _cache.GetOrCreate(uri, doc, _loader.GetProject(uri))
@@ -121,57 +129,75 @@ public sealed class DiagnosticsHandler : IDisposable
 
         // 2. Линтер — вторым заходом, в отдельном потоке.
         if (_settings.Lint && doc.Ast is not null)
-            _ = PublishLintAsync(uri, doc);
+            StartLint(uri);
+        else
+            _lintDirty.TryRemove(uri, out _);
     }
 
     /// <summary>
-    /// Второй заход: lint-прогон в отдельном потоке (<see cref="Task.Run(Action)"/>).
-    /// Публикуется только актуальный результат (документ не изменился) и
-    /// только если линтер всё ещё включён. Список объединяется с основными
-    /// diagnostics — <c>publishDiagnostics</c> заменяет набор для URI целиком.
+    /// Запустить фоновый lint-прогон документа, если он ещё не идёт. Повторные
+    /// вызовы (новые версии документа) не запускают второй параллельный анализ:
+    /// <see cref="RunLint"/> догоняет последнюю версию по
+    /// <see cref="_lintDirty"/>.
     /// </summary>
-    private async Task PublishLintAsync(Uri uri, DocumentStore.Entry doc)
+    private void StartLint(Uri uri)
     {
-        var version = doc.Version;
-        var cts = new CancellationTokenSource();
-        if (_lintPending.TryRemove(uri, out var previous)) await previous.CancelAsync();
-        _lintPending[uri] = cts;
-        var ct = cts.Token;
+        if (!_lintRunning.TryAdd(uri, 0)) return;
+        _ = Task.Run(() => RunLint(uri));
+    }
 
-        IReadOnlyList<BslDiagnostic> lint;
+    /// <summary>
+    /// Фоновый lint-прогон (<see cref="Task.Run(Action)"/>): считается в
+    /// отдельном потоке и публикуется поверх основных diagnostics (объединённый
+    /// список — <c>publishDiagnostics</c> заменяет набор для URI целиком), и
+    /// только для актуальной версии документа. Если за время расчёта документ
+    /// изменился — ещё один круг (результат устаревшей версии не публикуется).
+    /// </summary>
+    private void RunLint(Uri uri)
+    {
         try
         {
-            lint = await Task.Run<IReadOnlyList<BslDiagnostic>>(() =>
+            do
             {
-                // Устаревшую задачу не считаем вовсе.
-                if (ct.IsCancellationRequested) return Array.Empty<BslDiagnostic>();
-                return _cache.GetLintDiagnostics(uri, doc, _loader.GetProject(uri));
-            }, ct);
+                _lintDirty.TryRemove(uri, out _);
+                var doc = _store.Get(uri);
+                if (doc is null || doc.Ast is null || !_settings.Lint) return;
+
+                IReadOnlyList<BslDiagnostic> lint;
+                try
+                {
+                    lint = _cache.GetLintDiagnostics(uri, doc, _loader.GetProject(uri));
+                }
+                catch (Exception ex)
+                {
+                    // Фоновый линтер не должен ронять сервер.
+                    LspLog.Write("DiagnosticsHandler", $"линтер: {ex.GetType().Name}: {ex.Message}");
+                    return;
+                }
+
+                if (!_settings.Lint) return;
+                var current = _store.Get(uri);
+                if (current is null || current.Ast is null) return;
+
+                if (current.Version == doc.Version)
+                {
+                    var provider = _cache.GetOrCreate(uri, current, _loader.GetProject(uri));
+                    var diagnostics = new List<BslDiagnostic>(MergeDiagnostics(current, provider));
+                    var parseErrorLines = current.ParseErrors.Select(e => e.Line).ToHashSet();
+                    foreach (var d in lint)
+                        if (!parseErrorLines.Contains(d.Span.Line)) diagnostics.Add(d);
+                    Publish(uri, diagnostics);
+                }
+            }
+            while (_lintDirty.TryRemove(uri, out _));
         }
-        catch (OperationCanceledException)
+        finally
         {
-            return;
+            _lintRunning.TryRemove(uri, out _);
+            // Гонка: Schedule мог прийти между проверкой условия и снятием флага —
+            // тогда догоняющий прогон нужно запустить заново.
+            if (_lintDirty.TryRemove(uri, out _)) StartLint(uri);
         }
-        catch (Exception ex)
-        {
-            // Фоновый линтер не должен ронять сервер.
-            LspLog.Write("DiagnosticsHandler", $"линтер: {ex.GetType().Name}: {ex.Message}");
-            return;
-        }
-
-        if (ct.IsCancellationRequested || !_settings.Lint) return;
-
-        // Пока линтер считал, документ мог измениться или закрыться.
-        var current = _store.Get(uri);
-        if (current is null || current.Version != version || current.Ast is null) return;
-
-        var provider = _cache.GetOrCreate(uri, current, _loader.GetProject(uri));
-        var diagnostics = new List<BslDiagnostic>(MergeDiagnostics(current, provider));
-        var parseErrorLines = current.ParseErrors.Select(e => e.Line).ToHashSet();
-        foreach (var d in lint)
-            if (!parseErrorLines.Contains(d.Span.Line)) diagnostics.Add(d);
-
-        Publish(uri, diagnostics);
     }
 
     private void Publish(Uri uri, IReadOnlyList<BslDiagnostic> diagnostics)
@@ -232,7 +258,6 @@ public sealed class DiagnosticsHandler : IDisposable
         _loader.ProjectReloaded -= OnProjectReloaded;
         foreach (var cts in _pending.Values) { cts.Cancel(); cts.Dispose(); }
         _pending.Clear();
-        foreach (var cts in _lintPending.Values) cts.Cancel();
-        _lintPending.Clear();
+        _lintDirty.Clear();
     }
 }

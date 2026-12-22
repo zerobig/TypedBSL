@@ -1116,7 +1116,14 @@ public sealed partial class SemanticAnalyzer
         // HoF-вызовы, и записать их для downstream-проходов (RecordResolvePass
         // и т.п.). Expression-body обходится через TypeOf(lam.Body) ниже.
         if (lam.BlockBody is not null)
+        {
+            // P4-24e: в лямбде `Возврат <значение>;` разрешён всегда (она
+            // разворачивается в helper-функцию), даже если лямбда — внутри процедуры.
+            var wasReturnValueAllowed = _returnValueAllowed;
+            _returnValueAllowed = true;
             CheckBlock(lam.BlockBody, lamScope, expected?.Return ?? Type.Undefined);
+            _returnValueAllowed = wasReturnValueAllowed;
+        }
 
         var returnExpected = expected?.Return;
         var bodyType = TypeOf(lam.Body, lamScope, returnExpected);

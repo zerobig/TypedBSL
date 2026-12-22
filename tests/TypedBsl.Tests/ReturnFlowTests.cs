@@ -288,4 +288,38 @@ public class ReturnFlowTests
         """, strict: true, lint: false);
         Assert.Empty(diags);
     }
+
+    // ───────────── P4-24e: `Возврат X;` в процедуре ─────────────
+
+    [Fact]
+    public void Value_Return_In_Procedure_Is_Error()
+    {
+        // В 1С `Возврат <выражение>;` в процедуре — синтаксическая ошибка,
+        // а не «вернуть Неопределено» (раньше проходило молча).
+        var diags = Analyze("""
+        Процедура П()
+            Возврат 1;
+        КонецПроцедуры
+        """, lint: false);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error &&
+            d.Message.Contains("'Возврат' со значением недопустим в процедуре"));
+    }
+
+    [Fact]
+    public void Value_Return_In_Block_Lambda_Inside_Procedure_Is_Ok()
+    {
+        // Block-лямбда разворачивается в helper-функцию, поэтому `Возврат X;`
+        // в ней законен, хотя она объявлена внутри процедуры (для этого
+        // отдельный флаг `_returnValueAllowed`, а не `_isFunctionBody`).
+        var diags = Analyze("""
+        Процедура П(М: Массив)
+            Ф = () => {
+                Возврат 1;
+            };
+            М.Добавить(Ф);
+        КонецПроцедуры
+        """, strict: true, lint: false);
+        Assert.Empty(diags);
+    }
 }

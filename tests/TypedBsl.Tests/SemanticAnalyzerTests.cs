@@ -121,4 +121,27 @@ public class SemanticAnalyzerTests
         // Новый Структура → NamedType("Структура"); не совпадает с "СправочникСсылка.Товары"
         Assert.Contains(diags, d => d.Message.Contains("Аргумент 1"));
     }
+
+    // ───────────── P4-13: без дублей диагностик ─────────────
+
+    [Fact]
+    public void Diagnostics_Are_Not_Duplicated()
+    {
+        // Инвариант: одинаковый текст на одной и той же позиции в списке
+        // диагностик встречается не более раза — обход выражений (проверка
+        // присваивания, HoF-аргументы, narrowing) может дойти до узла дважды.
+        var diags = Analyze("""
+            Процедура П()
+                Х = НеизвестныйВызов(1);
+                У: Число = ?(Истина, 5, "строка");
+            КонецПроцедуры
+            """);
+        Assert.NotEmpty(diags);
+        var duplicates = diags
+            .GroupBy(d => (d.Span.ToString(), d.Message, d.Severity, d.Code))
+            .Where(g => g.Count() > 1)
+            .Select(g => g.Key.Message)
+            .ToList();
+        Assert.Empty(duplicates);
+    }
 }

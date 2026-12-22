@@ -142,6 +142,14 @@ public sealed partial class SemanticAnalyzer
     /// </summary>
     private bool _isFunctionBody;
 
+    /// <summary>
+    /// Разрешён ли сейчас <c>Возврат &lt;значение&gt;;</c> (P4-24e). Обратное к
+    /// <see cref="_isFunctionBody"/> не подходит: block-лямбда внутри процедуры
+    /// возвращает значение, хотя тело процедуры — нет. Поэтому флаг отдельный:
+    /// функции → true, процедуры → false, лямбды → true.
+    /// </summary>
+    private bool _returnValueAllowed;
+
     private Scope _moduleScope = new();
 
     private static readonly HashSet<string> StructPlatformMethods = new(StringComparer.OrdinalIgnoreCase)
@@ -168,6 +176,7 @@ public sealed partial class SemanticAnalyzer
         ClearCheckState();
         _currentModuleName = module.ModuleName;
         _isFunctionBody = false;
+        _returnValueAllowed = false;
         _moduleScope = new Scope();
         CollectModuleDeclarations(module);
 
@@ -192,7 +201,24 @@ public sealed partial class SemanticAnalyzer
         FinalizeArrayElementHints();
 
         SortScopeList();
-        return _diagnostics.ToArray();
+        return DedupDiagnostics(_diagnostics).ToArray();
+    }
+
+    /// <summary>
+    /// P4-13: один и тот же текст на одной и той же позиции — одна диагностика.
+    /// Обход выражений (проверка присваивания, HoF-аргументы, narrowing) может
+    /// дойти до одного узла дважды; раньше это давало дубли в списке. Код
+    /// правила входит в ключ: разные lint-правила с общим текстом не схлопываются.
+    /// </summary>
+    private static List<Diagnostic> DedupDiagnostics(List<Diagnostic> diagnostics)
+    {
+        if (diagnostics.Count < 2) return diagnostics;
+        var seen = new HashSet<(SourceSpan, string, DiagnosticSeverity, string?)>();
+        var result = new List<Diagnostic>(diagnostics.Count);
+        foreach (var d in diagnostics)
+            if (seen.Add((d.Span, d.Message, d.Severity, d.Code)))
+                result.Add(d);
+        return result;
     }
 
     /// <summary>
@@ -663,9 +689,12 @@ public sealed partial class SemanticAnalyzer
             : null;
 
         var wasFunctionBody = _isFunctionBody;
+        var wasReturnValueAllowed = _returnValueAllowed;
         _isFunctionBody = f.IsFunction;
+        _returnValueAllowed = f.IsFunction;
         CheckBlock(f.Body, scope, returnType);
         _isFunctionBody = wasFunctionBody;
+        _returnValueAllowed = wasReturnValueAllowed;
         if (!inferenceOnly)
         {
             SaveTableSnapshot(scope);
@@ -1297,6 +1326,20 @@ public sealed partial class SemanticAnalyzer
         }
         var value = r.Value;
         if (value is null) return;   // `Возврат;` в процедуре — без выражения
+
+        // P4-24e: `Возврат <значение>;` в процедуре — тоже синтаксическая ошибка
+        // 1С («Выражения в операторе Возврат допустимы только в функции»).
+        // `_returnValueAllowed` (а не `_isFunctionBody`): block-лямбда внутри
+        // процедуры возвращает значение, оставаясь вне `Функции`.
+        if (returnType == Type.Undefined && !_returnValueAllowed)
+        {
+            Error(r.Span,
+                "'Возврат' со значением недопустим в процедуре — в 1С это " +
+                "синтаксическая ошибка. Уберите значение из 'Возврат' или " +
+                "объявите метод 'Функцией'.");
+            TypeOf(value, scope);
+            return;
+        }
         if (returnType == Type.Undefined)
         {
             TypeOf(value, scope);

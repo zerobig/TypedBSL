@@ -15,21 +15,49 @@ namespace TypedBsl.Compiler.Compilation.Project;
 /// </summary>
 public sealed class ProjectSymbolTable
 {
+    // Объединение функций и Records модуля — для completion (`Модуль.`) и
+    // «любого» поиска (ResolveQualified).
     private readonly Dictionary<string, Dictionary<string, BslType>> _byModule;
+
+    // P1-6: функции и Records — разные пространства имён. Одноимённые
+    // `Функция X()` и `Рекорд X` в модуле сосуществуют, и `Модуль.X(...)`
+    // обязан находить функцию, а `Модуль.X` в позиции типа — Record.
+    private readonly Dictionary<string, Dictionary<string, BslType>> _functions;
+    private readonly Dictionary<string, Dictionary<string, BslType>> _records;
     private readonly Dictionary<string, HashSet<string>> _exports;
 
     public ProjectSymbolTable(
         Dictionary<string, Dictionary<string, BslType>> byModule,
-        Dictionary<string, HashSet<string>> exports)
+        Dictionary<string, HashSet<string>> exports,
+        Dictionary<string, Dictionary<string, BslType>>? functions = null,
+        Dictionary<string, Dictionary<string, BslType>>? records = null)
     {
         _byModule = byModule;
         _exports = exports;
+        _functions = functions ?? byModule;
+        _records = records ?? byModule;
     }
 
     /// <summary>Тип символа в модуле (обычно FunctionType). <c>null</c> — нет такого символа.</summary>
     public BslType? ResolveQualified(string module, string name)
         => _byModule.TryGetValue(module, out var syms)
            && syms.TryGetValue(name, out var t) ? t : null;
+
+    /// <summary>
+    /// P1-6: экспортированная функция модуля. Отдельно от Records — одноимённые
+    /// метод и Record не конфликтуют (value-namespace).
+    /// </summary>
+    public FunctionType? ResolveFunction(string module, string name)
+        => _functions.TryGetValue(module, out var syms)
+           && syms.TryGetValue(name, out var t) ? t as FunctionType : null;
+
+    /// <summary>
+    /// P1-6: экспортированный Record модуля (type-namespace). Отдельно от
+    /// функций — одноимённые метод и Record не конфликтуют.
+    /// </summary>
+    public RecordType? ResolveRecord(string module, string name)
+        => _records.TryGetValue(module, out var syms)
+           && syms.TryGetValue(name, out var t) ? t as RecordType : null;
 
     public bool IsExported(string module, string name)
         => _exports.TryGetValue(module, out var e) && e.Contains(name);
@@ -110,6 +138,8 @@ public sealed class ProjectSymbolTable
     public static ProjectSymbolTable Build(ProjectContext context)
     {
         var byModule = new Dictionary<string, Dictionary<string, BslType>>(StringComparer.OrdinalIgnoreCase);
+        var functions = new Dictionary<string, Dictionary<string, BslType>>(StringComparer.OrdinalIgnoreCase);
+        var records = new Dictionary<string, Dictionary<string, BslType>>(StringComparer.OrdinalIgnoreCase);
         var exports = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
 
         // ─── Проход 1: собрать заглушки всех RecordType (qualified) ───
@@ -134,14 +164,15 @@ public sealed class ProjectSymbolTable
 
         BslType Resolve(
             TypeRef? tref, string currentModule,
-            IReadOnlySet<string>? typeVars)
+            IReadOnlySet<string>? typeVars,
+            IReadOnlyDictionary<string, BslType>? typeVarBounds = null)
         {
             if (tref is null) return BslType.Unknown;
 
             if (tref is UnionTypeRef union)
                 return UnionType.Normalize(
                     union.Alternatives
-                        .Select(a => Resolve(a, currentModule, typeVars))
+                        .Select(a => Resolve(a, currentModule, typeVars, typeVarBounds))
                         .ToArray());
 
             if (tref is NamedTypeRef named)
@@ -149,14 +180,19 @@ public sealed class ProjectSymbolTable
                 var name = named.Name.ToString();
 
                 if (typeVars is not null && typeVars.Contains(name))
-                    return new TypeVarType(name);
+                {
+                    // P3-6: bounds generic-параметров (`<T: Число>`).
+                    var bound = typeVarBounds is not null
+                        && typeVarBounds.TryGetValue(name, out var b) ? b : null;
+                    return new TypeVarType(name, bound);
+                }
 
                 // P2-15g: производные Record'ы — БезПолей/ТолькоПоля/Расширить
                 // (как в SemanticAnalyzer; диагностики здесь не собираем — их
                 // выдаёт семантический анализ самого модуля).
                 if (DerivedRecords.IsConstructor(name))
                     return DerivedRecords.Resolve(named,
-                        arg => Resolve(arg, currentModule, typeVars),
+                        arg => Resolve(arg, currentModule, typeVars, typeVarBounds),
                         static (_, _) => { });
 
                 // P2-14: ОпределяемыйТип.X → union подтипов из метаданных.
@@ -170,15 +206,15 @@ public sealed class ProjectSymbolTable
                     && named.TypeArgsOrEmpty.Count == 1)
                 {
                     return new ArrayType(Resolve(
-                        named.TypeArgsOrEmpty[0], currentModule, typeVars));
+                        named.TypeArgsOrEmpty[0], currentModule, typeVars, typeVarBounds));
                 }
 
                 // Соответствие<K, V> — рекурсивно
                 if (name.Equals("Соответствие", StringComparison.OrdinalIgnoreCase)
                     && named.TypeArgsOrEmpty.Count == 2)
                 {
-                    var k = Resolve(named.TypeArgsOrEmpty[0], currentModule, typeVars);
-                    var v = Resolve(named.TypeArgsOrEmpty[1], currentModule, typeVars);
+                    var k = Resolve(named.TypeArgsOrEmpty[0], currentModule, typeVars, typeVarBounds);
+                    var v = Resolve(named.TypeArgsOrEmpty[1], currentModule, typeVars, typeVarBounds);
                     return new MapType(k, v);
                 }
 
@@ -188,7 +224,7 @@ public sealed class ProjectSymbolTable
                 if (name.Equals("ТаблицаЗначений", StringComparison.OrdinalIgnoreCase)
                     && named.TypeArgsOrEmpty.Count == 1)
                 {
-                    var schema = Resolve(named.TypeArgsOrEmpty[0], currentModule, typeVars);
+                    var schema = Resolve(named.TypeArgsOrEmpty[0], currentModule, typeVars, typeVarBounds);
                     return schema is RecordType schemaRecord
                         ? new ValueTableType(schemaRecord)
                         : new NamedType("ТаблицаЗначений");
@@ -210,7 +246,7 @@ public sealed class ProjectSymbolTable
             }
 
             return typeVars is not null
-                ? TypeConversion.FromRefWithTypeVars(tref, typeVars)
+                ? TypeConversion.FromRefWithTypeVars(tref, typeVars, typeVarBounds)
                 : TypeConversion.FromRef(tref);
         }
 
@@ -356,12 +392,24 @@ public sealed class ProjectSymbolTable
                         foreach (var md in r.Methods)
                         {
                             if (existing.Methods?.ContainsKey(md.Name) != true) continue;
+                            // P3-6: generic-методы Record'ов — typeVars + bounds
+                            // в сигнатуре, как у модульных функций.
+                            var mTypeVars = md.GenericParamsOrEmpty.Count > 0
+                                ? new HashSet<string>(md.GenericParamsOrEmpty, StringComparer.Ordinal)
+                                : null;
+                            Dictionary<string, BslType>? mTypeVarBounds = null;
+                            if (md.GenericParamBoundsOrEmpty.Count > 0)
+                            {
+                                mTypeVarBounds = new Dictionary<string, BslType>(StringComparer.Ordinal);
+                                foreach (var (bname, boundRef) in md.GenericParamBoundsOrEmpty)
+                                    mTypeVarBounds[bname] = Resolve(boundRef, m.Name, typeVars: null);
+                            }
                             var paramTypes = md.Params
-                                .Select(p => Resolve(p.Type, m.Name, null))
+                                .Select(p => Resolve(p.Type, m.Name, mTypeVars, mTypeVarBounds))
                                 .ToArray();
                             var returnType = md.ReturnType is null
                                 ? BslType.Undefined
-                                : Resolve(md.ReturnType, m.Name, null);
+                                : Resolve(md.ReturnType, m.Name, mTypeVars, mTypeVarBounds);
                             methods[md.Name] = new FunctionType(paramTypes, returnType);
                             methodParamNames[md.Name] = md.Params.Select(p => p.Name).ToArray();
                         }
@@ -376,6 +424,8 @@ public sealed class ProjectSymbolTable
         foreach (var m in context.Modules)
         {
             var moduleSyms = new Dictionary<string, BslType>(StringComparer.OrdinalIgnoreCase);
+            var moduleRecords = new Dictionary<string, BslType>(StringComparer.OrdinalIgnoreCase);
+            var moduleFunctions = new Dictionary<string, BslType>(StringComparer.OrdinalIgnoreCase);
             var exp = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             // Records
@@ -384,6 +434,7 @@ public sealed class ProjectSymbolTable
                 if (!r.IsExport) continue;
                 var qualified = $"{m.Name}.{r.Name}";
                 moduleSyms[r.Name] = recordsByQualified[qualified];
+                moduleRecords[r.Name] = recordsByQualified[qualified];
                 exp.Add(r.Name);
             }
 
@@ -425,14 +476,17 @@ public sealed class ProjectSymbolTable
                 }
 
                 moduleSyms[f.Name] = new FunctionType(paramTypes, returnType, CountOptionalParams(f));
+                moduleFunctions[f.Name] = moduleSyms[f.Name];
                 exp.Add(f.Name);
             }
 
             byModule[m.Name] = moduleSyms;
+            functions[m.Name] = moduleFunctions;
+            records[m.Name] = moduleRecords;
             exports[m.Name] = exp;
         }
 
-        return new ProjectSymbolTable(byModule, exports);
+        return new ProjectSymbolTable(byModule, exports, functions, records);
     }
 }
 

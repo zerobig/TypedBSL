@@ -761,9 +761,11 @@ internal static class RuntimeIntrinsicDetector
     {
         if (c.Target is not IdentifierExprAst id) return false;
 
-        // Прямой вызов __typedbsl_invoke (из RecordMethodCallDesugar для field-function)
-        // требует диспетчер так же, как runtime-интринсик.
-        if (id.Name.Equals(GeneratedNames.Invoke, StringComparison.OrdinalIgnoreCase))
+        // Прямой вызов диспетчера (из RecordMethodCallDesugar для field-function)
+        // требует диспетчер так же, как runtime-интринсик. Имя — базовое
+        // (`__typedbsl_invoke`) либо контекстное (`__typedbsl_invoke_client`, ...).
+        if (id.Name.Equals(GeneratedNames.Invoke, StringComparison.OrdinalIgnoreCase)
+            || id.Name.StartsWith(GeneratedNames.Invoke + "_", StringComparison.OrdinalIgnoreCase))
             return true;
 
         if (!IntrinsicRegistry.TryGet(id.Name, out var kind)) return false;

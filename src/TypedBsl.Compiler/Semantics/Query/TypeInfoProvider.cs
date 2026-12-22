@@ -450,6 +450,20 @@ public sealed partial class TypeInfoProvider
             }
             current = current.Parent;
         }
+
+        // P1-6: Records живут в отдельном type-namespace — в value-completion
+        // они тоже видны (как имена типов), т.к. TypeInfoProvider обслуживает
+        // и comprehension-контексты (`Новый |`, `ЭтоТипЗнч(X, |)`).
+        current = scope;
+        while (current is not null)
+        {
+            foreach (var sym in current.AllTypes())
+            {
+                if (!seen.Add(sym.Name)) continue;
+                result.Add(new MemberInfo(sym.Name, sym.Type, MemberKind.Field));
+            }
+            current = current.Parent;
+        }
         return result;
     }
 
@@ -497,8 +511,8 @@ public sealed partial class TypeInfoProvider
         if (n.TypeName is null) return null;
         var typeName = n.TypeName.ToString();
 
-        // Record: `Новый Point(X: Число, Y: Число)`.
-        if (scope?.Lookup(typeName)?.Type is RecordType rt)
+        // Record: `Новый Point(X: Число, Y: Число)`. P1-6: Records — в type-namespace.
+        if (scope?.LookupType(typeName)?.Type is RecordType rt)
         {
             var sb = new StringBuilder();
             sb.Append(typeName).Append('(');

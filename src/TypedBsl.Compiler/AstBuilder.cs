@@ -145,12 +145,28 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
         // схема полей берётся из выражения типа (резолвит семантика).
         var aliasType = context.typeExpr() is { } te ? Visit(te) as TypeRef : null;
 
+        // P2-10: generic-параметры `<T, R: Строка>` — как у функций.
+        var genericParams = new List<string>();
+        var genericBounds = new Dictionary<string, TypeRef>(StringComparer.Ordinal);
+        if (context.typeParams() is { } tp)
+        {
+            foreach (var p in tp.typeParam())
+            {
+                var pname = p.IDENTIFIER().GetText();
+                genericParams.Add(pname);
+                if (p.typeExpr() is { } boundCtx && Visit(boundCtx) is TypeRef bound)
+                    genericBounds[pname] = bound;
+            }
+        }
+
         return new RecordDeclAst(
             span, name, fields,
             Methods: methods.Count > 0 ? methods : null,
             IsExport: isExport,
             NameSpan: SpanOf(context.IDENTIFIER().Symbol),
-            AliasType: aliasType);
+            AliasType: aliasType,
+            GenericParams: genericParams.Count > 0 ? genericParams : null,
+            GenericParamBounds: genericBounds.Count > 0 ? genericBounds : null);
     }
 
     private FuncDeclAst BuildFuncDecl(
@@ -1032,17 +1048,30 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
     {
         var span = SpanOf(context);
         // P5-22: при невалидном `Когда <pattern> =` (без `=>`) ANTLR recovery
-        // оставляет casePattern/expression = null. Visit(null) → NRE.
+        // оставляет caseOrPattern/expression = null. Visit(null) → NRE.
         // Возвращаем null — ветка отбрасывается, AstBuilder терпит.
-        var patternCtx = context.casePattern();
-        if (patternCtx is null) return null;
-        if (Visit(patternCtx) is not CasePatternAst pattern) return null;
+        var orPatternCtx = context.caseOrPattern();
+        if (orPatternCtx is null) return null;
+        var patterns = new List<CasePatternAst>();
+        foreach (var pc in orPatternCtx.casePattern())
+        {
+            if (Visit(pc) is not CasePatternAst pattern) return null;
+            patterns.Add(pattern);
+        }
+        if (patterns.Count == 0) return null;
+
+        ExprAst? guard = null;
+        if (context.caseGuard()?.expression() is { } guardCtx)
+        {
+            if (Visit(guardCtx) is not ExprAst guardExpr) return null;
+            guard = guardExpr;
+        }
 
         var bodyCtx = context.expression();
         if (bodyCtx is null) return null;
         if (Visit(bodyCtx) is not ExprAst body) return null;
 
-        return new CaseBranchAst(span, pattern, body);
+        return new CaseBranchAst(span, patterns, body, guard);
     }
 
     public override AstNode? VisitCasePattern(BSLParser.CasePatternContext context)

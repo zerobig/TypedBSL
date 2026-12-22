@@ -184,7 +184,7 @@ public sealed partial class SemanticAnalyzer
             if (parts.Count < 2 || _projectContext?.Symbols is null) return null;
             var mod = parts[0];
             var recName = string.Join(".", parts.Skip(1));
-            return _projectContext.Symbols.ResolveQualified(mod, recName) as RecordType;
+            return _projectContext.Symbols.ResolveRecord(mod, recName);
         }
 
         return null;
@@ -652,8 +652,13 @@ public sealed partial class SemanticAnalyzer
     }
 
     /// <summary>
-    /// Анализ одной ветки <c>Когда pattern => body</c>.
+    /// Анализ одной ветки <c>Когда P1 | P2 Если guard => body</c>.
     /// Возвращает тип body или <c>null</c>, если ветка отброшена (ошибка).
+    ///
+    /// Or-паттерн (P2-2c): альтернативы обрабатываются по очереди; каждая
+    /// покрывает свои альтернативы селектора. Guard (P2-2b) — доп. условие:
+    /// ветка с guard <b>не</b> засчитывается в покрытие (условие может быть ложно),
+    /// поэтому полноту обеспечивают последующие безусловные ветки либо <c>Иначе</c>.
     /// </summary>
     private Type? AnalyzeCaseBranch(
         CaseBranchAst branch, Type selectorType, string? selectorVar,
@@ -662,72 +667,96 @@ public sealed partial class SemanticAnalyzer
     {
         var branchScope = new NarrowScope(scope);
 
-        if (branch.Pattern is TypeCasePatternAst tp)
+        // Guard не покрывает альтернативу: ветка может не сработать.
+        var covers = branch.Guard is null;
+        var matchedTypes = new List<Type>();
+
+        foreach (var pattern in branch.Patterns)
         {
-            var guardType = ResolveCasePattern(tp, scope);
-            if (guardType is null)
+            if (pattern is TypeCasePatternAst tp)
             {
-                Error(tp.Span,
-                    $"Pattern '{tp.TypeName}' должен быть Record или primitive-типом " +
-                    "(Число, Строка, Булево, Дата, Неопределено, Null)");
+                var guardType = ResolveCasePattern(tp, scope);
+                if (guardType is null)
+                {
+                    Error(tp.Span,
+                        $"Pattern '{tp.TypeName}' должен быть Record или primitive-типом " +
+                        "(Число, Строка, Булево, Дата, Неопределено, Null)");
+                    return null;
+                }
+
+                if (!IsCasePatternCompatible(selectorType, guardType))
+                {
+                    Error(tp.Span,
+                        $"Паттерн '{tp.TypeName}' несовместим с типом селектора '{selectorType}'");
+                    return null;
+                }
+
+                if (!IsCaseBranchReachable(guardType, selectorType, coveredAlts, coveredNonUnion))
+                {
+                    Error(tp.Span, $"Недостижимый паттерн '{tp.TypeName}': уже покрыт предыдущей веткой");
+                    return null;
+                }
+
+                matchedTypes.Add(guardType);
+                if (!covers) continue;
+
+                if (selectorType is UnionType ut)
+                {
+                    foreach (var alt in ut.Alternatives)
+                        if (SameType(alt, guardType))
+                            coveredAlts.Add(alt);
+                }
+                else if (SameType(selectorType, guardType))
+                {
+                    coveredNonUnion = true;
+                }
+            }
+            else if (pattern is LiteralCasePatternAst lp)
+            {
+                var litType = LiteralType(lp.Value);
+                if (!IsCasePatternCompatible(selectorType, litType))
+                {
+                    Error(lp.Span, $"Литерал несовместим с типом селектора '{selectorType}'");
+                    return null;
+                }
+                // Reachability: тот же literal уже покрыт выше.
+                var litKey = lp.Value.Kind switch
+                {
+                    LiteralKind.Undefined => (object)"__undefined__",
+                    LiteralKind.Null => (object)"__null__",
+                    _ => lp.Value.Value ?? (object)"__unknown__",
+                };
+                if (coveredLiterals.Contains(litKey))
+                {
+                    Error(lp.Span, "Недостижимый литерал: уже покрыт предыдущей веткой");
+                    return null;
+                }
+                if (covers) coveredLiterals.Add(litKey);
+            }
+            else
+            {
                 return null;
-            }
-
-            if (!IsCasePatternCompatible(selectorType, guardType))
-            {
-                Error(tp.Span,
-                    $"Паттерн '{tp.TypeName}' несовместим с типом селектора '{selectorType}'");
-                return null;
-            }
-
-            if (!IsCaseBranchReachable(guardType, selectorType, coveredAlts, coveredNonUnion))
-            {
-                Error(tp.Span, $"Недостижимый паттерн '{tp.TypeName}': уже покрыт предыдущей веткой");
-                return null;
-            }
-
-            if (selectorVar is not null)
-            {
-                var kind = scope.Lookup(selectorVar)?.Kind ?? SymbolKind.Variable;
-                branchScope.Shadow(selectorVar, guardType, kind);
-            }
-
-            if (selectorType is UnionType ut)
-            {
-                foreach (var alt in ut.Alternatives)
-                    if (SameType(alt, guardType))
-                        coveredAlts.Add(alt);
-            }
-            else if (SameType(selectorType, guardType))
-            {
-                coveredNonUnion = true;
             }
         }
-        else if (branch.Pattern is LiteralCasePatternAst lp)
+
+        // Сужение селектора в теле ветки — только если все паттерны типовые:
+        // при `Когда A | 0` значение может быть числом, сужать до A нельзя.
+        // Один type-паттерн → он сам; несколько (`Когда A | B`) → union.
+        if (selectorVar is not null
+            && matchedTypes.Count > 0
+            && matchedTypes.Count == branch.Patterns.Count)
         {
-            var litType = LiteralType(lp.Value);
-            if (!IsCasePatternCompatible(selectorType, litType))
-            {
-                Error(lp.Span, $"Литерал несовместим с типом селектора '{selectorType}'");
-                return null;
-            }
-            // Reachability: тот же literal уже покрыт выше.
-            var litKey = lp.Value.Kind switch
-            {
-                LiteralKind.Undefined => (object)"__undefined__",
-                LiteralKind.Null => (object)"__null__",
-                _ => lp.Value.Value ?? (object)"__unknown__",
-            };
-            if (!coveredLiterals.Add(litKey))
-            {
-                Error(lp.Span, "Недостижимый литерал: уже покрыт предыдущей веткой");
-                return null;
-            }
+            var kind = scope.Lookup(selectorVar)?.Kind ?? SymbolKind.Variable;
+            var narrowed = matchedTypes.Count == 1
+                ? matchedTypes[0]
+                : UnionType.Normalize(matchedTypes);
+            branchScope.Shadow(selectorVar, narrowed, kind);
         }
-        else
-        {
-            return null;
-        }
+
+        // Guard видит суженный селектор: `Когда Ok Если X.Value > 0`.
+        // Тип условия не проверяем — как и в `Если`.
+        if (branch.Guard is { } guardExpr)
+            TypeOf(guardExpr, branchScope);
 
         // P5-23: scope ветки — в список scope'ов, иначе LSP-запросы внутри
         // `Когда X => …` не видят сужения (`GetScopeAtPosition` возвращал
@@ -807,7 +836,7 @@ public sealed partial class SemanticAnalyzer
             {
                 var mod = p.TypeName.Parts[0];
                 var recName = string.Join(".", p.TypeName.Parts.Skip(1));
-                if (_projectContext.Symbols.ResolveQualified(mod, recName) is RecordType qr)
+                if (_projectContext.Symbols.ResolveRecord(mod, recName) is { } qr)
                     return qr;
             }
             return null;
@@ -868,10 +897,37 @@ public sealed partial class SemanticAnalyzer
         var rt = ResolveRecordType(typeName, scope);
         if (rt is not null)
         {
-            // P3-16: generic-аргументы у Record'а не поддерживаются (generic-поля — P2-10).
-            if (n.TypeArgsOrEmpty.Count > 0)
-                TypeErrorOrWarnOnce(n.TypeNameSpan ?? n.Span,
-                    $"Record '{rt.Name}' не имеет параметров типа.");
+            // P2-10: `Новый Pair<Число>(1, 2)` — инстанцируем generic-схему.
+            // Диагностика (аргументы у обычного Record'а, отсутствующие/лишние
+            // аргументы у generic-схемы, аргумент вне bound'а) — в ResolveRecordRef.
+            if (rt.IsGeneric || n.TypeArgsOrEmpty.Count > 0)
+            {
+                var recRef = new NamedTypeRef(
+                    n.TypeNameSpan ?? n.Span,
+                    n.TypeName!,
+                    n.TypeArgs);
+
+                if (rt.IsGeneric && n.TypeArgsOrEmpty.Count == 0)
+                {
+                    TypeErrorOrWarnOnce(n.TypeNameSpan ?? n.Span,
+                        $"Record '{rt.Name}' ожидает параметров типа: {rt.TypeParams!.Count}, передано: 0.");
+                    foreach (var a in n.Arguments)
+                        if (a is not null) TypeOf(a, scope);
+                    return rt;
+                }
+
+                var instantiated = ResolveRecordRef(rt, recRef, a => ResolveTypeRef(a, scope))
+                    as RecordType;
+                if (instantiated?.TypeArgs is null)
+                {
+                    // Диагностика уже выдана (число аргументов / bound) — аргументы
+                    // конструктора не проверяем, чтобы не плодить каскад про 'T'.
+                    foreach (var a in n.Arguments)
+                        if (a is not null) TypeOf(a, scope);
+                    return rt;
+                }
+                rt = instantiated;
+            }
 
             // P3-7: хвостовые поля со значением по умолчанию можно не передавать.
             var optionalCount = rt.OptionalFieldCount;
@@ -1123,14 +1179,20 @@ public sealed partial class SemanticAnalyzer
     private Type TypeOfStructLiteral(StructLiteralExprAst s, Scope scope)
     {
         var fields = new Dictionary<string, Type>(StringComparer.Ordinal);
+        var named = new List<(NamedStructFieldAst Node, string Key, Type Value)>();
         bool hasUnknown = false;
+        RecordType? spreadRecord = null;
+        var spreadRecordCount = 0;
 
         foreach (var f in s.Fields)
         {
             switch (f)
             {
                 case NamedStructFieldAst nf:
-                    fields[nf.Key.Trim('"')] = TypeOf(nf.Value, scope);
+                    var key = nf.Key.Trim('"');
+                    var value = TypeOf(nf.Value, scope);
+                    fields[key] = value;
+                    named.Add((nf, key, value));
                     break;
                 case SpreadStructFieldAst sf:
                     var spread = TypeOf(sf.Value, scope);
@@ -1142,13 +1204,12 @@ public sealed partial class SemanticAnalyzer
                             break;
 
                         case RecordType rt:
-                            // Record — структура с маркером. Spread копирует поля (включая
-                            // __typedbsl_type в runtime), результат — обычная StructType:
-                            // компилятор не может гарантировать, что после добавления полей
-                            // это всё ещё валидный Record.
+                            // Record — структура с маркером __typedbsl_type; поля закрыты
+                            // (как и сам Record), поэтому hasUnknown не поднимаем.
+                            spreadRecord = rt;
+                            spreadRecordCount++;
                             foreach (var fld in rt.Fields)
                                 fields[fld.Name] = fld.Type;
-                            hasUnknown = true;   // могут быть ещё поля (методы, __typedbsl_type)
                             break;
 
                         case NamedType nt when nt.QualifiedName == "Структура":
@@ -1168,6 +1229,28 @@ public sealed partial class SemanticAnalyzer
                     break;
             }
         }
+
+        // P2-6: spread Record'а сохраняет номинальную идентичность (аналог
+        // with-выражения в C#): {...P, Y: 5}, где P: Point, и все именованные
+        // ключи — поля Point с совместимыми типами → результат того же Record'а.
+        // Маркер __typedbsl_type при этом копируется в runtime сам (spread
+        // копирует все ключи структуры), так что ЭтоТипЗнч и методы работают.
+        // Новый ключ (не поле Record'а), второй spread или неизвестные поля
+        // источника → обычная Структура: номинал теряется.
+        if (spreadRecord is not null && spreadRecordCount == 1 && !hasUnknown)
+        {
+            var known = true;
+            foreach (var n in named)
+            {
+                var rf = spreadRecord.GetField(n.Key);
+                if (rf is null) { known = false; break; }
+                if (!IsCompatible(rf.Type, n.Value))
+                    TypeErrorOrWarn(n.Node.Value.Span,
+                        $"Нельзя присвоить '{n.Value}' в поле '{n.Key}' типа '{rf.Type}'");
+            }
+            if (known) return spreadRecord;
+        }
+
         return new StructType(fields, hasUnknown);
     }
 
@@ -1210,19 +1293,17 @@ public sealed partial class SemanticAnalyzer
     }
 
     /// <summary>
-    /// Резолвинг имени в RecordType: локальный Record (имя в scope) либо
-    /// квалифицированный cross-module <c>A.Point</c> (модуль — из манифеста,
-    /// импортов нет). Возвращает <c>null</c>, если имя не Record (или не найдено).
+    /// Резолвинг имени в RecordType: локальный Record (type-namespace, P1-6)
+    /// либо квалифицированный cross-module <c>A.Point</c> (модуль — из
+    /// манифеста, импортов нет). Возвращает <c>null</c>, если имя не Record
+    /// (или не найдено).
     /// </summary>
     private RecordType? ResolveRecordType(string name, Scope scope)
     {
-        // Если имя есть в scope (переменная, параметр, функция) — это НЕ
-        // Record-call: без этой проверки `X.` (incompleteAccess → Call(X, []))
-        // где X — локальная переменная, а в модуле есть Record X — даёт false
-        // error «Record 'X' must be created via 'Новый X(...)'».
-        var sym = scope.Lookup(name);
-        if (sym is not null)
-            return sym.Type as RecordType;
+        // P1-6: Records — в type-namespace, поэтому одноимённая переменная/
+        // параметр/функция Record в позиции типа больше не затеняет.
+        if (scope.LookupType(name)?.Type is RecordType local)
+            return local;
 
         if (_projectContext?.Symbols is null)
             return null;
@@ -1233,7 +1314,7 @@ public sealed partial class SemanticAnalyzer
         {
             var moduleName = name[..dot];
             var recordName = name[(dot + 1)..];
-            if (_projectContext.Symbols.ResolveQualified(moduleName, recordName) is RecordType qualified)
+            if (_projectContext.Symbols.ResolveRecord(moduleName, recordName) is { } qualified)
                 return qualified;
         }
 
@@ -1259,7 +1340,7 @@ public sealed partial class SemanticAnalyzer
             return Type.Unknown;
         }
 
-        var type = _projectContext.Symbols.ResolveQualified(moduleName, funcName);
+        var type = _projectContext.Symbols.ResolveFunction(moduleName, funcName);
         if (type is not FunctionType ft)
         {
             foreach (var a in c.Arguments)
@@ -1305,7 +1386,7 @@ public sealed partial class SemanticAnalyzer
     {
         if (_projectContext?.Symbols is null) return null;
         if (!_projectContext.Symbols.IsExported(moduleName, funcName)) return null;
-        if (_projectContext.Symbols.ResolveQualified(moduleName, funcName) is not FunctionType ft)
+        if (_projectContext.Symbols.ResolveFunction(moduleName, funcName) is not { } ft)
             return null;
 
         IReadOnlyList<string>? names = null;

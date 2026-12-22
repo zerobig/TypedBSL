@@ -175,6 +175,72 @@ public class RuntimeCrossModuleTests
         Assert.Contains("__typedbsl_map_0(", r.Code);
     }
 
+    // ───────────── P2-5: вызов поля-функции Record'а из другого модуля ─────────────
+
+    [Fact]
+    public void CrossModule_Record_FieldFunction_Uses_Runtime_Dispatcher()
+    {
+        // В runtime-режиме своего диспетчера у модуля нет — вызов идёт
+        // через общий __typedbsl_runtime_server.__typedbsl_invoke.
+        var (ctx, _) = MakeProject(new[]
+        {
+            ("A", """
+                Record Обработчик(Ф: (Число) => Число) Экспорт;
+
+                Функция Двойка(): Обработчик Экспорт
+                    Возврат Новый Обработчик(x => x * 2);
+                КонецФункции
+                """),
+            ("B", """
+                Функция Тест(): Число
+                    H = A.Двойка();
+                    Возврат H.Ф(5);
+                КонецФункции
+                """),
+        });
+
+        var r = RunModule(
+            """
+            Функция Тест(): Число
+                H = A.Двойка();
+                Возврат H.Ф(5);
+            КонецФункции
+            """,
+            "B", ModuleKind.ServerCommon, ctx, dispatcherModuleName: "__typedbsl_runtime_server");
+
+        Assert.True(r.Success, string.Join("; ", r.Diagnostics));
+        Assert.Contains(
+            "Возврат __typedbsl_runtime_server.__typedbsl_invoke(H.Ф, 5);", r.Code);
+    }
+
+    [Fact]
+    public void CrossModule_Record_FieldFunction_Local_Dispatcher_In_SingleFile()
+    {
+        // Без runtime-режима (single-file / модуль формы) — локальный диспетчер.
+        var (ctx, _) = MakeProject(new[]
+        {
+            ("A", """
+                Record Обработчик(Ф: (Число) => Число) Экспорт;
+
+                Функция Двойка(): Обработчик Экспорт
+                    Возврат Новый Обработчик(x => x * 2);
+                КонецФункции
+                """),
+        });
+
+        var r = RunModule(
+            """
+            Функция Тест(): Число
+                H = A.Двойка();
+                Возврат H.Ф(5);
+            КонецФункции
+            """,
+            "B", ModuleKind.ServerCommon, ctx, dispatcherModuleName: null);
+
+        Assert.True(r.Success, string.Join("; ", r.Diagnostics));
+        Assert.Contains("Возврат __typedbsl_invoke(H.Ф, 5);", r.Code);
+    }
+
     // ───────────── helpers ─────────────
 
     private static (ProjectContext Ctx, Dictionary<string, ModuleAst> Asts) MakeProject(

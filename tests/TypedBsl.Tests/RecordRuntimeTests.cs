@@ -200,9 +200,9 @@ public class RecordRuntimeTests
     [Fact]
     public void Spread_Over_Record_Keeps_Marker_In_Runtime()
     {
-        // Compile-time: spread даёт StructType (без __typedbsl_type).
-        // Runtime: __typedbsl_type копируется, ЭтоТипЗнч вернёт true.
-        // Тест проверяет, что spread не «разжаловывает» record.
+        // P2-6: новый ключ (Z) — уже не поля Record'а, поэтому compile-time
+        // результат — StructType (номинал теряется), но маркер __typedbsl_type
+        // при spread копируется в runtime, и ЭтоТипЗнч всё равно вернёт true.
         var r = RunCode("""
         Record Point(X: Число, Y: Число);
         &НаСервере
@@ -215,6 +215,67 @@ public class RecordRuntimeTests
         Assert.True(r.Success, string.Join("; ", r.Diagnostics));
         // compile-time Расширенный: StructType{X, Y, Z}
         // runtime — структура с __typedbsl_type = "Point"
+    }
+
+    // ───────────── P2-6: spread Record'а сохраняет nominal identity ─────────────
+
+    [Fact]
+    public void Spread_Over_Record_Keeps_Nominal_Type()
+    {
+        // {...P, Y: 5}: все именованные ключи — поля Point → результат Point,
+        // а не StructType. Это аналог with-выражения C#.
+        var r = RunCode("""
+        Record Point(X: Число, Y: Число)
+            Функция Sum(): Число
+                Возврат this.X + this.Y;
+            КонецФункции
+        КонецРекорда;
+
+        Функция Тест(): Число
+            P = Новый Point(1, 2);
+            Q = {...P, Y: 5};
+            R: Point = Q;
+            Возврат R.Sum();
+        КонецФункции
+        """);
+        Assert.True(r.Success, string.Join("; ", r.Diagnostics));
+        // Метод Record'а доступен на результате spread'а.
+        Assert.Contains("Возврат __typedbsl_record_Point_Sum(R);", r.Code);
+        // Маркер __typedbsl_type копируется циклом по исходному Record'у.
+        Assert.Contains("Для Каждого __k_", r.Code);
+    }
+
+    [Fact]
+    public void Spread_Over_Record_With_Incompatible_Field_Is_Error()
+    {
+        // Поле существует, но тип значения не тот → диагностика про поле,
+        // а не про «Структура несовместима с Point».
+        var diags = Analyze("""
+        Record Point(X: Число, Y: Число);
+        Функция Тест()
+            P = Новый Point(1, 2);
+            Q = {...P, Y: "пять"};
+        КонецФункции
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error
+            && d.Message.Contains("Нельзя присвоить 'String' в поле 'Y' типа 'Number'"));
+    }
+
+    [Fact]
+    public void Spread_Over_Record_With_New_Key_Loses_Nominal()
+    {
+        // Новый ключ Z — не поле Point → результат StructType, присвоить в Point нельзя.
+        var diags = Analyze("""
+        Record Point(X: Число, Y: Число);
+        Функция Тест()
+            P = Новый Point(1, 2);
+            Q = {...P, Z: 3};
+            R: Point = Q;
+        КонецФункции
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Нельзя присвоить"));
     }
 
     [Fact]

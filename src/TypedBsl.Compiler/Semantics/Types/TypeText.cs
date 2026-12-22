@@ -61,6 +61,9 @@ public static class TypeText
     private static string FormatRecord(RecordType r, string? localModule)
     {
         var name = RecordName(r.Name, localModule);
+        // P2-10: инстанс generic-Record'а печатается аргументами (`Pair<Число>`).
+        if (r.TypeArgs is { Count: > 0 } typeArgs)
+            return $"{name}<{string.Join(", ", typeArgs.Select(a => Format(a, localModule)))}>";
         if (DerivedRecords.IsDerivedName(r.Name)) return name;
         var fields = string.Join(", ",
             r.Fields.Select(f => $"{f.Name}: {Format(f.Type, localModule)}"));

@@ -303,6 +303,6 @@ public sealed partial class TypeInfoProvider
 
         var module = n.TypeName.Parts[0];
         var recName = string.Join(".", n.TypeName.Parts.Skip(1));
-        return _project?.Symbols?.ResolveQualified(module, recName) as RecordType;
+        return _project?.Symbols?.ResolveRecord(module, recName);
     }
 }

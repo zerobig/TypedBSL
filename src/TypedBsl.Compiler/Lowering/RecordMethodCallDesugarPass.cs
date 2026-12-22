@@ -15,6 +15,12 @@ namespace TypedBsl.Compiler.Lowering;
 /// пока не поддерживаются — helper'ы методов эмитятся в server-контексте
 /// (moduleDefault), клиент их не видит. Диагностика — error.
 ///
+/// P2-5: вызов диспетчера лямбд адресуется по режиму сборки. В runtime-режиме
+/// общих модулей (DispatcherModuleName != null) —
+/// <c>__typedbsl_runtime_server.__typedbsl_invoke</c>: своего диспетчера у
+/// модуля нет. В single-file / модуле формы — локальный диспетчер контекста
+/// (<c>__typedbsl_invoke</c>, <c>__typedbsl_invoke_client</c>, ...).
+///
 /// Идёт после SemanticAnalyze: типы уже известны, вызовы зарегистрированы
 /// в <see cref="SemanticAnalyzer.RecordMethodCalls"/>.
 /// </summary>
@@ -31,7 +37,7 @@ public sealed class RecordMethodCallDesugarPass : IAstPass
         var map = new Dictionary<SourceSpan, RecordMethodCallInfo>();
         foreach (var c in calls) map[c.Span] = c;
 
-        var rewriter = new Rewriter(map, module.ModuleName);
+        var rewriter = new Rewriter(map, module.ModuleName, context.DispatcherModuleName);
         var newDecls = new List<FuncDeclAst>(module.Declarations.Count);
         foreach (var f in module.Declarations)
             newDecls.Add(rewriter.RewriteFunction(f));
@@ -55,10 +61,17 @@ public sealed class RecordMethodCallDesugarPass : IAstPass
 
         private readonly string? _currentModuleName;
 
-        public Rewriter(IReadOnlyDictionary<SourceSpan, RecordMethodCallInfo> map, string? currentModuleName)
+        /// <summary>Имя runtime-модуля-диспетчера; null — single-file / форма.</summary>
+        private readonly string? _dispatcherModuleName;
+
+        public Rewriter(
+            IReadOnlyDictionary<SourceSpan, RecordMethodCallInfo> map,
+            string? currentModuleName,
+            string? dispatcherModuleName)
         {
             _map = map;
             _currentModuleName = currentModuleName;
+            _dispatcherModuleName = dispatcherModuleName;
         }
 
         public IReadOnlyList<Diagnostic> Diagnostics => _diagnostics;
@@ -279,7 +292,7 @@ public sealed class RecordMethodCallDesugarPass : IAstPass
                     foreach (var a in c.Arguments)
                         invokeArgs.Add(a is null ? null : RewriteExpr(a));
                     return new CallExprAst(c.Span,
-                        new IdentifierExprAst(c.Span, GeneratedNames.Invoke),
+                        MakeInvokeTarget(c.Span, _dispatcherModuleName, _currentContext),
                         invokeArgs);
                 }
 
@@ -299,6 +312,14 @@ public sealed class RecordMethodCallDesugarPass : IAstPass
                     .ToList(),
             };
         }
+
+        private static ExprAst MakeInvokeTarget(
+            SourceSpan span, string? dispatcherModuleName, MethodContext ctx)
+            => dispatcherModuleName is not null
+                ? new MemberAccessExprAst(span,
+                    new IdentifierExprAst(span, dispatcherModuleName),
+                    GeneratedNames.Invoke)
+                : new IdentifierExprAst(span, ctx.DispatcherName());
 
         private static ExprAst MakeMethodHelperTarget(
             SourceSpan span, RecordMethodCallInfo info, string? currentModuleName)

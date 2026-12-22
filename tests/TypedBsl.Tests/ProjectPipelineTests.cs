@@ -56,6 +56,41 @@ public class ProjectPipelineTests
         Assert.Contains("Возврат X * 2;", result.Modules[0].Code);
     }
 
+    // ───────────── P2-5: поле-функция Record'а через границу модулей ─────────────
+
+    [Fact]
+    public void CrossModule_Record_FieldFunction_Goes_Through_Runtime_Dispatcher()
+    {
+        // H.Ф(5) в модуле B: своего диспетчера у модуля нет, вызов уходит
+        // в общий runtime-модуль проекта (__typedbsl_runtime_server).
+        using var p = new TempProject("""
+        { "version": 1, "modules": [
+            { "file": "A.tbsl", "name": "A", "kind": "server-common" },
+            { "file": "B.tbsl", "name": "B", "kind": "server-common" }
+        ] }
+        """);
+        p.Write("A.tbsl", """
+        Record Обработчик(Ф: (Число) => Число) Экспорт;
+
+        Функция Двойка(): Обработчик Экспорт
+            Возврат Новый Обработчик(x => x * 2);
+        КонецФункции
+        """);
+        p.Write("B.tbsl", """
+        Функция Тест(): Число
+            H = A.Двойка();
+            Возврат H.Ф(5);
+        КонецФункции
+        """);
+
+        var result = new ProjectPipeline().Run(p.ManifestPath, isStrict: true);
+        Assert.False(result.HasErrors, string.Join("; ", result.Diagnostics));
+        var b = result.Modules.First(m => m.Name == "B");
+        Assert.Contains("Возврат __typedbsl_runtime_server.__typedbsl_invoke(H.Ф, 5);", b.Code);
+        var runtime = result.Modules.First(m => m.Name == "__typedbsl_runtime_server");
+        Assert.Contains("__typedbsl_lambda_A__0", runtime.Code);
+    }
+
     // ───────────── External declarations (.d.tbsl) ─────────────
 
     [Fact]

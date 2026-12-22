@@ -44,16 +44,13 @@ public sealed class RecordDesugarPass : IAstPass
         foreach (var rec in module.RecordsOrEmpty)
         {
             if (rec.Methods is null) continue;
+            // P2-10: методы generic-Record'а не поддерживаются (диагностика —
+            // в SemanticAnalyzer), helper'ы для них не генерируем.
+            if (rec.GenericParamsOrEmpty.Count > 0) continue;
             foreach (var m in rec.Methods)
             {
-                if (m.GenericParamsOrEmpty.Count > 0)
-                {
-                    // Diagnostics пока не собираем здесь — семантика пометит
-                    // helper как generic и это даст менее понятную ошибку.
-                    // Лучше явно: оборачиваем в обычную сигнатуру, а метод
-                    // с <T> вызовет ошибку чуть позже. MVP — без generic-методов.
-                    continue;
-                }
+                // P3-6: generic-параметры метода переносятся в helper как есть —
+                // helper становится обычной обобщённой функцией модуля.
                 newDecls.Add(BuildMethodHelper(rec, m));
             }
         }
@@ -90,7 +87,8 @@ public sealed class RecordDesugarPass : IAstPass
             IsAsync: method.IsAsync,
             CompilerDirectives: Array.Empty<string>(),
             Context: method.Context,
-            GenericParams: null);
+            GenericParams: method.GenericParams,
+            GenericParamBounds: method.GenericParamBounds);
     }
 
     // ───────────── this → __this ─────────────

@@ -236,17 +236,47 @@ public class RecordMethodTests
     }
 
     [Fact]
-    public void Generic_Method_In_Record_Is_Error()
+    public void Generic_Method_In_Record_Is_Supported()
     {
-        var diags = Analyze("""
-        Record Bad(X: Число)
-            Функция Map<T>(F: (T) => T): T
-                Возврат F(X);
+        // P3-6: generic-метод Record'а разворачивается в обычную обобщённую
+        // функцию модуля (helper принимает __this первым параметром).
+        var r = RunCode("""
+        Record Point(X: Число)
+            Функция Map<T: Число>(F: (T) => T, V: T): T
+                Возврат F(V);
             КонецФункции
         КонецРекорда
+
+        Процедура Тест()
+            P = Новый Point(1);
+            R = P.Map(x => x + 1, 10);
+        КонецПроцедуры
         """);
-        Assert.Contains(diags, d =>
-            d.Message.Contains("Обобщённые методы в Record'ах"));
+        Assert.True(r.Success, string.Join("; ", r.Diagnostics));
+        Assert.Contains("Функция __typedbsl_record_Point_Map(__this, F, V)", r.Code);
+        // Лямбда-аргумент специализирует generic-метод (дефункционализатор):
+        // тело лямбды встраивается, `__this` остаётся первым параметром.
+        Assert.Contains("__typedbsl_record_Point_Map_0(P, 10);", r.Code);
+    }
+
+    [Fact]
+    public void Generic_Method_In_Record_Infers_Type_From_Argument()
+    {
+        // Тип возврата выводится из аргумента: Echo(10) → Число.
+        var r = RunCode("""
+        Record Point(X: Число)
+            Функция Echo<T>(V: T): T
+                Возврат V;
+            КонецФункции
+        КонецРекорда
+
+        Процедура Тест()
+            P = Новый Point(1);
+            N: Число = P.Echo(10);
+        КонецПроцедуры
+        """);
+        Assert.True(r.Success, string.Join("; ", r.Diagnostics));
+        Assert.Contains("N = __typedbsl_record_Point_Echo(P, 10);", r.Code);
     }
 
     // ───────────── Nominal + methods ─────────────

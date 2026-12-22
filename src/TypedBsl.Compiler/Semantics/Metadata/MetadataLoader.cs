@@ -33,13 +33,17 @@ public static class MetadataLoader
 
         LoadConfigurationNames(index, configPath);
 
+        // P2-14a: определяемые типы грузим ПЕРВЫМИ — реквизиты метаданных могут
+        // ссылаться на них (`cfg:DefinedType.X`), и при разборе реквизитов
+        // индекс уже должен уметь разворачивать их в union подтипов.
+        LoadDefinedTypes(index, Path.Combine(configDir, "DefinedTypes"));
+
         LoadDirectory(index, Path.Combine(configDir, "Catalogs"), "Catalog");
         LoadDirectory(index, Path.Combine(configDir, "Documents"), "Document");
         LoadDirectory(index, Path.Combine(configDir, "Enums"), "Enum");
         LoadDirectory(index, Path.Combine(configDir, "InformationRegisters"), "InformationRegister");
         LoadDirectory(index, Path.Combine(configDir, "AccumulationRegisters"), "AccumulationRegister");
         LoadDirectory(index, Path.Combine(configDir, "ChartsOfCharacteristicTypes"), "ChartOfCharacteristicTypes");
-        LoadDefinedTypes(index, Path.Combine(configDir, "DefinedTypes"));
 
         return index;
     }
@@ -73,7 +77,7 @@ public static class MetadataLoader
                 }
                 else
                 {
-                    var entity = ParseEntity(doc, kind);
+                    var entity = ParseEntity(doc, kind, index);
                     if (entity is not null) index.Add(entity);
                 }
             }
@@ -167,7 +171,7 @@ public static class MetadataLoader
         }
     }
 
-    private static MetadataEntity? ParseEntity(XDocument doc, string kind)
+    private static MetadataEntity? ParseEntity(XDocument doc, string kind, MetadataIndex index)
     {
         var root = doc.Root?.Element(Md + kind);
         if (root is null) return null;
@@ -183,13 +187,13 @@ public static class MetadataLoader
         if (childObjects is not null)
         {
             foreach (var attr in childObjects.Elements(Md + "Attribute"))
-                if (ParseAttribute(attr) is { } a) attributes.Add(a);
+                if (ParseAttribute(attr, index) is { } a) attributes.Add(a);
 
             foreach (var dim in childObjects.Elements(Md + "Dimension"))
-                if (ParseAttribute(dim) is { } d) dimensions.Add(d);
+                if (ParseAttribute(dim, index) is { } d) dimensions.Add(d);
 
             foreach (var res in childObjects.Elements(Md + "Resource"))
-                if (ParseAttribute(res) is { } r) resources.Add(r);
+                if (ParseAttribute(res, index) is { } r) resources.Add(r);
 
             foreach (var ts in childObjects.Elements(Md + "TabularSection"))
             {
@@ -202,7 +206,7 @@ public static class MetadataLoader
                 if (tsChild is not null)
                 {
                     foreach (var col in tsChild.Elements(Md + "Attribute"))
-                        if (ParseAttribute(col) is { } c) columns.Add(c);
+                        if (ParseAttribute(col, index) is { } c) columns.Add(c);
                 }
                 tabularSections.Add(new MetadataTabularSection(tsName, columns));
             }
@@ -215,12 +219,12 @@ public static class MetadataLoader
             resources.Count > 0 ? resources : null);
     }
 
-    private static MetadataAttribute? ParseAttribute(XElement attr)
+    private static MetadataAttribute? ParseAttribute(XElement attr, MetadataIndex index)
     {
         var props = attr.Element(Md + "Properties");
         var attrName = props?.Element(Md + "Name")?.Value;
         if (string.IsNullOrEmpty(attrName)) return null;
-        var type = MetadataTypeMapper.MapTypeElement(props?.Element(Md + "Type"));
+        var type = MetadataTypeMapper.MapTypeElement(props?.Element(Md + "Type"), index);
         return new MetadataAttribute(attrName, type);
     }
 

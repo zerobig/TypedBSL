@@ -421,10 +421,14 @@ internal sealed class NavigationIndexBuilder
                 WalkExpr(c.Selector, container);
                 foreach (var br in c.Branches)
                 {
-                    if (br.Pattern is TypeCasePatternAst tp)
-                        AddTypeNameOccurrence(tp.TypeName, tp.Span, OccurrenceRole.TypeReference);
-                    else if (br.Pattern is LiteralCasePatternAst lp)
-                        WalkExpr(lp.Value, container);
+                    foreach (var pat in br.Patterns)
+                    {
+                        if (pat is TypeCasePatternAst tp)
+                            AddTypeNameOccurrence(tp.TypeName, tp.Span, OccurrenceRole.TypeReference);
+                        else if (pat is LiteralCasePatternAst lp)
+                            WalkExpr(lp.Value, container);
+                    }
+                    if (br.Guard is not null) WalkExpr(br.Guard, container);
                     WalkExpr(br.Body, container);
                 }
                 if (c.Else is not null) WalkExpr(c.Else, container);

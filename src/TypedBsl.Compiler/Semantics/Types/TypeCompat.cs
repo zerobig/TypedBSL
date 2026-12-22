@@ -125,14 +125,26 @@ public static class TypeCompat
 
         if (target is RecordType rt && value is RecordType rv)
         {
+            // Nominal: имя Record'а (включая модуль) — его идентичность.
+            //
+            // Поля структурно НЕ сравниваются: рекурсивные Record'ы
+            // (`Record Node(Next: Node | Неопределено)`) в fixpoint-снапшотах
+            // (P1-3b) различаются только глубиной вложенности, и структурное
+            // сравнение ложно отвергало бы один и тот же тип.
             if (!rt.Name.Equals(rv.Name, StringComparison.OrdinalIgnoreCase))
                 return false;
-            foreach (var f in rt.Fields)
-            {
-                var vf = rv.GetField(f.Name);
-                if (vf is null) return false;
-                if (!IsCompatible(f.Type, vf.Type)) return false;
-            }
+
+            // P2-10: инстансы generic-Record'а (`Pair<Число>` / `Pair<Строка>`)
+            // различаются аргументами типа. Схема (`TypeArgs == null`) совместима
+            // с любым инстансом: `__this` в helper'ах методов Record'а объявлен
+            // типом схемы, а фактически приходит инстанс.
+            if (rt.TypeArgs is null || rv.TypeArgs is null)
+                return true;
+            if (rt.TypeArgs.Count != rv.TypeArgs.Count)
+                return false;
+            for (var i = 0; i < rt.TypeArgs.Count; i++)
+                if (!IsCompatible(rt.TypeArgs[i], rv.TypeArgs[i]))
+                    return false;
             return true;
         }
 

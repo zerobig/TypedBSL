@@ -111,14 +111,18 @@ public static class SemanticTokens
     {
         var scope = analyzer.GetScopeAtPosition(module, id.Span.Line, id.Span.Column);
         var symbol = scope?.Lookup(id.Name);
-        var type = symbol?.Kind switch
-        {
-            SymbolKind.Function => Function,
-            SymbolKind.Record => Type,
-            SymbolKind.Parameter => Parameter,
-            SymbolKind.Variable => Variable,
-            _ => Variable,
-        };
+        // P1-6: Records — в отдельном type-namespace, значение ищется первым
+        // (одноимённые `Функция X()` и `Рекорд X` различаются по контексту).
+        var type = symbol is not null
+            ? symbol.Kind switch
+            {
+                SymbolKind.Function => Function,
+                SymbolKind.Record => Type,
+                SymbolKind.Parameter => Parameter,
+                SymbolKind.Variable => Variable,
+                _ => Variable,
+            }
+            : scope?.LookupType(id.Name) is not null ? Type : Variable;
         Add(tokens, id.Span, type);
     }
 

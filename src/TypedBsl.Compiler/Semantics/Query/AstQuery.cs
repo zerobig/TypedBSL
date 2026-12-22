@@ -196,7 +196,11 @@ public static class AstQuery
                 ? Array.Empty<AstNode>()
                 : new AstNode[] { c.Else }),
 
-        CaseBranchAst b => new AstNode[] { b.Pattern, b.Body },
+        CaseBranchAst b => b.Patterns.Cast<AstNode>()
+            .Concat(b.Guard is null
+                ? Array.Empty<AstNode>()
+                : new AstNode[] { b.Guard })
+            .Concat(new AstNode[] { b.Body }),
 
         LiteralCasePatternAst lp => new AstNode[] { lp.Value },
 

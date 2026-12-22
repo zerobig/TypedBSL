@@ -26,7 +26,12 @@ options {
 }
 
 // ROOT
-file: shebang? moduleAnnotations? preprocessor* moduleVars? preprocessor* (recordDeclaration | preprocessor)* (fileCodeBlockBeforeSub subs)? fileCodeBlock EOF;
+// P1-6: `Перем` допускается и ПОСЛЕ Record'ов (Records — в type-namespace, поэтому
+// `Рекорд X(…)` + `Перем X` — легальная пара: одноимённые тип и переменная).
+// Альтернатива `preprocessor` идёт первой, чтобы директивы (`#Область` и т.п.)
+// по-прежнему разбирались как отдельные элементы верхнего уровня, а не
+// приклеивались к `moduleVar` (см. moduleVar: (preprocessor | …)* VAR_KEYWORD …).
+file: shebang? moduleAnnotations? (preprocessor | moduleVars | recordDeclaration)* (fileCodeBlockBeforeSub subs)? fileCodeBlock EOF;
 
 // moduleAnnotations
 preproc_native   : HASH PREPROC_NATIVE;
@@ -177,7 +182,11 @@ lambdaParam      : IDENTIFIER (COLON typeExpr)?;
 
 // case (pattern matching)
 caseExpr         : CASE_KEYWORD expression caseBranch+ caseElseBranch? ENDCASE_KEYWORD;
-caseBranch       : WHEN_KEYWORD casePattern ARROW expression;
+// P2-2c: or-pattern — `Когда A | B => ...` (одна ветка, несколько альтернатив).
+// P2-2b: guard — `Когда Ok Если X.Value > 0 => ...` (доп. условие после паттерна).
+caseBranch       : WHEN_KEYWORD caseOrPattern caseGuard? ARROW expression;
+caseOrPattern    : casePattern (BAR casePattern)*;
+caseGuard        : IF_KEYWORD expression;
 caseElseBranch   : ELSE_KEYWORD ARROW expression;
 casePattern      : constValue | qualifiedName;
 
@@ -198,7 +207,7 @@ structField      : (IDENTIFIER | STRING) COLON expression
 //   именованный производный Record (P2-15h): схема берётся из выражения типа
 //   (`Расширить` / `ТолькоПоля` / `БезПолей` / имя другого Record'а).
 // В теле Record'а — `Функция` или `Процедура` (P3-8: void-методы).
-recordDeclaration : RECORD_KEYWORD IDENTIFIER
+recordDeclaration : RECORD_KEYWORD IDENTIFIER typeParams?
                     (LPAREN paramList? RPAREN | ASSIGN typeExpr) EXPORT_KEYWORD?
                     ((function | procedure)* ENDRECORD_KEYWORD)?
                     SEMICOLON?;

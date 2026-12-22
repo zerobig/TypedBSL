@@ -13,8 +13,13 @@ public static class MetadataTypeMapper
     private const string V8Ns = "http://v8.1c.ru/8.1/data/core";
     private const string CfgNs = "http://v8.1c.ru/8.1/data/enterprise/current-config";
 
-    /// <summary>Парсит &lt;Type&gt; (может содержать несколько &lt;v8:Type&gt;).</summary>
-    public static Type MapTypeElement(XElement? typeElement)
+    /// <summary>
+    /// Парсит &lt;Type&gt; (может содержать несколько &lt;v8:Type&gt;).
+    /// <paramref name="index"/> нужен для P2-14a: подтип-ссылка
+    /// <c>cfg:DefinedType.X</c> в реквизитах метаданных разворачивается в union
+    /// подтипов определяемого типа; без индекса (или если тип не найден) — «Любое».
+    /// </summary>
+    public static Type MapTypeElement(XElement? typeElement, MetadataIndex? index = null)
     {
         if (typeElement is null) return Type.Unknown;
 
@@ -22,13 +27,13 @@ public static class MetadataTypeMapper
         var types = typeElement.Elements(v8 + "Type").ToList();
         if (types.Count == 0) return Type.Unknown;
 
-        if (types.Count == 1) return MapSingle(types[0].Value);
+        if (types.Count == 1) return MapSingle(types[0].Value, index);
 
-        var alts = types.Select(t => MapSingle(t.Value)).ToArray();
+        var alts = types.Select(t => MapSingle(t.Value, index)).ToArray();
         return UnionType.Normalize(alts);
     }
 
-    private static Type MapSingle(string typeName)
+    private static Type MapSingle(string typeName, MetadataIndex? index = null)
     {
         if (string.IsNullOrEmpty(typeName)) return Type.Unknown;
 
@@ -60,6 +65,17 @@ public static class MetadataTypeMapper
         if (typeName.StartsWith("cfg:", StringComparison.Ordinal))
         {
             var rest = typeName["cfg:".Length..];
+
+            // P2-14a: реквизит метаданных с определяемым типом —
+            // `<v8:Type>cfg:DefinedType.ПрисоединенныйФайл</v8:Type>` →
+            // union подтипов из DefinedTypes/*.xml (через индекс метаданных).
+            // Тип не найден (или индекса нет) — «Любое» (permissive).
+            if (rest.StartsWith("DefinedType.", StringComparison.OrdinalIgnoreCase))
+            {
+                var dtName = rest["DefinedType.".Length..];
+                return index?.ResolveDefinedType("ОпределяемыйТип." + dtName) ?? Type.Unknown;
+            }
+
             return rest switch
             {
                 var r when r.StartsWith("CatalogRef.") => new NamedType($"СправочникСсылка.{r["CatalogRef.".Length..]}"),

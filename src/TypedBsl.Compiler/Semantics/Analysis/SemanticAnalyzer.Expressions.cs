@@ -69,6 +69,11 @@ public sealed partial class SemanticAnalyzer
         var sym = scope.Lookup(id.Name);
         if (sym is null)
         {
+            // P1-6: имя Record'а (type-namespace) — не переменная, но и не
+            // опечатка: `ЭтоТипЗнч(X, Точка)` / `ТаблицаЗначений<Точка>` в
+            // позиции значения дают тип Record'а, а не «не определена».
+            if (scope.LookupType(id.Name) is { } typeSym)
+                return typeSym.Type;
             // Имя платформенного объекта-квалификатора (`ДопустимыйЗнак`,
             // `БиблиотекаКартинок`, `WebЦвета`) — не переменная: типизируем как
             // объект этого типа, чтобы `Имя.Значение` и `К = БиблиотекаКартинок`
@@ -860,7 +865,12 @@ public sealed partial class SemanticAnalyzer
         MarkTablesEscaped(c.Arguments);
 
         // Record нельзя вызывать как функцию — только через `Новый`.
+        // P1-6: Records — отдельное пространство имён, поэтому сначала ищем
+        // значение (переменную/метод модуля): `X(...)` при одноимённых
+        // `Функция X()` и `Рекорд X` — это вызов функции, а не ошибка.
         if (c.Target is IdentifierExprAst recId
+            && LookupVariable(scope, recId.Name) is null
+            && LookupFunction(scope, recId.Name) is null
             && ResolveRecordType(recId.Name, scope) is not null)
         {
             Error(c.Span,

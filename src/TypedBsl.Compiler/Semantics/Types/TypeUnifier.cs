@@ -15,8 +15,19 @@ public static class TypeUnifier
                 // Unify(TypeVar("T", null), X) → {T: X} — как раньше
                 if (tv.Bound is not null && !TypeCompat.IsCompatible(tv.Bound, actual))
                     return false;
+                // T ~ T (например, `(T) => T` против лямбды, чей ожидаемый тип —
+                // он же `(T) => T`): связывать T с самим собой нельзя — иначе
+                // subst["T"] = T и следующая попытка уходит в бесконечную
+                // рекурсию (stack overflow на TryUnifyInto).
+                if (actual is TypeVarType sameName
+                    && sameName.Name.Equals(tv.Name, StringComparison.Ordinal))
+                    return true;
                 if (subst.TryGetValue(tv.Name, out var existing))
+                {
+                    if (existing is TypeVarType self && self.Name.Equals(tv.Name, StringComparison.Ordinal))
+                        return true;
                     return TryUnifyInto(subst, existing, actual);
+                }
                 subst[tv.Name] = actual;
                 return true;
 
@@ -76,6 +87,10 @@ public static class TypeUnifier
                 st.HasUnknownFields),
             UnionType ut => UnionType.Normalize(
                 ut.Alternatives.Select(a => Substitute(a, subst)).ToArray()),
+            // P2-10: инстанс generic-Record'а — подстановка в аргументы
+            // (`Pair<Array<T>>` при `T → Число` → `Pair<Массив<Число>>`).
+            RecordType rt when rt.TypeArgs is not null
+                => rt.Instantiate(rt.TypeArgs.Select(a => Substitute(a, subst)).ToArray()) ?? rt,
             _ => t,
         };
 
@@ -88,6 +103,7 @@ public static class TypeUnifier
         FunctionType ft => ft.Parameters.Any(HasTypeVars) || HasTypeVars(ft.Return),
         StructType st => st.Fields.Values.Any(HasTypeVars),
         UnionType ut => ut.Alternatives.Any(HasTypeVars),
+        RecordType rt => rt.TypeArgs is not null && rt.TypeArgs.Any(HasTypeVars),
         _ => false,
     };
 

@@ -302,11 +302,22 @@ public sealed partial class SemanticAnalyzer
         _moduleRecords.Clear();
         var recordMap = _moduleRecords;
 
-        // Фаза A: только поля
+        // Фаза A (P1-3b): регистрация «заготовок» всех Record'ов до резолва полей.
+        // Без этого тип поля, ссылающийся на сам Record (или на соседний), не
+        // виден (`Record Node(Next: Node | Неопределено)` → «Неизвестный тип 'Node'»).
         foreach (var r in module.RecordsOrEmpty)
         {
-            if (r.IsAlias) continue;   // схема производного — фаза A.2
-            var fields = new List<RecordField>();
+            if (r.IsAlias) continue;   // схема производного — в общем fixpoint ниже
+            recordMap[r.Name] = new RecordType(RecordTypeName(r), Array.Empty<RecordField>(), null,
+                TypeParams: r.GenericParams);
+        }
+
+        // Фаза B: валидация полей и методов (один раз — без повторов на итерациях).
+        var plans = new List<RecordPlan>();
+        foreach (var r in module.RecordsOrEmpty)
+        {
+            if (r.IsAlias) continue;
+            var validFields = new List<ParamAst>();
             var seenFieldNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             // P3-7: значение по умолчанию — только у хвостовых полей (конструктор
             // позиционный), и оно должно быть совместимо с типом поля.
@@ -319,12 +330,7 @@ public sealed partial class SemanticAnalyzer
                         $"Поле '{f.Name}' в Record '{r.Name}' должно иметь явный тип.");
                     continue;
                 }
-                var t = ResolveTypeRefWithRecords(f.Type, _moduleScope, null, recordMap);
-                if (f.DefaultValue is not null)
-                {
-                    seenDefault = true;
-                    CheckRecordFieldDefaultValue(f, t);
-                }
+                if (f.DefaultValue is not null) seenDefault = true;
                 else if (seenDefault)
                 {
                     Error(f.Span,
@@ -336,123 +342,193 @@ public sealed partial class SemanticAnalyzer
                     Error(f.Span, $"Дублирующееся поле '{f.Name}' в Record '{r.Name}'.");
                     continue;
                 }
-                fields.Add(new RecordField(f.Name, t));
+                validFields.Add(f);
             }
-            var optionalCount = CountOptionalRecordFields(r.Fields);
-            var rtName = string.IsNullOrEmpty(_currentModuleName)
-                ? r.Name
-                : $"{_currentModuleName}.{r.Name}";
-            recordMap[r.Name] = new RecordType(rtName, fields, null,
-                MethodParamNames: null, OptionalFieldCount: optionalCount);
+
+            var validMethods = new List<FuncDeclAst>();
+            if (r.Methods is not null)
+            {
+                var methodNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var m in r.Methods)
+                {
+                    if (seenFieldNames.Contains(m.Name))
+                    {
+                        Error(m.Span,
+                            $"Record '{r.Name}': имя '{m.Name}' занято и полем, и методом.");
+                        continue;
+                    }
+                    if (!methodNames.Add(m.Name))
+                    {
+                        Error(m.Span,
+                            $"Дублирующийся метод '{m.Name}' в Record '{r.Name}'.");
+                        continue;
+                    }
+                    validMethods.Add(m);
+                }
+            }
+
+            // P2-10: методы generic-Record'а не поддержаны — сигнатура helper'а
+            // зависит от аргументов типа, которых в момент дезугара ещё нет.
+            if (r.GenericParamsOrEmpty.Count > 0 && validMethods.Count > 0)
+            {
+                Error(validMethods[0].Span,
+                    $"Record '{r.Name}': методы в generic-Record'е не поддерживаются — " +
+                    "вынесите их в функции модуля.");
+                validMethods.Clear();
+            }
+
+            // P2-10: параметры типа Record'а — без дубликатов имён.
+            var seenTypeParams = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var tp in r.GenericParamsOrEmpty)
+                if (!seenTypeParams.Add(tp))
+                    Error(r.Span, $"Дублирующийся параметр типа '{tp}' в Record '{r.Name}'.");
+
+            plans.Add(new RecordPlan(r, validFields, validMethods,
+                CountOptionalRecordFields(r.Fields), r.Methods is not null));
         }
 
-        // Фаза A.2 (P2-15h): именованные производные Record'ы — `Рекорд X = <тип>`.
-        // Поля берутся из выражения типа (`Расширить<...>`, `ТолькоПоля<...>`,
-        // `БезПолей<...>`, другой Record), а сам X — новый номинальный тип с
-        // именем `Модуль.X`, поэтому `Новый X(...)`, `ТаблицаЗначений<X>` и
-        // `ЭтоТипЗнч(v, X)` работают как у обычного Record'а.
-        // Идёт после обычных Record'ов: базовый Record может быть объявлен и
-        // ниже по тексту; цепочка алиасов (`X` через `Y`) — только снизу вверх.
+        // Методы алиасов (P2-15h): валидируем дубликаты здесь, а поля появятся
+        // только после резолва RHS в фазе C.1 (`Рекорд X = Расширить<...>`).
+        var aliasPlans = new Dictionary<string, RecordPlan>(StringComparer.OrdinalIgnoreCase);
         foreach (var r in module.RecordsOrEmpty)
         {
             if (!r.IsAlias) continue;
-            var rtName = string.IsNullOrEmpty(_currentModuleName)
-                ? r.Name
-                : $"{_currentModuleName}.{r.Name}";
-            var before = _diagnostics.Count;
-            var rhs = ResolveTypeRefWithRecords(r.AliasType!, _moduleScope, null, recordMap);
-            if (rhs is RecordType source)
+            var validMethods = new List<FuncDeclAst>();
+            if (r.Methods is not null)
             {
-                recordMap[r.Name] = new RecordType(rtName, source.Fields, null);
-                continue;
-            }
-            // Если `DerivedRecords.Resolve` уже отчитался (конфликт полей,
-            // не-структура во втором аргументе и т.п.), вторую диагностику про
-            // «должна быть Record'ом» не добавляем — она про следствие, а не
-            // про причину. Для «Любое»/generic-параметра диагноза нет — тогда
-            // именно здесь. Ключ — само выражение RHS резолвится один раз, в
-            // этой фазе, поэтому счётчик диагностик — честный признак.
-            if (_diagnostics.Count == before)
-                TypeErrorOrWarnOnce(r.AliasType!.Span,
-                    $"Правая часть объявления Record'а '{r.Name}' должна быть Record'ом, а не '{rhs}'.");
-            recordMap[r.Name] = new RecordType(rtName, Array.Empty<RecordField>(), null);
-        }
-
-        // Фаза B: методы
-        foreach (var r in module.RecordsOrEmpty)
-        {
-            if (r.Methods is null) continue;
-            var existing = recordMap[r.Name];
-            var methods = new Dictionary<string, FunctionType>(StringComparer.OrdinalIgnoreCase);
-            var methodParamNames = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
-
-            foreach (var m in r.Methods)
-            {
-                if (m.GenericParamsOrEmpty.Count > 0)
-                {
-                    Error(m.Span,
-                        $"Обобщённые методы в Record'ах пока не поддерживаются ('{m.Name}').");
-                    continue;
-                }
-                if (existing.Fields.Any(f =>
-                        f.Name.Equals(m.Name, StringComparison.OrdinalIgnoreCase)))
-                {
-                    Error(m.Span,
-                        $"Record '{r.Name}': имя '{m.Name}' занято и полем, и методом.");
-                    continue;
-                }
-                if (methods.ContainsKey(m.Name))
-                {
-                    Error(m.Span,
-                        $"Дублирующийся метод '{m.Name}' в Record '{r.Name}'.");
-                    continue;
-                }
-                methods[m.Name] = BuildMethodType(m, recordMap);
-                methodParamNames[m.Name] = m.Params.Select(p => p.Name).ToArray();
-            }
-            recordMap[r.Name] = existing with { Methods = methods, MethodParamNames = methodParamNames };
-        }
-
-        // Фаза B.2: fixpoint для self-recursive return types.
-        //
-        // В фазе B `A.WithRaise(): A` резолвится в RecordType(A, fields, methods),
-        // где `methods` — ПОСТРОЕННЫЕ в этой же фазе для A. Но на момент построения
-        // `BuildMethodType` видит `recordMap` только с текущими (частично построенными)
-        // методами. Например, для A.WithRaise возврат указывает на M0 = A с
-        // методами из фазы B, но сам M0 ссылается на PhaseA-A (без методов).
-        //
-        // Каждая итерация пересобирает методы с текущим recordMap:
-        //   M0.WithRaise.Return = PhaseA-A (no methods)
-        //   M1.WithRaise.Return = M0          (M0 has methods)
-        //   M2.WithRaise.Return = M1          (M1 has methods)
-        //   ...
-        // Для цепочки `A.M().M().Value()` на глубине D нужно M_D. `records.Count + 1`
-        // итераций покрывают любую конечную цепочку взаимной рекурсии между
-        // Records (каждая итерация добавляет 1 уровень).
-        var maxIterations = module.RecordsOrEmpty.Count + 1;
-        for (var iter = 0; iter < maxIterations; iter++)
-        {
-            foreach (var r in module.RecordsOrEmpty)
-            {
-                if (r.Methods is null) continue;
-                var existing = recordMap[r.Name];
-                var methods = new Dictionary<string, FunctionType>(StringComparer.OrdinalIgnoreCase);
-                var methodParamNames = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
+                var methodNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var m in r.Methods)
                 {
-                    // Только методы, прошедшие валидацию в фазе B
-                    if (existing.Methods?.ContainsKey(m.Name) != true) continue;
-                    methods[m.Name] = BuildMethodType(m, recordMap);
-                    methodParamNames[m.Name] = m.Params.Select(p => p.Name).ToArray();
+                    if (!methodNames.Add(m.Name))
+                    {
+                        Error(m.Span,
+                            $"Дублирующийся метод '{m.Name}' в Record '{r.Name}'.");
+                        continue;
+                    }
+                    validMethods.Add(m);
                 }
-                recordMap[r.Name] = existing with { Methods = methods, MethodParamNames = methodParamNames };
+            }
+            aliasPlans[r.Name] = new RecordPlan(r, Array.Empty<ParamAst>(), validMethods,
+                0, r.Methods is not null);
+        }
+
+        // Фаза C: fixpoint типов полей, методов и алиасов (P1-3b, P1-3).
+        //
+        // Взаимная рекурсия (`A.X(): A`, `A.Inner: A`, алиас ← Record) разрешается
+        // итерациями: каждая итерация добавляет один уровень вложенности в снапшоты
+        // RecordType.
+        //   M0.X.Return = PhaseA-A (поля/методы пусты)
+        //   M1.X.Return = M0          (M0 уже с методами)
+        //   M2.X.Return = M1          (M1 уже с полями и методами)
+        // Для цепочки `A.Inner.Inner.Get()` / `A.M().M().Value()` на глубине D
+        // нужно M_D, поэтому `records.Count + 2` итераций покрывают любую конечную
+        // цепочку взаимной рекурсии между Records.
+        var maxIterations = module.RecordsOrEmpty.Count + 2;
+
+        // P2-10: typeVars/bounds generic-Record'ов — считаем один раз до fixpoint'а
+        // (поля и методы схемы резолвятся с T как TypeVarType).
+        var recordGenerics = new Dictionary<string, (IReadOnlySet<string>? Vars,
+            IReadOnlyDictionary<string, Type>? Bounds)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var r in module.RecordsOrEmpty)
+        {
+            if (r.IsAlias || r.GenericParamsOrEmpty.Count == 0) continue;
+            recordGenerics[r.Name] = (
+                new HashSet<string>(r.GenericParamsOrEmpty, StringComparer.Ordinal),
+                ResolveGenericBounds(r.GenericParamBoundsOrEmpty));
+        }
+
+        for (var iter = 0; iter < maxIterations; iter++)
+        {
+            foreach (var plan in plans)
+            {
+                var r = plan.Record;
+                recordGenerics.TryGetValue(r.Name, out var gen);
+                var fields = new List<RecordField>(plan.Fields.Count);
+                foreach (var f in plan.Fields)
+                {
+                    var t = ResolveTypeRefWithRecords(f.Type, _moduleScope, gen.Vars, recordMap, gen.Bounds);
+                    // Дефолт проверяем один раз — на первой итерации (дедуп по span
+                    // в CheckRecordFieldDefaultValue страхует от повторов).
+                    if (iter == 0) CheckRecordFieldDefaultValue(f, t);
+                    fields.Add(new RecordField(f.Name, t));
+                }
+
+                Dictionary<string, FunctionType>? methods = null;
+                Dictionary<string, IReadOnlyList<string>>? methodParamNames = null;
+                if (plan.HasMethods)
+                {
+                    methods = new Dictionary<string, FunctionType>(StringComparer.OrdinalIgnoreCase);
+                    methodParamNames = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var m in plan.Methods)
+                    {
+                        methods[m.Name] = BuildMethodType(m, recordMap, gen.Vars, gen.Bounds);
+                        methodParamNames[m.Name] = m.Params.Select(p => p.Name).ToArray();
+                    }
+                }
+
+                recordMap[r.Name] = new RecordType(RecordTypeName(r), fields, methods,
+                    methodParamNames, plan.OptionalCount,
+                    TypeParams: r.GenericParams)
+                { TypeParamBounds = gen.Bounds };
+            }
+
+            // Фаза C.1 (P2-15h): именованные производные Record'ы — `Рекорд X = <тип>`.
+            // Поля берутся из выражения типа (`Расширить<...>`, `ТолькоПоля<...>`,
+            // `БезПолей<...>`, другой Record), а сам X — новый номинальный тип с
+            // именем `Модуль.X`, поэтому `Новый X(...)`, `ТаблицаЗначений<X>` и
+            // `ЭтоТипЗнч(v, X)` работают как у обычного Record'а.
+            // Входит в общий fixpoint: базовый Record может быть объявлен ниже по
+            // тексту и/или сам быть алиасом (`X` через `Y`).
+            foreach (var r in module.RecordsOrEmpty)
+            {
+                if (!r.IsAlias) continue;
+                var plan = aliasPlans[r.Name];
+                var rtName = RecordTypeName(r);
+                var before = _diagnostics.Count;
+                var rhs = ResolveTypeRefWithRecords(r.AliasType!, _moduleScope, null, recordMap);
+                if (rhs is RecordType source)
+                {
+                    // Методы алиаса — как у обычного Record'а (валидированы в фазе B).
+                    Dictionary<string, FunctionType>? sourceMethods = null;
+                    Dictionary<string, IReadOnlyList<string>>? sourceMethodParamNames = null;
+                    if (plan.HasMethods)
+                    {
+                        sourceMethods = new Dictionary<string, FunctionType>(StringComparer.OrdinalIgnoreCase);
+                        sourceMethodParamNames = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
+                        foreach (var m in plan.Methods)
+                        {
+                            if (source.Fields.Any(f =>
+                                    f.Name.Equals(m.Name, StringComparison.OrdinalIgnoreCase)))
+                            {
+                                TypeErrorOrWarnOnce(m.Span,
+                                    $"Record '{r.Name}': имя '{m.Name}' занято и полем, и методом.");
+                                continue;
+                            }
+                            sourceMethods[m.Name] = BuildMethodType(m, recordMap);
+                            sourceMethodParamNames[m.Name] = m.Params.Select(p => p.Name).ToArray();
+                        }
+                    }
+                    recordMap[r.Name] = new RecordType(rtName, source.Fields, sourceMethods,
+                        sourceMethodParamNames);
+                    continue;
+                }
+                // Если `DerivedRecords.Resolve` уже отчитался (конфликт полей,
+                // не-структура во втором аргументе и т.п.), вторую диагностику про
+                // «должна быть Record'ом» не добавляем — она про следствие, а не
+                // про причину. Для «Любое»/generic-параметра диагноза нет — тогда
+                // именно здесь. Проверяем только на первой итерации: дальше RHS
+                // может достроиться (алиас или базовый Record объявлен ниже).
+                if (iter == 0 && _diagnostics.Count == before)
+                    TypeErrorOrWarnOnce(r.AliasType!.Span,
+                        $"Правая часть объявления Record'а '{r.Name}' должна быть Record'ом, а не '{rhs}'.");
+                recordMap[r.Name] = new RecordType(rtName, Array.Empty<RecordField>(), null);
             }
         }
 
-        // Фаза C: регистрация record'ов в scope
+        // Фаза C: регистрация record'ов в type-namespace (P1-6)
         foreach (var r in module.RecordsOrEmpty)
         {
-            if (!_moduleScope.TryDeclare(r.Name, recordMap[r.Name], SymbolKind.Record))
+            if (!_moduleScope.TryDeclareType(r.Name, recordMap[r.Name]))
                 Error(r.Span, $"Дублирующийся Record '{r.Name}'.");
         }
 
@@ -696,6 +772,25 @@ public sealed partial class SemanticAnalyzer
         }
         return count;
     }
+
+    /// <summary>
+    /// Имя Record'а в системе типов: <c>Модуль.X</c> в многомодульном проекте,
+    /// иначе — просто <c>X</c>.
+    /// </summary>
+    private string RecordTypeName(RecordDeclAst r)
+        => string.IsNullOrEmpty(_currentModuleName) ? r.Name : $"{_currentModuleName}.{r.Name}";
+
+    /// <summary>
+    /// P1-3b: план сборки Record'а — прошедшие валидацию поля и методы плюс
+    /// число хвостовых полей со значением по умолчанию. Строится один раз,
+    /// чтобы fixpoint типов не повторял диагностики.
+    /// </summary>
+    private readonly record struct RecordPlan(
+        RecordDeclAst Record,
+        IReadOnlyList<ParamAst> Fields,
+        IReadOnlyList<FuncDeclAst> Methods,
+        int OptionalCount,
+        bool HasMethods);
 
     /// <summary>
     /// P3-7: число <b>хвостовых</b> полей Record'а со значением по умолчанию.
@@ -1315,13 +1410,19 @@ public sealed partial class SemanticAnalyzer
             {
                 var mod = named.Name.Parts[0];
                 var recName = string.Join(".", named.Name.Parts.Skip(1));
-                if (_projectContext.Symbols.ResolveQualified(mod, recName) is RecordType qrt)
-                    return qrt;
+                if (_projectContext.Symbols.ResolveRecord(mod, recName) is { } qrt)
+                    return ResolveRecordRef(
+                        qrt, named,
+                        arg => ResolveTypeRef(arg, scope, typeVars, typeVarBounds));
             }
 
-            var sym = scope.Lookup(name);
-            if (sym is not null && sym.Kind == SymbolKind.Record)
-                return sym.Type;
+            // P1-6: Record'ы живут в type-namespace (не конфликтуют с
+            // одноимёнными переменными/параметрами/методами).
+            var sym = scope.LookupType(name);
+            if (sym is not null && sym.Type is RecordType recLocal)
+                return ResolveRecordRef(
+                    recLocal, named,
+                    arg => ResolveTypeRef(arg, scope, typeVars, typeVarBounds));
 
             // Cross-module Record пишется квалифицированно (`A.Point`, P1-5) —
             // обработано выше; неквалифицированных импортов в языке нет.
@@ -1341,10 +1442,19 @@ public sealed partial class SemanticAnalyzer
     /// Возвращает <c>null</c>, если bounds нет — чтобы не выделять пустой словарь.
     /// </summary>
     private Dictionary<string, Type>? ResolveGenericBounds(FuncDeclAst f)
+        => ResolveGenericBounds(f.GenericParamBoundsOrEmpty);
+
+    /// <summary>
+    /// P2-10: bounds generic-параметров Record'а (<c>Рекорд Pair&lt;T: Число&gt;</c>).
+    /// </summary>
+    private Dictionary<string, Type>? ResolveGenericBounds(RecordDeclAst r)
+        => ResolveGenericBounds(r.GenericParamBoundsOrEmpty);
+
+    private Dictionary<string, Type>? ResolveGenericBounds(IReadOnlyDictionary<string, TypeRef> bounds)
     {
-        if (f.GenericParamBoundsOrEmpty.Count == 0) return null;
+        if (bounds.Count == 0) return null;
         var result = new Dictionary<string, Type>(StringComparer.Ordinal);
-        foreach (var (name, boundRef) in f.GenericParamBoundsOrEmpty)
+        foreach (var (name, boundRef) in bounds)
         {
             // Bound резолвится в _moduleScope без typeVars.
             // Например, <T: Число> → Type.Number; <T: Point> → RecordType(Point).
@@ -1357,31 +1467,38 @@ public sealed partial class SemanticAnalyzer
         TypeRef? tref,
         Scope scope,
         IReadOnlySet<string>? typeVars,
-        IReadOnlyDictionary<string, RecordType> records)
+        IReadOnlyDictionary<string, RecordType> records,
+        IReadOnlyDictionary<string, Type>? typeVarBounds = null)
     {
         if (tref is UnionTypeRef union)
             return UnionType.Normalize(
                 union.Alternatives
-                    .Select(a => ResolveTypeRefWithRecords(a, scope, typeVars, records))
+                    .Select(a => ResolveTypeRefWithRecords(a, scope, typeVars, records, typeVarBounds))
                     .ToArray());
 
         if (tref is NamedTypeRef named)
         {
             var name = named.Name.ToString();
             if (typeVars is not null && typeVars.Contains(name))
-                return new TypeVarType(name);
+            {
+                // P3-6: bounds generic-параметров метода Record'а (`<T: Число>`).
+                var bound = typeVarBounds is not null && typeVarBounds.TryGetValue(name, out var b)
+                    ? b
+                    : null;
+                return new TypeVarType(name, bound);
+            }
 
             // P2-15g: производные Record'ы — БезПолей/ТолькоПоля/Расширить.
             if (DerivedRecords.IsConstructor(name))
                 return DerivedRecords.Resolve(named,
-                    arg => ResolveTypeRefWithRecords(arg, scope, typeVars, records),
+                    arg => ResolveTypeRefWithRecords(arg, scope, typeVars, records, typeVarBounds),
                     TypeErrorOrWarnOnce);
 
             if (name.Equals("Массив", StringComparison.OrdinalIgnoreCase)
                 && named.TypeArgsOrEmpty.Count == 1)
             {
                 var inner = ResolveTypeRefWithRecords(
-                    named.TypeArgsOrEmpty[0], scope, typeVars, records);
+                    named.TypeArgsOrEmpty[0], scope, typeVars, records, typeVarBounds);
                 return new ArrayType(inner);
             }
 
@@ -1389,9 +1506,9 @@ public sealed partial class SemanticAnalyzer
                 && named.TypeArgsOrEmpty.Count == 2)
             {
                 var k = ResolveTypeRefWithRecords(
-                    named.TypeArgsOrEmpty[0], scope, typeVars, records);
+                    named.TypeArgsOrEmpty[0], scope, typeVars, records, typeVarBounds);
                 var v = ResolveTypeRefWithRecords(
-                    named.TypeArgsOrEmpty[1], scope, typeVars, records);
+                    named.TypeArgsOrEmpty[1], scope, typeVars, records, typeVarBounds);
                 return new MapType(k, v);
             }
 
@@ -1401,13 +1518,63 @@ public sealed partial class SemanticAnalyzer
             {
                 return ResolveValueTableSchema(
                     named.TypeArgsOrEmpty[0],
-                    arg => ResolveTypeRefWithRecords(arg, scope, typeVars, records));
+                    arg => ResolveTypeRefWithRecords(arg, scope, typeVars, records, typeVarBounds));
             }
 
             if (records.TryGetValue(name, out var rt))
-                return rt;
+                return ResolveRecordRef(rt, named,
+                    arg => ResolveTypeRefWithRecords(arg, scope, typeVars, records, typeVarBounds));
         }
-        return ResolveTypeRef(tref, scope, typeVars);
+        return ResolveTypeRef(tref, scope, typeVars, typeVarBounds);
+    }
+
+    /// <summary>
+    /// P2-10: ссылка на Record в позиции типа — <see cref="RecordType"/> как есть
+    /// либо инстанс generic-схемы (<c>Pair&lt;Число&gt;</c>). Диагностика:
+    /// аргументы у не-generic Record'а, отсутствующие/лишние аргументы у
+    /// generic-схемы, аргумент вне bound'а (<c>Рекорд Pair&lt;T: Число&gt;</c>).
+    /// </summary>
+    private Type ResolveRecordRef(
+        RecordType rec, NamedTypeRef named, Func<TypeRef, Type> resolveArg)
+    {
+        var argsRef = named.TypeArgsOrEmpty;
+
+        if (!rec.IsGeneric)
+        {
+            if (argsRef.Count == 0) return rec;
+            TypeErrorOrWarnOnce(named.Span,
+                $"Record '{rec.Name}' не имеет параметров типа: передано {argsRef.Count}.");
+            return rec;
+        }
+
+        var parameters = rec.TypeParams!;
+        // Ссылка без аргументов у generic-схемы — «сырой» тип: остаётся схемой
+        // (поля-T ведут себя как TypeVar). Это нужно helper'ам методов Record'а
+        // (`__this: Pair`) и диагностируется отдельно в `Новый` (TypeOfNew).
+        if (argsRef.Count == 0) return rec;
+        if (argsRef.Count != parameters.Count)
+        {
+            TypeErrorOrWarnOnce(named.Span,
+                $"Record '{rec.Name}' ожидает параметров типа: {parameters.Count}, передано: {argsRef.Count}.");
+            return rec;
+        }
+
+        var args = new Type[argsRef.Count];
+        for (var i = 0; i < argsRef.Count; i++)
+        {
+            args[i] = resolveArg(argsRef[i]);
+            // Bound: `Рекорд Pair<T: Число>` — аргумент должен быть совместим с Число.
+            if (rec.TypeParamBounds is not null
+                && rec.TypeParamBounds.TryGetValue(parameters[i], out var bound)
+                && !TypeCompat.IsCompatible(bound, args[i]))
+            {
+                TypeErrorOrWarnOnce(argsRef[i].Span,
+                    $"Аргумент типа '{args[i]}' не удовлетворяет ограничению '{bound}' " +
+                    $"параметра '{parameters[i]}' Record'а '{rec.Name}'.");
+            }
+        }
+
+        return rec.Instantiate(args) ?? rec;
     }
 
     /// <summary>
@@ -1436,16 +1603,39 @@ public sealed partial class SemanticAnalyzer
 
     private FunctionType BuildMethodType(
         FuncDeclAst method,
-        IReadOnlyDictionary<string, RecordType> recordMap)
+        IReadOnlyDictionary<string, RecordType> recordMap,
+        IReadOnlySet<string>? recordTypeVars = null,
+        IReadOnlyDictionary<string, Type>? recordTypeVarBounds = null)
     {
+        // P3-6: generic-методы Record'ов — как у модульных функций: typeVars
+        // из <T, U> + bounds из <T: Число>. Сигнатура получает TypeVarType,
+        // а вывод типов делает CheckFunctionCallArgs при вызове.
+        // P2-10: к ним добавляются параметры типа самого Record'а (`Рекорд Pair<T>`
+        // → метод видит T как TypeVarType).
+        HashSet<string>? vars = null;
+        if (method.GenericParamsOrEmpty.Count > 0 || recordTypeVars is { Count: > 0 })
+        {
+            vars = new HashSet<string>(StringComparer.Ordinal);
+            if (recordTypeVars is not null) vars.UnionWith(recordTypeVars);
+            vars.UnionWith(method.GenericParamsOrEmpty);
+        }
+        IReadOnlySet<string>? typeVars = vars;
+        var typeVarBounds = ResolveGenericBounds(method);
+        if (recordTypeVarBounds is { Count: > 0 })
+        {
+            typeVarBounds ??= new Dictionary<string, Type>(StringComparer.Ordinal);
+            foreach (var (boundName, boundType) in recordTypeVarBounds)
+                typeVarBounds.TryAdd(boundName, boundType);
+        }
+
         var paramTypes = method.Params
-            .Select(p => ResolveTypeRefWithRecords(p.Type, _moduleScope, null, recordMap))
+            .Select(p => ResolveTypeRefWithRecords(p.Type, _moduleScope, typeVars, recordMap, typeVarBounds))
             .ToArray();
         // P3-8: void-метод (`Процедура`) ничего не возвращает. Явно Undefined,
         // а не Unknown (как дал бы ResolveTypeRefWithRecords(null)): иначе
         // результат процедуры считался бы динамикой и легко присваивался куда угодно.
         var returnType = method.IsFunction
-            ? ResolveTypeRefWithRecords(method.ReturnType, _moduleScope, null, recordMap)
+            ? ResolveTypeRefWithRecords(method.ReturnType, _moduleScope, typeVars, recordMap, typeVarBounds)
             : Type.Undefined;
         return new FunctionType(paramTypes, returnType);
     }

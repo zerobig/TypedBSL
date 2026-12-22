@@ -221,16 +221,22 @@ public class RecordVoidMethodTests
     }
 
     [Fact]
-    public void Generic_Procedure_In_Record_Is_Error()
+    public void Generic_Procedure_In_Record_Is_Supported()
     {
-        var diags = Analyze("""
+        // P3-6: generic-процедура Record'а разворачивается в helper-процедуру.
+        var r = RunCode("""
         Record Bad(X: Число)
             Процедура Set<T>(V: T)
                 this.X = 0;
             КонецПроцедуры
         КонецРекорда
+
+        Процедура Тест()
+            B = Новый Bad(1);
+            B.Set("любое");
+        КонецПроцедуры
         """);
-        Assert.Contains(diags, d =>
-            d.Message.Contains("Обобщённые методы в Record'ах"));
+        Assert.True(r.Success, string.Join("; ", r.Diagnostics));
+        Assert.Contains("Процедура __typedbsl_record_Bad_Set(__this, V)", r.Code);
     }
 }

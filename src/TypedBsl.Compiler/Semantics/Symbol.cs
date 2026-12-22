@@ -16,12 +16,37 @@ public sealed record Symbol(string Name, Type Type, SymbolKind Kind);
 public class Scope
 {
     private readonly Dictionary<string, Symbol> _symbols = new(StringComparer.OrdinalIgnoreCase);
+
+    // P1-6: type-namespace (Records) отделён от value-namespace (переменные,
+    // параметры, методы). Как в TS/Rust: `interface Point {}` + `function Point()`
+    // не конфликтуют, а `Новый Point(...)` / `ЭтоТипЗнч(X, Point)` однозначно
+    // указывают в type-namespace.
+    private readonly Dictionary<string, Symbol> _types = new(StringComparer.OrdinalIgnoreCase);
+
     public Scope? Parent { get; }
 
     public Scope(Scope? parent = null) { Parent = parent; }
 
     public virtual bool TryDeclare(string name, Type type, SymbolKind kind)
         => _symbols.TryAdd(name, new Symbol(name, type, kind));
+
+    /// <summary>
+    /// P1-6: объявление имени типа (Record) в type-namespace. Не конфликтует с
+    /// одноимёнными переменной/параметром/методом.
+    /// </summary>
+    public virtual bool TryDeclareType(string name, Type type)
+        => _types.TryAdd(name, new Symbol(name, type, SymbolKind.Record));
+
+    /// <summary>P1-6: поиск имени типа (Record) по цепочке scope'ов.</summary>
+    public Symbol? LookupType(string name)
+        => _types.TryGetValue(name, out var s) ? s : Parent?.LookupType(name);
+
+    /// <summary>P1-6: имя типа, объявленное непосредственно в этом scope.</summary>
+    public Symbol? LookupTypeLocal(string name)
+        => _types.TryGetValue(name, out var s) ? s : null;
+
+    /// <summary>Все имена типов, объявленные непосредственно в этом scope.</summary>
+    public IEnumerable<Symbol> AllTypes() => _types.Values;
 
     /// <summary>
     /// Перезаписывает символ в этом scope (в отличие от <see cref="TryDeclare"/>).
@@ -65,4 +90,9 @@ public sealed class NarrowScope : Scope
         => Parent is not null
             ? Parent.TryDeclare(name, type, kind)
             : base.TryDeclare(name, type, kind);
+
+    public override bool TryDeclareType(string name, Type type)
+        => Parent is not null
+            ? Parent.TryDeclareType(name, type)
+            : base.TryDeclareType(name, type);
 }

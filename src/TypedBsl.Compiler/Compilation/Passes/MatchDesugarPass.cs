@@ -229,14 +229,14 @@ public sealed class MatchDesugarPass : IAstPass
     {
         var branches = caseExpr.Branches;
         var first = branches[0];
-        var firstCond = BuildCondition(selector, first.Pattern, module);
+        var firstCond = BuildCondition(selector, first, module);
         var firstBody = BuildBodyBlock(first.Body, makeTarget, module, diags, counter);
 
         var elseIfs = new List<(ExprAst, BlockStmtAst)>();
         for (int i = 1; i < branches.Count; i++)
         {
             var b = branches[i];
-            var cond = BuildCondition(selector, b.Pattern, module);
+            var cond = BuildCondition(selector, b, module);
             var body = BuildBodyBlock(b.Body, makeTarget, module, diags, counter);
             elseIfs.Add((cond, body));
         }
@@ -273,7 +273,28 @@ public sealed class MatchDesugarPass : IAstPass
 
     // ───────────── condition ─────────────
 
+    /// <summary>
+    /// Условие ветки: or-паттерн (P2-2c) разворачивается в цепочку
+    /// <c>Or(cond(A), cond(B))</c>, guard (P2-2b) приклеивается сверху через
+    /// <c>And</c>: <c>Когда A | B Если g</c> → <c>(cond(A) ИЛИ cond(B)) И g</c>.
+    /// Скобки расставляет кодогенератор по приоритетам операторов.
+    /// </summary>
     private ExprAst BuildCondition(
+        ExprAst selector, CaseBranchAst branch, ModuleAst module)
+    {
+        var patterns = branch.Patterns;
+        var cond = BuildPatternCondition(selector, patterns[0], module);
+        for (int i = 1; i < patterns.Count; i++)
+        {
+            var next = BuildPatternCondition(selector, patterns[i], module);
+            cond = new BinaryExprAst(patterns[i].Span, cond, BinaryOp.Or, next);
+        }
+        if (branch.Guard is { } guard)
+            cond = new BinaryExprAst(guard.Span, cond, BinaryOp.And, guard);
+        return cond;
+    }
+
+    private ExprAst BuildPatternCondition(
         ExprAst selector, CasePatternAst pattern, ModuleAst module)
     {
         switch (pattern)

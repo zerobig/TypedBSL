@@ -22,10 +22,18 @@ public sealed record CaseExprAst(
     IReadOnlyList<CaseBranchAst> Branches,
     ExprAst? Else) : ExprAst(Span);
 
+/// <summary>
+/// Ветка <c>Когда P1 | P2 Если guard => body</c>.
+/// <see cref="Patterns"/> — альтернативы or-паттерна (P2-2c), всегда непустой список;
+/// при одном паттерне поведение прежнее. <see cref="Guard"/> — опциональное
+/// дополнительное условие (P2-2b): ветка срабатывает, только если оно истинно,
+/// и не участвует в проверке полноты.
+/// </summary>
 public sealed record CaseBranchAst(
     SourceSpan Span,
-    CasePatternAst Pattern,
-    ExprAst Body) : AstNode(Span);
+    IReadOnlyList<CasePatternAst> Patterns,
+    ExprAst Body,
+    ExprAst? Guard = null) : AstNode(Span);
 
 public abstract record CasePatternAst(SourceSpan Span) : AstNode(Span);
 

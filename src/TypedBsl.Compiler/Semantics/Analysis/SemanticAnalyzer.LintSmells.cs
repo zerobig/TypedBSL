@@ -1,5 +1,6 @@
 ﻿using TypedBsl.Compiler.Ast;
 using TypedBsl.Compiler.Semantics.Query;
+using static TypedBsl.Compiler.Semantics.Types.TypeCompat;
 
 namespace TypedBsl.Compiler.Semantics.Analysis;
 
@@ -24,21 +25,42 @@ public sealed partial class SemanticAnalyzer
     //  16. Duplicate alternative — `Число | Число` в аннотации типа (union). Warning.
     //                            Дубль в `Когда A | A` — уже Error семантики.
     //  17. StrTemplate args    — плейсхолдеры `СтрШаблон` не совпадают с аргументами. Warning.
+    //  19. Duplicate case branch — две ветки `Выбор` с одинаковым телом. Warning.
+    //  20. Redundant null compare — `X = Неопределено`, когда тип X его не допускает. Warning.
+    //  21. Redundant type check — `ЭтоТипЗнч(X, T)` по уже точному типу X. Warning.
+    //  22. Compare with boolean — `X = Истина` / `X = Ложь`. Warning.
+    //  23. Useless ternary     — `?(Условие, Истина, Ложь)`. Warning.
+    //  24. Nested ternary      — тернарник в ветке тернарника. Warning.
+    //  25. Param reassign      — присваивание параметру метода/лямбды. Warning.
+    //  26. Empty block         — пустой блок `Если`/цикла/`Попытка`. Warning.
+    //  27. Redundant object access — `ЭтотОбъект.Метод()`. Warning.
+    //  28. Yoda conditions     — константа слева в сравнении. Warning.
+    //  29. Using goto          — `Перейти` и метки. Warning.
+    //  30. Unused lambda param — параметр лямбды не читается в теле. Warning.
+    //  31. Deep nesting        — вложенность блоков больше 4. Warning.
+    //  32. Too many returns    — больше 5 `Возврат` в функции. Warning.
     //
     // Все правила — code smell (не soundness): типизация их не ловит, поэтому
     // severity всегда Warning, эскалация в --strict не делается.
 
     private void CheckCodeSmells(FuncDeclAst f)
     {
-        WalkSmells(f.Body);
+        WalkSmells(f.Body, ParamNames(f.Params));
         CheckUselessReturn(f);
+        CheckNestingDepth(f);
+        CheckTooManyReturns(f);
         // Аннотации сигнатуры в тело не входят — проверяем отдельно.
         foreach (var p in f.Params) CheckDuplicateUnionAlternatives(p.Type);
         CheckDuplicateUnionAlternatives(f.ReturnType);
         foreach (var v in f.LocalVars) CheckDuplicateUnionAlternatives(v.Type);
     }
 
-    private void WalkSmells(AstNode node)
+    /// <summary>
+    /// Обход тела функции. <paramref name="paramNames"/> — параметры текущего
+    /// метода/лямбды (правило 25 <c>param-reassign</c>): при входе в лямбду к
+    /// набору добавляются её параметры (замыкание видит и внешние параметры).
+    /// </summary>
+    private void WalkSmells(AstNode node, IReadOnlySet<string> paramNames)
     {
         switch (node)
         {
@@ -48,22 +70,38 @@ public sealed partial class SemanticAnalyzer
                 CheckLonelyIf(i);
                 CheckDuplicateConditions(i);
                 CheckDuplicateBranches(i);
+                CheckEmptyIfBranches(i);
                 break;
 
             case WhileStmtAst w:
                 CheckLoopCondition(w);
+                CheckEmptyBlock(w.Body, "Пока", w.Span);
+                break;
+
+            case ForStmtAst f:
+                CheckEmptyBlock(f.Body, "Для", f.Span);
+                break;
+
+            case ForEachStmtAst fe:
+                CheckEmptyBlock(fe.Body, "Для Каждого", fe.Span);
                 break;
 
             case TernaryExprAst t:
                 CheckConstantCondition(t.Condition);
+                CheckUselessTernary(t);
+                CheckNestedTernary(t);
                 break;
 
             case AssignmentStmtAst a:
                 CheckSelfAssign(a);
+                CheckParamReassign(a, paramNames);
                 break;
 
             case BinaryExprAst b:
                 CheckSelfCompare(b);
+                CheckCompareWithBoolean(b);
+                CheckYodaCondition(b);
+                CheckRedundantNullComparison(b);
                 break;
 
             case UnaryExprAst u:
@@ -72,11 +110,38 @@ public sealed partial class SemanticAnalyzer
 
             case TryStmtAst t:
                 CheckEmptyExcept(t);
+                CheckEmptyBlock(t.TryBody, "Попытка", t.Span);
                 break;
 
             case CallExprAst c:
                 CheckStrTemplateArgs(c);
+                CheckRedundantTypeCheck(c);
                 break;
+
+            case MemberAccessExprAst m:
+                CheckRedundantObjectAccess(m);
+                break;
+
+            case CaseExprAst ce:
+                CheckDuplicateCaseBranches(ce);
+                break;
+
+            case GotoStmtAst g:
+                CheckUsingGoto(g.Span);
+                break;
+
+            case LabelStmtAst lbl:
+                CheckUsingGoto(lbl.Span);
+                break;
+
+            case LambdaExprAst lam:
+            {
+                CheckUnusedLambdaParams(lam);
+                var inner = WithLambdaParams(paramNames, lam.Params);
+                foreach (var child in AstQuery.ChildrenOf(lam))
+                    WalkSmells(child, inner);
+                return;   // дети уже обойдены с новым набором параметров
+            }
 
             case VarDeclStmtAst v:
                 CheckDuplicateUnionAlternatives(v.Decl.Type);
@@ -97,7 +162,22 @@ public sealed partial class SemanticAnalyzer
         }
 
         foreach (var child in AstQuery.ChildrenOf(node))
-            WalkSmells(child);
+            WalkSmells(child, paramNames);
+    }
+
+    private static HashSet<string> ParamNames(IReadOnlyList<ParamAst> parameters)
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in parameters) names.Add(p.Name);
+        return names;
+    }
+
+    private static HashSet<string> WithLambdaParams(
+        IReadOnlySet<string> outer, IReadOnlyList<ParamAst> parameters)
+    {
+        var names = new HashSet<string>(outer, StringComparer.OrdinalIgnoreCase);
+        foreach (var p in parameters) names.Add(p.Name);
+        return names;
     }
 
     // ───────────── Правило 7: константное условие ─────────────
@@ -437,4 +517,363 @@ public sealed partial class SemanticAnalyzer
                 $"в шаблоне ({used.Count}) — лишние не используются.",
                 LintRuleCodes.StrTemplateArgs);
     }
+
+    // ───────────── Правило 19: одинаковые ветки Выбор ─────────────
+
+    /// <summary>
+    /// 19. <c>Выбор X Когда 1 => А Когда 2 => А КонецВыбора</c> — тела ветвей
+    /// совпадают: различие условий на результат не влияет (ветки стоит объединить
+    /// в or-паттерн <c>Когда 1 | 2 => А</c> или это копипаста). Обобщение
+    /// правила 15 на <c>Выбор</c>; сравнение структурное (<see cref="AstFingerprint"/>).
+    /// PVS-Studio: V3004; BSL LS: <c>IfElseDuplicatedCodeBlock</c>.
+    /// </summary>
+    private void CheckDuplicateCaseBranches(CaseExprAst c)
+    {
+        var branches = new List<(string Kind, ExprAst Body)>(c.Branches.Count + 1);
+        foreach (var b in c.Branches) branches.Add(("Когда", b.Body));
+        if (c.Else is not null) branches.Add(("Иначе", c.Else));
+
+        for (var j = 1; j < branches.Count; j++)
+        {
+            var (kind, body) = branches[j];
+            var key = AstFingerprint.Of(body);
+            for (var k = 0; k < j; k++)
+            {
+                var (prevKind, prevBody) = branches[k];
+                if (!string.Equals(AstFingerprint.Of(prevBody), key, StringComparison.Ordinal))
+                    continue;
+                Warn(body.Span == SourceSpan.None ? c.Span : body.Span,
+                    $"Ветка '{kind}' повторяет ветку '{prevKind}' — одинаковый код в разных ветках 'Выбор'.",
+                    LintRuleCodes.DuplicateCaseBranch);
+                break;
+            }
+        }
+    }
+
+    // ───────────── Правило 20: лишнее сравнение с Неопределено ─────────────
+
+    /// <summary>
+    /// 20. <c>Если X = Неопределено Тогда</c>, где <c>X: Число</c> (тип не
+    /// допускает <c>Неопределено</c>/<c>Null</c>) — условие всегда ложно, а
+    /// <c>X &lt;&gt; Неопределено</c> — всегда истинно. Тип берётся из таблицы
+    /// типизации (<see cref="TryGetType(SourceSpan)"/>): <c>Unknown</c>,
+    /// union и type-var пропускаются (там сравнение осмысленно).
+    /// ESLint / TS: <c>no-unnecessary-condition</c>.
+    /// </summary>
+    private void CheckRedundantNullComparison(BinaryExprAst b)
+    {
+        if (b.Op is not (BinaryOp.Eq or BinaryOp.Neq)) return;
+        if (IsUndefinedOrNullLiteral(b.Left) == IsUndefinedOrNullLiteral(b.Right)) return;
+        var other = IsUndefinedOrNullLiteral(b.Left) ? b.Right : b.Left;
+
+        var type = TryGetType(other.Span);
+        if (type is null or UnknownType or TypeVarType) return;
+        if (IsCompatible(type, Type.Undefined) || IsCompatible(type, Type.Null)) return;
+
+        Warn(b.Span,
+            $"Сравнение с 'Неопределено'/'Null' для типа '{type}' — всегда " +
+            $"{(b.Op == BinaryOp.Neq ? "истина" : "ложь")}: тип не допускает такое значение.",
+            LintRuleCodes.RedundantNullComparison);
+    }
+
+    // ───────────── Правило 21: ЭтоТипЗнч по точному типу ─────────────
+
+    /// <summary>
+    /// 21. <c>X: Точка</c> → <c>ЭтоТипЗнч(X, Точка)</c> всегда истина: тип X уже
+    /// известен и совпадает с проверяемым. Union и <c>Unknown</c> пропускаются
+    /// (проверка там осмысленна). Второй аргумент — имя Record'а (второй
+    /// аргумент-идентификатор типизация не кладёт в таблицу типов, поэтому
+    /// Record резолвится через module-scope) либо строковый литерал с именем
+    /// типа (<see cref="TypeConversion.FromName"/>).
+    /// ESLint / TS: <c>no-unnecessary-condition</c>.
+    /// </summary>
+    private void CheckRedundantTypeCheck(CallExprAst call)
+    {
+        if (call.Target is not IdentifierExprAst { Name: var name }) return;
+        if (!name.Equals("ЭтоТипЗнч", StringComparison.OrdinalIgnoreCase)
+            && !name.Equals("IsValueOfType", StringComparison.OrdinalIgnoreCase)) return;
+        if (call.Arguments.Count < 2) return;
+        if (call.Arguments[0] is not { } value || call.Arguments[1] is not { } typeArg) return;
+
+        var valueType = TryGetType(value.Span);
+        if (valueType is null or UnknownType or UnionType or TypeVarType) return;
+
+        var checkType = TypeArgOf(typeArg);
+        if (checkType is null or UnknownType) return;
+        if (!SameType(valueType, checkType)) return;
+
+        Warn(call.Span,
+            $"Проверка 'ЭтоТипЗнч' по типу '{checkType}' всегда истинна: выражение уже имеет этот тип.",
+            LintRuleCodes.RedundantTypeCheck);
+    }
+
+    /// <summary>
+    /// Тип из второго аргумента <c>ЭтоТипЗнч</c>: имя Record'а (локального или
+    /// квалифицированного <c>A.Point</c>) или строковый литерал с именем типа
+    /// (<c>"Число"</c> — так записывают примитивы и платформенные типы).
+    /// </summary>
+    private Type? TypeArgOf(ExprAst arg)
+    {
+        switch (arg)
+        {
+            case IdentifierExprAst id:
+                return TryGetType(id.Span) ?? ResolveRecordType(id.Name, _moduleScope);
+            case MemberAccessExprAst m:
+                return TryGetType(m.Span) ?? ResolveTypeArg(m, _moduleScope);
+            case LiteralExprAst { Kind: LiteralKind.String } lit
+                when StringLiteralContent(lit) is { } name:
+                return TypeConversion.FromName(name);
+            default:
+                return null;
+        }
+    }
+
+
+    // ───────────── Правило 22: сравнение с булевым литералом ─────────────
+
+    /// <summary>
+    /// 22. <c>Если Флаг = Истина Тогда</c> / <c>Если Флаг = Ложь Тогда</c> —
+    /// сравнение с булевым литералом читается хуже, чем <c>Если Флаг Тогда</c> /
+    /// <c>Если Не Флаг Тогда</c>. BSL LS: <c>CompareWithBoolean</c>.
+    /// </summary>
+    private void CheckCompareWithBoolean(BinaryExprAst b)
+    {
+        if (b.Op is not (BinaryOp.Eq or BinaryOp.Neq)) return;
+        var leftBool = BooleanLiteral(b.Left) is not null;
+        var rightBool = BooleanLiteral(b.Right) is not null;
+        if (leftBool == rightBool) return;   // оба литерала или ни одного
+
+        Warn(b.Span,
+            "Сравнение с булевым литералом — лишнее: используйте 'Если X Тогда' или 'Если Не X Тогда'.",
+            LintRuleCodes.CompareWithBoolean);
+    }
+
+    // ───────────── Правило 23: избыточный тернарник ─────────────
+
+    /// <summary>
+    /// 23. <c>?(Условие, Истина, Ложь)</c> — это просто <c>Условие</c>,
+    /// <c>?(Условие, Ложь, Истина)</c> — <c>Не Условие</c>.
+    /// BSL LS: <c>UselessTernaryOperator</c>.
+    /// </summary>
+    private void CheckUselessTernary(TernaryExprAst t)
+    {
+        if (BooleanLiteral(t.Then) is not { } then) return;
+        if (BooleanLiteral(t.Else) is not { } els) return;
+        if (then == els) return;   // ?(У, Истина, Истина) — это уже правило 7
+        Warn(t.Span, then
+                ? "Тернарный оператор возвращает 'Истина'/'Ложь' — достаточно самого условия."
+                : "Тернарный оператор возвращает 'Ложь'/'Истина' — достаточно 'Не Условие'.",
+            LintRuleCodes.UselessTernary);
+    }
+
+    // ───────────── Правило 24: вложенный тернарник ─────────────
+
+    /// <summary>
+    /// 24. Тернарник внутри другого тернарника: <c>?(A, ?(B, X, Y), Z)</c> —
+    /// читается хуже, чем <c>Если</c>. BSL LS: <c>NestedTernaryOperator</c>.
+    /// </summary>
+    private void CheckNestedTernary(TernaryExprAst t)
+    {
+        if (t.Condition is TernaryExprAst inCondition) WarnNestedTernary(inCondition);
+        if (t.Then is TernaryExprAst inThen) WarnNestedTernary(inThen);
+        if (t.Else is TernaryExprAst inElse) WarnNestedTernary(inElse);
+    }
+
+    private void WarnNestedTernary(TernaryExprAst inner)
+        => Warn(inner.Span,
+            "Вложенный тернарный оператор — вынесите ветку в 'Если' или отдельную функцию.",
+            LintRuleCodes.NestedTernary);
+
+    // ───────────── Правило 25: присваивание параметру ─────────────
+
+    /// <summary>
+    /// 25. <c>Процедура П(X: Число) X = X + 1; КонецПроцедуры</c> — параметр
+    /// изменяется в теле метода (или лямбды). Аргумент вызова при этом не
+    /// меняется, а читатель ожидает неизменности входа.
+    /// ESLint: <c>no-param-reassign</c>; BSL LS: <c>RewriteMethodParameter</c>.
+    /// </summary>
+    private void CheckParamReassign(AssignmentStmtAst a, IReadOnlySet<string> paramNames)
+    {
+        if (a.Target is not IdentifierExprAst target) return;
+        if (!paramNames.Contains(target.Name)) return;
+        Warn(a.Span,
+            $"Присваивание параметру '{target.Name}' — параметр метода изменяется в теле.",
+            LintRuleCodes.ParamReassign);
+    }
+
+    // ───────────── Правило 26: пустой блок ─────────────
+
+    /// <summary>
+    /// 26. <c>Если X Тогда Иначе … КонецЕсли</c>, <c>Пока X Цикл КонецЦикла</c>,
+    /// <c>Для … Цикл КонецЦикла</c>, <c>Попытка КонецПопытки</c> — пустой блок:
+    /// условие/цикл ничего не делают. Пустой <c>Исключение</c> — правило 10
+    /// (<c>empty-except</c>). BSL LS: <c>EmptyCodeBlock</c>.
+    /// </summary>
+    private void CheckEmptyIfBranches(IfStmtAst i)
+    {
+        CheckEmptyBlock(i.ThenBody, "Если", i.Span);
+        foreach (var (cond, body) in i.ElseIfs) CheckEmptyBlock(body, "ИначеЕсли", cond.Span);
+        if (i.ElseBody is not null) CheckEmptyBlock(i.ElseBody, "Иначе", i.Span);
+    }
+
+    private void CheckEmptyBlock(BlockStmtAst? body, string what, SourceSpan fallback)
+    {
+        if (body is null || body.Statements.Count > 0) return;
+        Warn(body.Span == SourceSpan.None ? fallback : body.Span,
+            $"Пустой блок '{what}' ничего не делает.",
+            LintRuleCodes.EmptyBlock);
+    }
+
+
+    // ───────────── Правило 27: избыточное обращение к ЭтотОбъект ─────────────
+
+    /// <summary>
+    /// 27. <c>ЭтотОбъект.Метод()</c> — внутри метода объекта к его членам можно
+    /// обращаться без квалификатора. BSL LS: <c>RedundantAccessToObject</c>.
+    /// </summary>
+    private void CheckRedundantObjectAccess(MemberAccessExprAst m)
+    {
+        if (m.Target is not IdentifierExprAst { Name: var name }) return;
+        if (!name.Equals("ЭтотОбъект", StringComparison.OrdinalIgnoreCase)
+            && !name.Equals("ThisObject", StringComparison.OrdinalIgnoreCase)) return;
+        Warn(m.Span,
+            $"Обращение '{name}.{m.Member}' избыточно — внутри метода объекта доступно '{m.Member}'.",
+            LintRuleCodes.RedundantObjectAccess);
+    }
+
+    // ───────────── Правило 28: Yoda-условие ─────────────
+
+    /// <summary>
+    /// 28. <c>Если 5 = X Тогда</c> — константа слева от сравнения читается хуже,
+    /// чем <c>Если X = 5 Тогда</c>. BSL LS: <c>YodaConditions</c>.
+    /// </summary>
+    private void CheckYodaCondition(BinaryExprAst b)
+    {
+        if (b.Op is not (BinaryOp.Eq or BinaryOp.Neq or BinaryOp.Lt
+            or BinaryOp.Gt or BinaryOp.Lte or BinaryOp.Gte)) return;
+        if (!IsConstantLiteral(b.Left) || IsConstantLiteral(b.Right)) return;
+        Warn(b.Span,
+            "Константа слева от сравнения (Yoda-условие) — поменяйте операнды местами.",
+            LintRuleCodes.YodaConditions);
+    }
+
+    /// <summary>Литерал (в т.ч. с унарным знаком: <c>-1</c>, <c>+5</c>).</summary>
+    private static bool IsConstantLiteral(ExprAst expr) => expr switch
+    {
+        LiteralExprAst => true,
+        UnaryExprAst { Op: UnaryOp.Minus or UnaryOp.Plus, Operand: LiteralExprAst } => true,
+        _ => false,
+    };
+
+    // ───────────── Правило 29: Перейти и метки ─────────────
+
+    /// <summary>
+    /// 29. <c>Перейти ~Метка;</c> и метки — неструктурный поток управления.
+    /// BSL LS: <c>UsingGoto</c>.
+    /// </summary>
+    private void CheckUsingGoto(SourceSpan span)
+        => Warn(span,
+            "'Перейти' и метки — неструктурный поток управления; используйте циклы и условия.",
+            LintRuleCodes.UsingGoto);
+
+
+    // ───────────── Правило 30: неиспользуемый параметр лямбды ─────────────
+
+    /// <summary>
+    /// 30. <c>(X, Y) =&gt; X + 1</c> — параметр <c>Y</c> не читается в теле.
+    /// Игнорируемые параметры по соглашению начинаются с <c>_</c> (<c>_</c>,
+    /// <c>_Значение</c>). ESLint: <c>no-unused-vars</c> (args).
+    /// </summary>
+    private void CheckUnusedLambdaParams(LambdaExprAst lam)
+    {
+        if (lam.Params.Count == 0) return;
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        CollectIdentifierNames(lam.Body, used);
+        if (lam.BlockBody is not null) CollectIdentifierNames(lam.BlockBody, used);
+
+        foreach (var p in lam.Params)
+        {
+            if (p.Name.StartsWith('_')) continue;
+            if (used.Contains(p.Name)) continue;
+            Warn(p.NameSpan ?? p.Span,
+                $"Параметр лямбды '{p.Name}' не используется — обозначьте '_' или уберите из списка.",
+                LintRuleCodes.UnusedLambdaParam);
+        }
+    }
+
+    /// <summary>
+    /// Все имена-идентификаторы в поддереве. Грубо (без учёта областей), зато
+    /// без ложных срабатываний: затенение/вложенные лямбды дают только
+    /// false negative.
+    /// </summary>
+    private static void CollectIdentifierNames(AstNode node, HashSet<string> names)
+    {
+        if (node is IdentifierExprAst id) names.Add(id.Name);
+        foreach (var child in AstQuery.ChildrenOf(node)) CollectIdentifierNames(child, names);
+    }
+
+
+    // ───────────── Правило 31: глубокая вложенность блоков ─────────────
+
+    private const int MaxNestingDepth = 4;
+
+    /// <summary>
+    /// 31. Вложенность управляющих конструкций (<c>Если</c>, циклы,
+    /// <c>Попытка</c>, <c>Выбор</c>) больше <see cref="MaxNestingDepth"/> —
+    /// метод тяжело читать; выделите вложенную часть в отдельную функцию.
+    /// Лямбда — отдельная единица (глубина сбрасывается). Одно предупреждение
+    /// на функцию. BSL LS: <c>NestedStatements</c>.
+    /// </summary>
+    private void CheckNestingDepth(FuncDeclAst f)
+    {
+        var reported = false;
+        WalkNesting(f.Body, 0, ref reported);
+    }
+
+    private void WalkNesting(AstNode node, int depth, ref bool reported)
+    {
+        if (node is LambdaExprAst) return;
+        var next = node is IfStmtAst or WhileStmtAst or ForStmtAst or ForEachStmtAst
+            or TryStmtAst or CaseExprAst
+            ? depth + 1
+            : depth;
+        if (next > MaxNestingDepth)
+        {
+            if (reported) return;
+            reported = true;
+            Warn(node.Span,
+                $"Вложенность блоков {next} — больше допустимой ({MaxNestingDepth}). " +
+                "Выделите вложенную часть в отдельную функцию.",
+                LintRuleCodes.DeepNesting);
+            return;
+        }
+        foreach (var child in AstQuery.ChildrenOf(node)) WalkNesting(child, next, ref reported);
+    }
+
+    // ───────────── Правило 32: много Возврат в функции ─────────────
+
+    private const int MaxReturns = 5;
+
+    /// <summary>
+    /// 32. Больше <see cref="MaxReturns"/> <c>Возврат</c> в одной функции —
+    /// много точек выхода, метод тяжело читать. <c>Возврат</c> внутри лямбд не
+    /// считается (лямбда — отдельная функция). BSL LS: <c>TooManyReturns</c>.
+    /// </summary>
+    private void CheckTooManyReturns(FuncDeclAst f)
+    {
+        var count = CountReturns(f.Body);
+        if (count <= MaxReturns) return;
+        Warn(f.Span,
+            $"В функции {count} операторов 'Возврат' (допустимо {MaxReturns}) — упростите метод.",
+            LintRuleCodes.TooManyReturns);
+    }
+
+    private static int CountReturns(AstNode node)
+    {
+        if (node is LambdaExprAst) return 0;
+        var count = node is ReturnStmtAst ? 1 : 0;
+        foreach (var child in AstQuery.ChildrenOf(node)) count += CountReturns(child);
+        return count;
+    }
+
 }

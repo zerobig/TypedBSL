@@ -751,4 +751,509 @@ public class LintRulesTests
         Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.UninferableTypeParam);
         Assert.Contains(diags, d => d.Code == LintRuleCodes.UnusedTypeParam);
     }
+
+    // ───────────── Правило 19: одинаковые ветки Выбор ─────────────
+
+    [Fact]
+    public void Duplicate_Case_Branch_Is_Warning()
+    {
+        var diags = Analyze("""
+        Функция Ф(X: Число): Строка
+            Возврат Выбор X
+                Когда 1 => "а"
+                Когда 2 => "а"
+                Иначе => "б"
+            КонецВыбора;
+        КонецФункции
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Code == LintRuleCodes.DuplicateCaseBranch);
+    }
+
+    [Fact]
+    public void Distinct_Case_Branches_No_Warning()
+    {
+        var diags = Analyze("""
+        Функция Ф(X: Число): Строка
+            Возврат Выбор X
+                Когда 1 => "а"
+                Когда 2 => "б"
+                Иначе => "в"
+            КонецВыбора;
+        КонецФункции
+        """);
+        Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.DuplicateCaseBranch);
+    }
+
+    // ───────────── Правило 20: лишнее сравнение с Неопределено ─────────────
+
+    [Fact]
+    public void Null_Comparison_For_NonNullable_Type_Is_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П(X: Число)
+            Если X = Неопределено Тогда
+                Сообщить(X);
+            КонецЕсли;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Code == LintRuleCodes.RedundantNullComparison &&
+            d.Message.Contains("всегда ложь"));
+    }
+
+    [Fact]
+    public void Not_Equal_Null_For_NonNullable_Type_Is_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П(X: Число)
+            Если X <> Неопределено Тогда
+                Сообщить(X);
+            КонецЕсли;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Code == LintRuleCodes.RedundantNullComparison &&
+            d.Message.Contains("всегда истина"));
+    }
+
+    [Fact]
+    public void Null_Comparison_For_Nullable_Type_No_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П(X: Число | Неопределено)
+            Если X = Неопределено Тогда
+                Сообщить("пусто");
+            КонецЕсли;
+        КонецПроцедуры
+        """);
+        Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.RedundantNullComparison);
+    }
+
+    // ───────────── Правило 21: ЭтоТипЗнч по точному типу ─────────────
+
+    [Fact]
+    public void Type_Check_For_Same_Record_Type_Is_Warning()
+    {
+        var diags = Analyze("""
+        Record Точка(X: Число) Экспорт
+
+        Процедура П(Т: Точка)
+            Если ЭтоТипЗнч(Т, Точка) Тогда
+                Сообщить(Т.X);
+            КонецЕсли;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Code == LintRuleCodes.RedundantTypeCheck);
+    }
+
+    [Fact]
+    public void Type_Check_For_Exact_Primitive_Type_Is_Warning()
+    {
+        // Примитив передаётся строкой: `ЭтоТипЗнч(X, "Число")`.
+        var diags = Analyze("""
+        Процедура П(X: Число)
+            Если ЭтоТипЗнч(X, "Число") Тогда
+                Сообщить(X);
+            КонецЕсли;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d => d.Code == LintRuleCodes.RedundantTypeCheck);
+    }
+
+    [Fact]
+    public void Type_Check_For_Union_Type_No_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П(X: Число | Строка)
+            Если ЭтоТипЗнч(X, "Число") Тогда
+                Сообщить(X);
+            КонецЕсли;
+        КонецПроцедуры
+        """);
+        Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.RedundantTypeCheck);
+    }
+
+    // ───────────── Правило 22: сравнение с булевым литералом ─────────────
+
+    [Fact]
+    public void Compare_With_Boolean_Literal_Is_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П(Флаг: Булево)
+            Если Флаг = Истина Тогда
+                Сообщить("да");
+            КонецЕсли;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Code == LintRuleCodes.CompareWithBoolean);
+    }
+
+    [Fact]
+    public void Plain_Boolean_Condition_No_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П(Флаг: Булево)
+            Если Флаг Тогда
+                Сообщить("да");
+            КонецЕсли;
+        КонецПроцедуры
+        """);
+        Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.CompareWithBoolean);
+    }
+
+    // ───────────── Правило 23: избыточный тернарник ─────────────
+
+    [Fact]
+    public void Useless_Ternary_Is_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П(У: Булево)
+            Х = ?(У, Истина, Ложь);
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Code == LintRuleCodes.UselessTernary);
+    }
+
+    [Fact]
+    public void Meaningful_Ternary_No_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П(У: Булево)
+            Х = ?(У, 1, 2);
+        КонецПроцедуры
+        """);
+        Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.UselessTernary);
+    }
+
+
+    // ───────────── Правило 24: вложенный тернарник ─────────────
+
+    [Fact]
+    public void Nested_Ternary_Is_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П(A: Булево, B: Булево)
+            Х = ?(A, ?(B, 1, 2), 3);
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Code == LintRuleCodes.NestedTernary);
+    }
+
+    [Fact]
+    public void Flat_Ternary_No_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П(A: Булево)
+            Х = ?(A, 1, 2);
+        КонецПроцедуры
+        """);
+        Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.NestedTernary);
+    }
+
+    // ───────────── Правило 25: присваивание параметру ─────────────
+
+    [Fact]
+    public void Param_Reassign_Is_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П(X: Число)
+            X = X + 1;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Code == LintRuleCodes.ParamReassign &&
+            d.Message.Contains("'X'"));
+    }
+
+    [Fact]
+    public void Local_Variable_Reassign_No_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П()
+            Перем X: Число;
+            X = 1;
+            X = X + 1;
+        КонецПроцедуры
+        """);
+        Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.ParamReassign);
+    }
+
+    [Fact]
+    public void Lambda_Param_Reassign_Is_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П()
+            Ф = (X: Число) => {
+                X = X + 1;
+                Возврат X;
+            };
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d => d.Code == LintRuleCodes.ParamReassign);
+    }
+
+    // ───────────── Правило 26: пустой блок ─────────────
+
+    [Fact]
+    public void Empty_If_Branch_Is_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П(X: Число)
+            Если X > 0 Тогда
+            КонецЕсли;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Code == LintRuleCodes.EmptyBlock);
+    }
+
+    [Fact]
+    public void Empty_Loop_Body_Is_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П(X: Число)
+            Пока X > 0 Цикл
+            КонецЦикла;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d => d.Code == LintRuleCodes.EmptyBlock);
+    }
+
+    [Fact]
+    public void Non_Empty_Block_No_Empty_Block_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П(X: Число)
+            Если X > 0 Тогда
+                Сообщить(X);
+            КонецЕсли;
+        КонецПроцедуры
+        """);
+        Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.EmptyBlock);
+    }
+
+    // ───────────── Правило 27: избыточное обращение к ЭтотОбъект ─────────────
+
+    [Fact]
+    public void Redundant_ThisObject_Access_Is_Warning()
+    {
+        var diags = Analyze("""
+        Функция Ф(): Число
+            Возврат 1;
+        КонецФункции
+
+        Процедура П()
+            Х = ЭтотОбъект.Ф();
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Code == LintRuleCodes.RedundantObjectAccess);
+    }
+
+    [Fact]
+    public void Direct_Object_Access_No_Warning()
+    {
+        var diags = Analyze("""
+        Функция Ф(): Число
+            Возврат 1;
+        КонецФункции
+
+        Процедура П()
+            Х = Ф();
+        КонецПроцедуры
+        """);
+        Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.RedundantObjectAccess);
+    }
+
+
+    // ───────────── Правило 28: Yoda-условие ─────────────
+
+    [Fact]
+    public void Yoda_Condition_Is_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П(X: Число)
+            Если 5 = X Тогда
+                Сообщить(X);
+            КонецЕсли;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Code == LintRuleCodes.YodaConditions);
+    }
+
+    [Fact]
+    public void Literal_On_Right_No_Yoda_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П(X: Число)
+            Если X = 5 Тогда
+                Сообщить(X);
+            КонецЕсли;
+        КонецПроцедуры
+        """);
+        Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.YodaConditions);
+    }
+
+    // ───────────── Правило 29: Перейти и метки ─────────────
+
+    [Fact]
+    public void Goto_And_Label_Are_Warnings()
+    {
+        var diags = Analyze("""
+        Процедура П()
+            Перейти ~Метка;
+            ~Метка:
+            Сообщить("ок");
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Code == LintRuleCodes.UsingGoto);
+        Assert.True(diags.Count(d => d.Code == LintRuleCodes.UsingGoto) >= 2);
+    }
+
+    // ───────────── Правило 30: неиспользуемый параметр лямбды ─────────────
+
+    [Fact]
+    public void Unused_Lambda_Param_Is_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П()
+            Ф = (X: Число, Y: Число) => X + 1;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Code == LintRuleCodes.UnusedLambdaParam &&
+            d.Message.Contains("'Y'"));
+    }
+
+    [Fact]
+    public void Underscore_Lambda_Param_Is_Ignored()
+    {
+        var diags = Analyze("""
+        Процедура П()
+            Ф = (X: Число, _: Число) => X + 1;
+        КонецПроцедуры
+        """);
+        Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.UnusedLambdaParam);
+    }
+
+    [Fact]
+    public void Used_Lambda_Params_No_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П()
+            Ф = (X: Число, Y: Число) => X + Y;
+        КонецПроцедуры
+        """);
+        Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.UnusedLambdaParam);
+    }
+
+
+    // ───────────── Правило 31: глубокая вложенность блоков ─────────────
+
+    [Fact]
+    public void Deep_Nesting_Is_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П(X: Число)
+            Если X > 0 Тогда
+                Если X > 1 Тогда
+                    Если X > 2 Тогда
+                        Если X > 3 Тогда
+                            Если X > 4 Тогда
+                                Сообщить(X);
+                            КонецЕсли;
+                        КонецЕсли;
+                    КонецЕсли;
+                КонецЕсли;
+            КонецЕсли;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Code == LintRuleCodes.DeepNesting);
+        Assert.Equal(1, diags.Count(d => d.Code == LintRuleCodes.DeepNesting));
+    }
+
+    [Fact]
+    public void Nesting_Up_To_Limit_No_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П(X: Число)
+            Если X > 0 Тогда
+                Если X > 1 Тогда
+                    Если X > 2 Тогда
+                        Если X > 3 Тогда
+                            Сообщить(X);
+                        КонецЕсли;
+                    КонецЕсли;
+                КонецЕсли;
+            КонецЕсли;
+        КонецПроцедуры
+        """);
+        Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.DeepNesting);
+    }
+
+    // ───────────── Правило 32: много Возврат в функции ─────────────
+
+    [Fact]
+    public void Too_Many_Returns_Is_Warning()
+    {
+        var diags = Analyze("""
+        Функция Ф(X: Число): Число
+            Если X = 1 Тогда
+                Возврат 1;
+            КонецЕсли;
+            Если X = 2 Тогда
+                Возврат 2;
+            КонецЕсли;
+            Если X = 3 Тогда
+                Возврат 3;
+            КонецЕсли;
+            Если X = 4 Тогда
+                Возврат 4;
+            КонецЕсли;
+            Если X = 5 Тогда
+                Возврат 5;
+            КонецЕсли;
+            Возврат 0;
+        КонецФункции
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Code == LintRuleCodes.TooManyReturns);
+    }
+
+    [Fact]
+    public void Few_Returns_No_Warning()
+    {
+        var diags = Analyze("""
+        Функция Ф(X: Число): Число
+            Если X = 1 Тогда
+                Возврат 1;
+            КонецЕсли;
+            Возврат 0;
+        КонецФункции
+        """);
+        Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.TooManyReturns);
+    }
+
 }

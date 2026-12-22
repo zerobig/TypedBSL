@@ -24,10 +24,13 @@ public sealed partial class SemanticAnalyzer
     //   4. Break/Continue outside loop — 'Прервать'/'Продолжить' вне цикла.
     //   5. Unreachable code            — код после терминатора в том же блоке.
     //   6. Missing return value       — Функция без 'Возврат X' (вернёт 'Неопределено').
-    //   7–17. Code smells по узлам AST — SemanticAnalyzer.LintSmells.cs:
-    //         constant condition, self-assign, self-compare, empty exception,
+    //   7–17, 19–32. Code smells по узлам AST — SemanticAnalyzer.LintSmells.cs:
+    //         constant condition, self-assign/self-compare, empty exception/block,
     //         double negation, lonely if, useless return, duplicate condition/
-    //         branch/alternative, СтрШаблон args.
+    //         branch/case-branch/alternative, СтрШаблон args, лишние сравнения
+    //         (Неопределено, истина/ложь, Yoda), тернарники, param-reassign,
+    //         ЭтотОбъект., goto, неиспользуемый параметр лямбды, вложенность,
+    //         много Возврат (полный список — в шапке LintSmells.cs).
     //  18. Uninferable type param     — <T> только в типе возврата (вызов не выведет).
     //
     // Реестр правил (реализованные + пул идей): docs/lint-rules.md.

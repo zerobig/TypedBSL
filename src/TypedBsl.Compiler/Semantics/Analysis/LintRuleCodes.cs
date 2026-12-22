@@ -21,7 +21,7 @@ public static class LintRuleCodes
     public const string UnreachableCode = "unreachable-code";
     public const string MissingReturnValue = "missing-return-value";
 
-    // Правила 7–17 — SemanticAnalyzer.LintSmells.cs
+    // Правила 7–17, 19–32 — SemanticAnalyzer.LintSmells.cs
     public const string ConstantCondition = "constant-condition";
     public const string SelfAssign = "self-assign";
     public const string SelfCompare = "self-compare";
@@ -33,6 +33,20 @@ public static class LintRuleCodes
     public const string DuplicateBranch = "duplicate-branch";
     public const string DuplicateAlternative = "duplicate-alternative";
     public const string StrTemplateArgs = "str-template-args";
+    public const string DuplicateCaseBranch = "duplicate-case-branch";
+    public const string RedundantNullComparison = "redundant-null-comparison";
+    public const string RedundantTypeCheck = "redundant-type-check";
+    public const string CompareWithBoolean = "compare-with-boolean";
+    public const string UselessTernary = "useless-ternary";
+    public const string NestedTernary = "nested-ternary";
+    public const string ParamReassign = "param-reassign";
+    public const string EmptyBlock = "empty-block";
+    public const string RedundantObjectAccess = "redundant-object-access";
+    public const string YodaConditions = "yoda-conditions";
+    public const string UsingGoto = "using-goto";
+    public const string UnusedLambdaParam = "unused-lambda-param";
+    public const string DeepNesting = "deep-nesting";
+    public const string TooManyReturns = "too-many-returns";
 
     // Правило 18 — SemanticAnalyzer.Lint.cs
     public const string UninferableTypeParam = "uninferable-type-param";
@@ -59,6 +73,20 @@ public static class LintRuleCodes
         DuplicateAlternative,
         StrTemplateArgs,
         UninferableTypeParam,
+        DuplicateCaseBranch,
+        RedundantNullComparison,
+        RedundantTypeCheck,
+        CompareWithBoolean,
+        UselessTernary,
+        NestedTernary,
+        ParamReassign,
+        EmptyBlock,
+        RedundantObjectAccess,
+        YodaConditions,
+        UsingGoto,
+        UnusedLambdaParam,
+        DeepNesting,
+        TooManyReturns,
     };
 
     /// <summary>

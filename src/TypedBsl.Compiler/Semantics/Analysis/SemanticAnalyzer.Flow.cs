@@ -1262,12 +1262,14 @@ public sealed partial class SemanticAnalyzer
     /// или external-декларация (E1/E2). Импортов в языке нет: все модули
     /// манифеста видны друг другу, вызов <c>Модуль.Член(...)</c> резолвится по
     /// манифесту. Локальная переменная/параметр с тем же именем выигрывает у
-    /// модуля — обращение идёт по типу переменной.
+    /// модуля — обращение идёт по типу переменной. Учитываются и модули,
+    /// которые не загрузились (ошибка разбора): их имя всё равно не переменная
+    /// (P2-13), иначе потребитель получает ложное «Переменная не определена».
     /// </summary>
     private bool IsProjectModuleName(string name, Scope scope)
     {
         if (scope.Lookup(name) is not null) return false;
-        return _projectContext?.ByName.ContainsKey(name) == true;
+        return _projectContext?.IsKnownModuleName(name) == true;
     }
 
     private static string? ExtractModulePart(string qualifiedName)
@@ -1333,10 +1335,15 @@ public sealed partial class SemanticAnalyzer
 
         if (!_projectContext.Symbols.IsExported(moduleName, funcName))
         {
-            Error(c.Span,
-                $"Функция '{funcName}' в модуле '{moduleName}' не экспортная.");
             foreach (var a in c.Arguments)
                 if (a is not null) TypeOf(a, scope);
+            // Модуль известен из манифеста, но не загрузился (ошибка разбора):
+            // в symbol table его нет вовсе. «Не экспортная» тут неуместна —
+            // ошибка принадлежит самому модулю, в потребителе молчим (P2-13).
+            if (!_projectContext.ByName.ContainsKey(moduleName))
+                return Type.Unknown;
+            Error(c.Span,
+                $"Функция '{funcName}' в модуле '{moduleName}' не экспортная.");
             return Type.Unknown;
         }
 

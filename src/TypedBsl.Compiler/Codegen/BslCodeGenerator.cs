@@ -380,6 +380,13 @@ public sealed class BslCodeGenerator
 
     private string EmitCall(CallExprAst c, Dictionary<string, string>? renames)
     {
+        // Недописанное обращение (`X.`, `Модуль.`, `X.Поле.`) — incompleteAccess
+        // (P4-21a): после точки в исходнике нет имени. Печатаем как есть, без
+        // синтетических `()`: иначе `Сообщить(X.)` превращалось в `Сообщить(X)`,
+        // а `X.;` — в вызов `X()`. Диагностика уже выдана семантикой.
+        if (c.Incomplete)
+            return $"{EmitExpr(c.Target, renames)}.";
+
         if (c.Target is IdentifierExprAst id && IntrinsicRegistry.TryGet(id.Name, out var kind))
             return EmitIntrinsicCall(kind, c, renames);
 

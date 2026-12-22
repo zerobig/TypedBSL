@@ -16,6 +16,11 @@ public sealed class ProjectContext
     private readonly List<ModuleInfo> _modules = new();
     private readonly Dictionary<string, ModuleInfo> _byName
         = new(StringComparer.OrdinalIgnoreCase);
+    // P2-13: имена модулей, известные из манифеста (или control comment),
+    // даже если модуль не загрузился (ошибка разбора). Потребители не должны
+    // получать ложное «Переменная 'X' не определена» из-за чужой ошибки.
+    private readonly HashSet<string> _knownModuleNames
+        = new(StringComparer.OrdinalIgnoreCase);
 
     public bool IsStrict { get; }
 
@@ -48,7 +53,25 @@ public sealed class ProjectContext
     {
         _modules.Add(info);
         _byName[info.Name] = info;
+        _knownModuleNames.Add(info.Name);
     }
+
+    /// <summary>
+    /// Запомнить имя модуля, объявленное в манифесте (или control comment), до
+    /// его загрузки. Нужно для модулей, которые не разобрались: иначе в
+    /// модулях-потребителях обращение <c>Модуль.Ф(...)</c> даёт ложное
+    /// «Переменная 'Модуль' не определена» (P2-13).
+    /// </summary>
+    public void RegisterModuleName(string name)
+    {
+        if (!string.IsNullOrEmpty(name)) _knownModuleNames.Add(name);
+    }
+
+    /// <summary>
+    /// Имя — модуль проекта (из манифеста), независимо от того, загрузился ли он.
+    /// Не переменная: <c>Модуль.Член</c> резолвится по манифесту.
+    /// </summary>
+    public bool IsKnownModuleName(string name) => _knownModuleNames.Contains(name);
 
     public void SetSymbols(ProjectSymbolTable symbols) => Symbols = symbols;
 }

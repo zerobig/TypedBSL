@@ -282,4 +282,51 @@ public class ProjectLoaderTests
             try { Directory.Delete(dir, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public void Broken_Module_Does_Not_Cause_Undefined_Variable_In_Consumer()
+    {
+        // P2-13: если модуль не разобрался (ошибка в нём), его имя всё равно
+        // известно из манифеста. Раньше `LoadProjectPass` пропускал модуль и
+        // потребитель получал ложное «Переменная '...' не определена».
+        var dir = Path.Combine(Path.GetTempPath(), "ls_broken_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "typedbsl.json"), """
+            { "version": 1, "modules": [
+                { "file": "УправлениеКонтактнойИнформацией.tbsl", "name": "УправлениеКонтактнойИнформацией", "kind": "server-common" },
+                { "file": "Main.tbsl", "name": "Main", "kind": "server-common" }
+            ] }
+            """);
+            File.WriteAllText(Path.Combine(dir, "УправлениеКонтактнойИнформацией.tbsl"),
+                "Функция Х( КонецФункции");
+            var mainSrc = """
+            Процедура Тест() Экспорт
+                Б = УправлениеКонтактнойИнформацией.ДанныеСтраныМира();
+            КонецПроцедуры
+            """;
+            var mainPath = Path.Combine(dir, "Main.tbsl");
+            File.WriteAllText(mainPath, mainSrc);
+
+            var loader = new ProjectLoader();
+            var ctx = loader.GetProject(new Uri(Path.GetFullPath(mainPath)));
+            Assert.NotNull(ctx);
+            Assert.False(ctx!.ByName.ContainsKey("УправлениеКонтактнойИнформацией"));
+            Assert.True(ctx.IsKnownModuleName("УправлениеКонтактнойИнформацией"));
+
+            var parse = new TypedBsl.Compiler.BslParserService().Parse(mainSrc);
+            var ast = new TypedBsl.Compiler.AstBuilder().Build(parse.Tree);
+            var provider = new TypedBsl.Compiler.Semantics.Query.TypeInfoProvider(
+                ast, strict: false, project: ctx);
+            Assert.DoesNotContain(provider.Diagnostics,
+                d => d.Message.Contains("Переменная 'УправлениеКонтактнойИнформацией' не определена"));
+            Assert.DoesNotContain(provider.Diagnostics,
+                d => d.Message.Contains("не экспортная"));
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
 }

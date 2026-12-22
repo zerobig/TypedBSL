@@ -260,7 +260,8 @@ public class CrossModuleSemanticTests
     {
         // `A.` — недописанное обращение (incompleteAccess), а не вызов функции
         // `A()`. До фикса P2-13 давал ложное «Функция или процедура 'A' не
-        // найдена»: имени модуля в scope нет (оно не переменная).
+        // найдена»: имени модуля в scope нет (оно не переменная). Вместо этого —
+        // честная ошибка «Незавершённое обращение» (Error в любом режиме).
         var (ctx, asts) = MakeProject(new[]
         {
             ("A", "Функция Удвоить(X: Число): Число Экспорт Возврат X * 2; КонецФункции"),
@@ -271,8 +272,14 @@ public class CrossModuleSemanticTests
             """),
         });
 
-        Assert.Empty(Analyze(ctx, asts["B"], strict: false));
-        Assert.Empty(Analyze(ctx, asts["B"], strict: true));
+        foreach (var strict in new[] { false, true })
+        {
+            var diags = Analyze(ctx, asts["B"], strict: strict);
+            Assert.DoesNotContain(diags, d => d.Message.Contains("не найдена"));
+            var diag = Assert.Single(diags);
+            Assert.Equal(DiagnosticSeverity.Error, diag.Severity);
+            Assert.Contains("Незавершённое обращение", diag.Message);
+        }
     }
 
     [Fact]
@@ -309,5 +316,65 @@ public class CrossModuleSemanticTests
 
         var diags = Analyze(ctx, asts["B"], strict: false);
         Assert.Contains(diags, d => d.Message.Contains("'НесуществующаяПроцедура' не найдена"));
+    }
+
+    // ───────────── Модуль не загрузился (ошибка разбора) ─────────────
+
+    [Fact]
+    public void Known_Module_Without_Ast_No_Undefined_Variable()
+    {
+        // Модуль объявлен в манифесте, но не разобрался (ошибка в нём):
+        // его имя всё равно не переменная — «Переменная '...' не определена»
+        // в потребителе не выводится (раньше выводилась).
+        var ctx = new ProjectContext(true, "/tmp/irrelevant");
+        ctx.RegisterModuleName("УправлениеКонтактнойИнформацией");
+        ctx.SetSymbols(ProjectSymbolTable.Build(ctx));
+
+        var parse = new BslParserService().Parse("""
+        Процедура Тест() Экспорт
+            Б = УправлениеКонтактнойИнформацией.ДанныеСтраныМира();
+        КонецПроцедуры
+        """);
+        Assert.True(parse.Success, string.Join("; ", parse.Errors));
+        var ast = new AstBuilder().Build(parse.Tree) with { ModuleName = "Main" };
+
+        foreach (var strict in new[] { false, true })
+        {
+            var diags = new SemanticAnalyzer(strict, ctx).Analyze(ast);
+            Assert.DoesNotContain(diags, d => d.Message.Contains("не определена"));
+            // «Не экспортная» для незагруженного модуля — тоже неуместна:
+            // символов модуля нет вовсе.
+            Assert.DoesNotContain(diags, d => d.Message.Contains("не экспортная"));
+        }
+    }
+
+    [Fact]
+    public void LoadProjectPass_Registers_Module_Name_On_Parse_Error()
+    {
+        // `LoadProjectPass` пропускает модуль с ошибкой разбора, но имя из
+        // манифеста запоминает: иначе потребители получают ложное «Переменная
+        // не определена» (P2-13).
+        var dir = Path.Combine(Path.GetTempPath(), "tbsl_known_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "typedbsl.json"), """
+            { "version": 1, "modules": [
+                { "file": "Broken.tbsl", "name": "Broken", "kind": "server-common" }
+            ] }
+            """);
+            File.WriteAllText(Path.Combine(dir, "Broken.tbsl"), "Функция Х( КонецФункции");
+
+            var ctx = new ProjectContext(false, dir);
+            var result = new LoadProjectPass().Run(ctx);
+
+            Assert.Contains(result.Diagnostics, d => d.Message.Contains("Ошибка разбора"));
+            Assert.Empty(ctx.Modules);
+            Assert.True(ctx.IsKnownModuleName("Broken"));
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
     }
 }

@@ -713,7 +713,17 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
                 var (args, seps) = ExtractCallArgs(ac.methodCall().doCall());
                 current = new CallExprAst(SpanOf(current.Span, ac), member, args, seps);
             }
-            // incompleteAccess: пропускаем (обычно это уже ошибка парсинга)
+            else if (mod.incompleteAccess() is not null)
+            {
+                // incompleteAccess (trailing dot, `X.`, `X.Поле.`): обращение
+                // недописано. Как и в callStatement — синтетический вызов без
+                // аргументов с флагом Incomplete: семантика типизирует его как
+                // базу и выдаёт «Незавершённое обращение», а codegen печатает
+                // точку (иначе `Сообщить(X.)` молча превращалось в `Сообщить(X)`,
+                // а `X.;` — в вызов `X()`).
+                current = new CallExprAst(SpanOf(current.Span, mod), current,
+                    Array.Empty<ExprAst?>(), Incomplete: true);
+            }
         }
         return current;
     }

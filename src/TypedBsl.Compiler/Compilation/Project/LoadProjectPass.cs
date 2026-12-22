@@ -67,6 +67,14 @@ public sealed class LoadProjectPass : IProjectPass
             }
         }
 
+        // P2-13: имена модулей известны заранее — из манифеста. Модуль, который
+        // не загрузился (ошибка разбора), всё равно остаётся «модулем проекта»:
+        // иначе в потребителях `Модуль.Ф(...)` даёт ложное «Переменная не
+        // определена» вместо честного «не экспортная» (или тишины — см.
+        // HandleCrossModuleCall).
+        foreach (var entry in manifest.Modules)
+            context.RegisterModuleName(entry.Name ?? string.Empty);
+
         foreach (var entry in manifest.Modules)
         {
             if (string.IsNullOrEmpty(entry.File))
@@ -98,6 +106,10 @@ public sealed class LoadProjectPass : IProjectPass
             {
                 foreach (var err in parse.Errors)
                     diagnostics.Add(Error($"Ошибка разбора в {entry.File}: {err}"));
+                // Имя из control comment (`// --module-name=X`) тоже делает модуль
+                // «своим» для потребителей, хотя файл и не разобрался (P2-13).
+                context.RegisterModuleName(ControlCommentParser.Parse(sourceText).ModuleName
+                    ?? string.Empty);
                 continue;
             }
 

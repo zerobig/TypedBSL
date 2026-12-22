@@ -22,11 +22,14 @@ var server = await LanguageServer.From(options =>
             services.AddSingleton<AnalysisCache>(sp =>
             {
                 var known = sp.GetRequiredService<KnownPlatformNames>();
-                return new AnalysisCache(rootName =>
-                {
-                    if (!known.IsKnownRoot(rootName)) return null;
-                    return known.GetNames(rootName);
-                });
+                var settings = sp.GetRequiredService<TypedBslSettings>();
+                return new AnalysisCache(
+                    rootName =>
+                    {
+                        if (!known.IsKnownRoot(rootName)) return null;
+                        return known.GetNames(rootName);
+                    },
+                    strict: () => settings.Strict);
             });
             services.AddSingleton<ProjectLoader>();
             services.AddSingleton<DiagnosticsHandler>();
@@ -37,8 +40,10 @@ var server = await LanguageServer.From(options =>
         // Настройки из initializationOptions (клиент присылает их в initialize).
         .OnInitialize((server, request, _) =>
         {
-            server.Services.GetRequiredService<TypedBslSettings>()
-                .Apply(request.InitializationOptions);
+            var settings = server.Services.GetRequiredService<TypedBslSettings>();
+            settings.Apply(request.InitializationOptions);
+            // Строгий режим — в ProjectContext, поэтому его узнаёт и загрузчик.
+            server.Services.GetRequiredService<ProjectLoader>().SetStrict(settings.Strict);
             return Task.CompletedTask;
         })
         .WithHandler<TextDocumentSyncHandler>()

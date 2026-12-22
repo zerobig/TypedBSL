@@ -40,6 +40,15 @@ function inlayVariableTypes(): boolean {
         .get<boolean>('inlayHints.variableTypes', false);
 }
 
+/// Настройка `typedbsl.strict`: строгий режим проверок типов (как `--strict`
+/// в CLI). По умолчанию включён — несовместимость типов в редакторе это
+/// ошибка, а не предупреждение.
+function strictTypeChecks(): boolean {
+    return vscode.workspace
+        .getConfiguration('typedbsl')
+        .get<boolean>('strict', true);
+}
+
 export function activate(context: vscode.ExtensionContext): void {
     // Self-contained сервер: бинарник лежит в bin/<rid>/, .NET Runtime не требуется.
     const serverOptions: ServerOptions = {
@@ -54,6 +63,7 @@ export function activate(context: vscode.ExtensionContext): void {
         // Начальные настройки сервера (см. TypedBslSettings на сервере).
         initializationOptions: () => ({
             inlayHints: { variableTypes: inlayVariableTypes() },
+            strict: strictTypeChecks(),
         }),
         synchronize: {
             // Диагностики/hover/completion — через LSP-запросы, не через
@@ -91,9 +101,15 @@ export function activate(context: vscode.ExtensionContext): void {
     // Уже показанные подсказки обновятся при следующей правке/прокрутке.
     context.subscriptions.push(
         vscode.workspace.onDidChangeConfiguration((e) => {
-            if (!e.affectsConfiguration('typedbsl.inlayHints.variableTypes')) return;
+            if (!e.affectsConfiguration('typedbsl.inlayHints.variableTypes')
+                && !e.affectsConfiguration('typedbsl.strict')) return;
             client?.sendNotification('workspace/didChangeConfiguration', {
-                settings: { typedbsl: { inlayHints: { variableTypes: inlayVariableTypes() } } },
+                settings: {
+                    typedbsl: {
+                        inlayHints: { variableTypes: inlayVariableTypes() },
+                        strict: strictTypeChecks(),
+                    },
+                },
             }).catch(() => {
                 // Сервер ещё не запущен — значение применится при старте.
             });

@@ -25,14 +25,22 @@ public sealed class LspTestHarness
     public TypedBslSettings Settings { get; }
     public Uri Uri { get; } = new("file:///test.tbsl");
 
+    /// <param name="strict">
+    /// Строгий режим проверок типов. По умолчанию <c>true</c> — как в
+    /// расширении VS Code (<c>typedbsl.strict</c>): несовместимость типов это
+    /// Error, а не Warning. <c>false</c> — только для тестов, которым нужно
+    /// поведение CLI без <c>--strict</c>.
+    /// </param>
     public LspTestHarness(
         Func<string, IReadOnlyCollection<string>?>? knownPlatformNames = null,
         KnownPlatformNames? knownNames = null,
-        Uri? uri = null)
+        Uri? uri = null,
+        bool strict = true)
     {
         Store = new DocumentStore();
-        Cache = new AnalysisCache(knownPlatformNames);
+        Cache = new AnalysisCache(knownPlatformNames, strict: () => strict);
         Loader = new ProjectLoader();
+        Loader.SetStrict(strict);
         KnownNames = knownNames ?? new KnownPlatformNames();
         Navigation = new ProjectNavigation(Store);
         Workspace = new WorkspaceState();
@@ -42,17 +50,23 @@ public sealed class LspTestHarness
 
     public DocumentUri DocumentUri => DocumentUri.From(Uri);
 
-    public DocumentStore.Entry Open(string source, int version = 1)
+    /// <param name="moduleName">
+    /// Имя модуля для AST (как в <c>TextDocumentSyncHandler</c>: оно приходит из
+    /// <c>ProjectLoader.GetModuleName</c>). Для проектных файлов его нужно
+    /// задавать — иначе символы текущего модуля в навигационном индексе
+    /// остаются без имени модуля и не совпадают с cross-module вхождениями.
+    /// </param>
+    public DocumentStore.Entry Open(string source, int version = 1, string? moduleName = null)
     {
-        var entry = Store.Set(Uri, version, source, moduleName: null);
+        var entry = Store.Set(Uri, version, source, moduleName);
         Cache.Invalidate(Uri);
         return entry;
     }
 
     /// <summary>Открыть документ с другим URI (проектные тесты с несколькими модулями).</summary>
-    public DocumentStore.Entry OpenAt(Uri uri, string source, int version = 1)
+    public DocumentStore.Entry OpenAt(Uri uri, string source, int version = 1, string? moduleName = null)
     {
-        var entry = Store.Set(uri, version, source, moduleName: null);
+        var entry = Store.Set(uri, version, source, moduleName);
         Cache.Invalidate(uri);
         return entry;
     }

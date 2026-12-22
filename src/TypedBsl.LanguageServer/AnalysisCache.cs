@@ -17,11 +17,21 @@ public sealed class AnalysisCache
     private readonly ConcurrentDictionary<Uri, Entry> _cache = new();
 
     private readonly Func<string, IReadOnlyCollection<string>?>? _knownNames;
+    private readonly Func<bool>? _strict;
 
+    /// <param name="knownNames">P2-11a: имена платформенных корней для completion.</param>
+    /// <param name="strict">
+    /// Строгий режим проверок типов (<c>typedbsl.strict</c>, см.
+    /// <see cref="TypedBslSettings.Strict"/>) — читается на каждый новый
+    /// <see cref="TypeInfoProvider"/>. Смена настройки сбрасывает кэш через
+    /// <c>ProjectLoader.SetStrict</c> → <c>ProjectReloaded</c> → <see cref="InvalidateAll"/>.
+    /// </param>
     public AnalysisCache(
-        Func<string, IReadOnlyCollection<string>?>? knownNames = null)
+        Func<string, IReadOnlyCollection<string>?>? knownNames = null,
+        Func<bool>? strict = null)
     {
         _knownNames = knownNames;
+        _strict = strict;
     }
 
     public TypeInfoProvider? GetOrCreate(
@@ -37,7 +47,10 @@ public sealed class AnalysisCache
         // «холодный старт»: без замера не отличить его от разбора.
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var provider = new TypeInfoProvider(
-            doc.Ast, project: project, knownPlatformNames: _knownNames);
+            doc.Ast,
+            strict: _strict?.Invoke() ?? false,
+            project: project,
+            knownPlatformNames: _knownNames);
         sw.Stop();
         _cache[uri] = new Entry(doc.Version, provider);
 

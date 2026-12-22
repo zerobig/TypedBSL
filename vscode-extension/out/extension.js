@@ -67,6 +67,14 @@ function inlayVariableTypes() {
         .getConfiguration('typedbsl')
         .get('inlayHints.variableTypes', false);
 }
+/// Настройка `typedbsl.strict`: строгий режим проверок типов (как `--strict`
+/// в CLI). По умолчанию включён — несовместимость типов в редакторе это
+/// ошибка, а не предупреждение.
+function strictTypeChecks() {
+    return vscode.workspace
+        .getConfiguration('typedbsl')
+        .get('strict', true);
+}
 function activate(context) {
     // Self-contained сервер: бинарник лежит в bin/<rid>/, .NET Runtime не требуется.
     const serverOptions = {
@@ -80,6 +88,7 @@ function activate(context) {
         // Начальные настройки сервера (см. TypedBslSettings на сервере).
         initializationOptions: () => ({
             inlayHints: { variableTypes: inlayVariableTypes() },
+            strict: strictTypeChecks(),
         }),
         synchronize: {
         // Диагностики/hover/completion — через LSP-запросы, не через
@@ -100,10 +109,16 @@ function activate(context) {
     // workspace/didChangeConfiguration (формат DidChangeConfigurationParams).
     // Уже показанные подсказки обновятся при следующей правке/прокрутке.
     context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((e) => {
-        if (!e.affectsConfiguration('typedbsl.inlayHints.variableTypes'))
+        if (!e.affectsConfiguration('typedbsl.inlayHints.variableTypes')
+            && !e.affectsConfiguration('typedbsl.strict'))
             return;
         client?.sendNotification('workspace/didChangeConfiguration', {
-            settings: { typedbsl: { inlayHints: { variableTypes: inlayVariableTypes() } } },
+            settings: {
+                typedbsl: {
+                    inlayHints: { variableTypes: inlayVariableTypes() },
+                    strict: strictTypeChecks(),
+                },
+            },
         }).catch(() => {
             // Сервер ещё не запущен — значение применится при старте.
         });

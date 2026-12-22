@@ -13,12 +13,20 @@ namespace TypedBsl.LanguageServer;
 public sealed class SettingsHandler : DidChangeConfigurationHandlerBase
 {
     private readonly TypedBslSettings _settings;
+    private readonly ProjectLoader _loader;
 
-    public SettingsHandler(TypedBslSettings settings) => _settings = settings;
+    public SettingsHandler(TypedBslSettings settings, ProjectLoader loader)
+    {
+        _settings = settings;
+        _loader = loader;
+    }
 
     public override Task<Unit> Handle(DidChangeConfigurationParams request, CancellationToken token)
     {
         _settings.Apply(request.Settings);
+        // `typedbsl.strict` зашит в ProjectContext: загрузчик сбрасывает кэш
+        // проектов, а поднятое ProjectReloaded инвалидирует анализ и diagnostics.
+        _loader.SetStrict(_settings.Strict);
         return Unit.Task;
     }
 }

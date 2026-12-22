@@ -45,6 +45,53 @@ public class ProjectLoaderTests
     }
 
     [Fact]
+    public void SetStrict_Reloads_Project_With_New_Flag()
+    {
+        // `typedbsl.strict` зашит в ProjectContext на момент загрузки, поэтому
+        // смена настройки сбрасывает кэш проектов и поднимает ProjectReloaded
+        // (по нему LSP инвалидирует анализ и переопубликовывает diagnostics).
+        var dir = Path.Combine(Path.GetTempPath(), "ls_strict_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "typedbsl.json"), """
+            { "version": 1, "modules": [
+                { "file": "Main.tbsl", "name": "Main", "kind": "server-common" }
+            ] }
+            """);
+            var mainPath = Path.GetFullPath(Path.Combine(dir, "Main.tbsl"));
+            File.WriteAllText(mainPath, """
+            Функция F(): Число Экспорт
+                Возврат 0;
+            КонецФункции
+            """);
+            var uri = new Uri(mainPath);
+
+            var loader = new ProjectLoader();
+            Assert.False(loader.Strict);
+            var before = loader.GetProject(uri);
+            Assert.NotNull(before);
+            Assert.False(before!.IsStrict);
+
+            var reloaded = 0;
+            loader.ProjectReloaded += () => reloaded++;
+
+            loader.SetStrict(true);
+            Assert.Equal(1, reloaded);
+            Assert.True(loader.Strict);
+            Assert.True(loader.GetProject(uri)!.IsStrict);
+
+            // То же значение — кэш не трогаем.
+            loader.SetStrict(true);
+            Assert.Equal(1, reloaded);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
     public void GetProject_External_Declaration_Is_Visible_To_Analysis()
     {
         // LSP грузит проект через LoadProjectPass, поэтому `external: true`

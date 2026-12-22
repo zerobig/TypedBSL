@@ -106,7 +106,7 @@ public class InlayHintsTests
         """);
         Assert.Empty((await h.InlayHintsAsync())!);
 
-        var settingsHandler = new SettingsHandler(h.Settings);
+        var settingsHandler = new SettingsHandler(h.Settings, h.Loader);
         await settingsHandler.Handle(new DidChangeConfigurationParams
         {
             Settings = JToken.Parse("""{"typedbsl":{"inlayHints":{"variableTypes":true}}}"""),
@@ -135,6 +135,51 @@ public class InlayHintsTests
         settings.Apply((object)JToken.Parse(
             """{"typedbsl":{"inlayHints":{"variableTypes":false}}}"""));
         Assert.False(settings.InlayHintsVariableTypes);
+    }
+
+    [Fact]
+    public void Settings_Strict_Defaults_To_True_And_Is_Read_From_Options()
+    {
+        // `typedbsl.strict` по умолчанию включён: в редакторе ошибка типа — Error.
+        var settings = new TypedBslSettings();
+        Assert.True(settings.Strict);
+
+        settings.Apply(JToken.Parse("""{"strict":false}"""));
+        Assert.False(settings.Strict);
+
+        settings.Apply((object)JToken.Parse("""{"typedbsl":{"strict":true}}"""));
+        Assert.True(settings.Strict);
+
+        // Не булево значение — настройка не меняется.
+        settings.Apply(JToken.Parse("""{"typedbsl":{"strict":"нет"}}"""));
+        Assert.True(settings.Strict);
+    }
+
+    [Fact]
+    public async Task Settings_Strict_Follows_DidChangeConfiguration_Notification()
+    {
+        // Смена настройки уходит в загрузчик проекта (флаг зашит в ProjectContext).
+        var h = new LspTestHarness();
+        h.Open("""
+        Функция F()
+            X = 5;
+        КонецФункции
+        """);
+
+        var settingsHandler = new SettingsHandler(h.Settings, h.Loader);
+        await settingsHandler.Handle(new DidChangeConfigurationParams
+        {
+            Settings = JToken.Parse("""{"typedbsl":{"strict":false}}"""),
+        }, CancellationToken.None);
+
+        Assert.False(h.Settings.Strict);
+        Assert.False(h.Loader.Strict);
+
+        await settingsHandler.Handle(new DidChangeConfigurationParams
+        {
+            Settings = JToken.Parse("""{"typedbsl":{"strict":true}}"""),
+        }, CancellationToken.None);
+        Assert.True(h.Loader.Strict);
     }
 
     [Fact]

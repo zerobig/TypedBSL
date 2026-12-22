@@ -30,6 +30,31 @@ public sealed class ProjectLoader
     private readonly Dictionary<string, CacheEntry> _cache =
         new(StringComparer.OrdinalIgnoreCase);
     private readonly object _lock = new();
+    private volatile bool _strict;
+
+    /// <summary>
+    /// Строгий режим проверок типов в загружаемых <see cref="ProjectContext"/>
+    /// (как <c>--strict</c> в CLI). Ставится из настроек клиента
+    /// (<c>typedbsl.strict</c>); по умолчанию <c>false</c> — как у CLI.
+    /// </summary>
+    public bool Strict => _strict;
+
+    /// <summary>
+    /// Сменить строгий режим. Флаг зашит в <see cref="ProjectContext.IsStrict"/>
+    /// на момент загрузки, поэтому кэш проектов сбрасывается, а подписчики
+    /// <see cref="ProjectReloaded"/> (кэш <c>TypeInfoProvider</c>'ов и
+    /// diagnostics) пересчитывают всё заново с новым режимом.
+    /// </summary>
+    public void SetStrict(bool strict)
+    {
+        if (_strict == strict) return;
+        _strict = strict;
+        lock (_lock)
+        {
+            _cache.Clear();
+        }
+        ProjectReloaded?.Invoke();
+    }
 
     /// <summary>
     /// Проект перечитан, потому что <c>typedbsl.json</c> изменился на диске
@@ -62,7 +87,7 @@ public sealed class ProjectLoader
                 return cached.Context;
         }
 
-        var ctx = new ProjectContext(isStrict: false, configDir);
+        var ctx = new ProjectContext(isStrict: _strict, configDir);
         var sw = System.Diagnostics.Stopwatch.StartNew();
         new LoadMetadataPass().Run(ctx);
         sw.Stop();
@@ -229,14 +254,14 @@ public sealed class ProjectLoader
         return null;
     }
 
-    private static ProjectContext Load(string manifestPath)
+    private ProjectContext Load(string manifestPath)
     {
         // P3-19: загрузка проекта — разбор ВСЕХ модулей манифеста + метаданные
         // конфигурации + таблица символов. Это второй по величине вклад в
         // холодный старт LSP после семантического анализа.
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var manifestDir = Path.GetDirectoryName(manifestPath)!;
-        var ctx = new ProjectContext(isStrict: false, manifestDir);
+        var ctx = new ProjectContext(isStrict: _strict, manifestDir);
         new LoadProjectPass().Run(ctx);
         new LoadMetadataPass().Run(ctx);
         new BuildProjectSymbolsPass().Run(ctx);

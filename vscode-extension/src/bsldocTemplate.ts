@@ -182,13 +182,16 @@ export function escapeSnippet(text: string): string {
 }
 
 /// Текст сниппета bsldoc (std453): описание, «Параметры:», «Возвращаемое
-/// значение:». Имена и типы — из сигнатуры, описания — плейсхолдеры (Tab —
-/// переход к следующему). Необязательные параметры (со значением по умолчанию)
+/// значение:» и завершающая пустая строка-комментарий `//` перед объявлением.
+/// Имена и типы — из сигнатуры, описания — плейсхолдеры (Tab — переход к
+/// следующему). Необязательные параметры (со значением по умолчанию)
 /// помечаются `*` — как принято в std453.
 export function buildBsldocSnippet(indent: string, sig: BslSignature): string {
     let n = 1;
     const placeholder = (text: string): string => `\${${n++}:${escapeSnippet(text)}}`;
-    const comment = (text: string): string => `${indent}// ${text}`;
+    // Пустая строка-разделитель — `//` без хвостового пробела (как в std453).
+    const comment = (text: string): string =>
+        text.length > 0 ? `${indent}// ${text}` : `${indent}//`;
 
     const lines: string[] = [];
     lines.push(comment(placeholder('Описание') + '.'));
@@ -212,6 +215,10 @@ export function buildBsldocSnippet(indent: string, sig: BslSignature): string {
             : placeholder('Тип');
         lines.push(comment(`  ${type} - ${placeholder('описание')}.`));
     }
+
+    // Пустая строка-комментарий перед объявлением: блок bsldoc визуально
+    // отделён от метода (и остаётся обычной строкой комментария при правках).
+    lines.push(comment(''));
 
     return lines.join('\n') + '\n';
 }

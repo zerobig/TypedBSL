@@ -1,0 +1,20 @@
+{
+    // Отладка расширения из корня репозитория: путь разработки — именно
+    // `vscode-extension` (а не корень воркспейса). Если указать корень, VS Code
+    // сканирует все подпапки в поисках манифестов расширений и ругается на
+    // `docs/package.json` (VitePress, без `version`) и `tests/`.
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Расширение TypedBSL",
+            "type": "extensionHost",
+            "request": "launch",
+            "args": [
+                "--extensionDevelopmentPath=${workspaceFolder}/vscode-extension"
+            ],
+            "outFiles": [
+                "${workspaceFolder}/vscode-extension/out/**/*.js"
+            ]
+        }
+    ]
+}

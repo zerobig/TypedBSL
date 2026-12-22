@@ -6,7 +6,8 @@
 
 # Настройки и кеш IDE
 .vs/
-.vscode/
+.vscode/*
+!.vscode/launch.json
 .idea/
 *.user
 *.suo

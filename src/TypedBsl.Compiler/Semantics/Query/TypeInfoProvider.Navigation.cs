@@ -287,7 +287,8 @@ public sealed partial class TypeInfoProvider
             GetNavigationIndex(original),
             span => _analyzer.TryGetType(span),
             ResolveRecordForNew,
-            includeVariableTypes);
+            includeVariableTypes,
+            _module.ModuleName);
 
     private RecordType? ResolveRecordForNew(NewExprAst n)
     {

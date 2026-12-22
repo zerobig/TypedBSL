@@ -97,7 +97,7 @@ public sealed class CompletionHandler : CompletionHandlerBase
             members = provider.GetExpressionCompletionsAtPosition(line, col);
         }
 
-        return Task.FromResult(members.Count == 0 ? Empty() : ToCompletionList(members));
+        return Task.FromResult(members.Count == 0 ? Empty() : ToCompletionList(members, provider));
     }
 
     /// <summary>
@@ -109,7 +109,8 @@ public sealed class CompletionHandler : CompletionHandlerBase
         CompletionItem request, CancellationToken cancellationToken)
         => Task.FromResult(request);
 
-    private static CompletionList ToCompletionList(IReadOnlyList<MemberInfo> members)
+    private static CompletionList ToCompletionList(
+        IReadOnlyList<MemberInfo> members, TypeInfoProvider? provider = null)
     {
         var items = members.Select(m =>
         {
@@ -129,8 +130,11 @@ public sealed class CompletionHandler : CompletionHandlerBase
                     _ => CompletionItemKind.Text,
                 },
                 // Detail: явно заданный («человеческий» тип колонки, P2-8b) >
-                // сигнатура метода > Type.ToString().
-                Detail = m.Detail ?? m.Signature ?? m.Type.ToString(),
+                // сигнатура метода > русский текст типа (TypeText.Format:
+                // `Строка`/`Число`, а не английское Type.ToString(); Record'ы
+                // текущего модуля — без префикса модуля).
+                Detail = m.Detail ?? m.Signature
+                    ?? (provider is null ? TypeText.Format(m.Type) : provider.FormatType(m.Type)),
                 InsertText = insertText,
                 InsertTextFormat = isMethod
                     ? InsertTextFormat.Snippet

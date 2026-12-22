@@ -1,7 +1,6 @@
 ﻿using OmniSharp.Extensions.LanguageServer.Protocol.Client.Capabilities;
 using OmniSharp.Extensions.LanguageServer.Protocol.Document;
 using OmniSharp.Extensions.LanguageServer.Protocol.Models;
-using TypedBsl.Compiler.Semantics.Types;
 using TypedBsl.Compiler.Semantics.Analysis;
 using Range = OmniSharp.Extensions.LanguageServer.Protocol.Models.Range;
 
@@ -69,13 +68,14 @@ public sealed class HoverHandler : HoverHandlerBase
         // Русский текст типа (Число/Строка, Массив<...>, Расширить<...>), как в
         // исходнике и как в подсказке сигнатуры, а не `Type.ToString`: тот для
         // примитивов даёт английское `Number`/`String` и дублирует поля
-        // производного Record'а, которые уже есть в его имени.
+        // производного Record'а, которые уже есть в его имени. Record'ы
+        // текущего модуля — без префикса модуля (`FormatType`).
         return Task.FromResult<Hover?>(new Hover
         {
             Contents = new MarkedStringsOrMarkupContent(new MarkupContent
             {
                 Kind = MarkupKind.Markdown,
-                Value = $"```typedbsl\n{TypeText.Format(type)}\n```",
+                Value = $"```typedbsl\n{provider.FormatType(type)}\n```",
             }),
             Range = range,
         });

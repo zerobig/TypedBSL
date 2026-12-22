@@ -83,6 +83,17 @@ public sealed partial class TypeInfoProvider
         // для лямбд давало (?) => ? вместо (Employee) => Boolean.
         var node = AstQuery.NodeAtPosition(_module, line, col)
                 ?? AstQuery.NodeAtPosition(_module, line, col - 1);
+
+        // Имя в объявлении Record'а (`Рекорд Данные(…)`, `Рекорд Алиас = …`):
+        // само объявление — не выражение, в таблице типов его нет. Показываем
+        // схему Record'а (как на переменной его типа).
+        if (node is RecordDeclAst recordDecl
+            && NameSpanContains(recordDecl.NameSpan, line, col)
+            && _analyzer.ModuleRecords.TryGetValue(recordDecl.Name, out var recordType))
+        {
+            return recordType;
+        }
+
         if (node is not null && _analyzer.TryGetType(node.Span) is { } nodeType)
             return nodeType;
 
@@ -97,12 +108,25 @@ public sealed partial class TypeInfoProvider
         => SemanticTokens.Compute(_module, _analyzer);
 
     /// <summary>
+    /// Текст типа для показа человеку (hover): как <see cref="TypeText.Format"/>,
+    /// но Record'ы <b>этого</b> модуля — без префикса модуля
+    /// (<c>Данные{…}</c>, а не <c>Модуль.Данные{…}</c>): в исходнике их пишут
+    /// без префикса. Чужие модули остаются квалифицированными.
+    /// </summary>
+    public string FormatType(Type t) => TypeText.Format(t, _module.ModuleName);
+
+    /// <summary>
     /// Сигнатура платформенной функции/метода под cursor, либо <c>null</c>.
     /// Работает для <c>CallExprAst</c>: <c>СтрДлина("x")</c> → сигнатура функции;
     /// <c>arr.Добавить(x)</c> → сигнатура метода.
     /// </summary>
     public string? GetSignatureAtPosition(int line, int col)
     {
+        // Имя в объявлении функции/процедуры (`Функция СобратьСтраны(...)`):
+        // NodeAtPosition имени не возвращает (FuncDeclAst — структурный
+        // контейнер), поэтому ищем по NameSpan объявлений.
+        if (DeclarationSignatureAt(line, col) is { } declared) return declared;
+
         var node = AstQuery.NodeAtPosition(_module, line, col)
                 ?? AstQuery.NodeAtPosition(_module, line, col - 1);
 
@@ -112,6 +136,12 @@ public sealed partial class TypeInfoProvider
         {
             var newScope = _analyzer.GetScopeAtPosition(_module, line, Math.Max(0, col - 1))
                         ?? _analyzer.GetScopeAtPosition(_module, line, col);
+            // P3-16: `Новый ТаблицаЗначений<Данные>()` — показываем собранный
+            // тип со схемой (`ТаблицаЗначений<Данные>`), а не конструктор без
+            // параметров типа (`ТаблицаЗначений()`).
+            if (newExpr.TypeArgsOrEmpty.Count > 0
+                && _analyzer.TryGetType(newExpr.Span) is { } constructed)
+                return FormatType(constructed);
             return BuildConstructorSignatureHelp(newExpr, activeParam: 0, newScope)?.Signature;
         }
 
@@ -142,8 +172,8 @@ public sealed partial class TypeInfoProvider
                 {
                     var paramNames = rt.GetMethodParamNames(m.Member);
                     var parts = method.Parameters
-                        .Select((p, i) => $"{ParamName(paramNames, i)}: {p}");
-                    return $"{m.Member}({string.Join(", ", parts)}): {method.Return}";
+                        .Select((p, i) => $"{ParamName(paramNames, i)}: {TypeDisplayName(p)}");
+                    return $"{m.Member}({string.Join(", ", parts)}): {TypeDisplayName(method.Return)}";
                 }
             }
 
@@ -156,8 +186,8 @@ public sealed partial class TypeInfoProvider
                 if (method is not null)
                 {
                     var parts = method.Parameters
-                        .Select((p, i) => $"a{i}: {p}");
-                    return $"{m.Member}({string.Join(", ", parts)}): {method.Return}";
+                        .Select((p, i) => $"a{i}: {TypeDisplayName(p)}");
+                    return $"{m.Member}({string.Join(", ", parts)}): {TypeDisplayName(method.Return)}";
                 }
             }
 
@@ -171,6 +201,45 @@ public sealed partial class TypeInfoProvider
 
         return null;
     }
+
+    /// <summary>
+    /// Сигнатура функции/процедуры или метода Record'а, если курсор на имени в
+    /// объявлении (<c>Функция СобратьСтраны(...)</c>). <c>null</c> — позиция не
+    /// на имени объявления либо тип не резолвится.
+    /// </summary>
+    private string? DeclarationSignatureAt(int line, int col)
+    {
+        foreach (var decl in _module.Declarations)
+        {
+            if (!NameSpanContains(decl.NameSpan, line, col)) continue;
+            var scope = _analyzer.GetScopeAtPosition(_module, line, col);
+            if (scope?.Lookup(decl.Name)?.Type is FunctionType fn)
+                return TypeMembers.BuildFunctionSignature(
+                    decl.Name, fn, decl.Params.Select(p => p.Name).ToList(),
+                    _module.ModuleName);
+            return null;
+        }
+
+        foreach (var record in _module.RecordsOrEmpty)
+        {
+            if (!_analyzer.ModuleRecords.TryGetValue(record.Name, out var rt)) continue;
+            foreach (var method in record.MethodsOrEmpty)
+            {
+                if (!NameSpanContains(method.NameSpan, line, col)) continue;
+                if (rt.GetMethod(method.Name) is not { } fn) return null;
+                var names = rt.GetMethodParamNames(method.Name);
+                var parts = fn.Parameters
+                    .Select((p, i) => $"{ParamName(names, i)}: {TypeDisplayName(p)}");
+                return $"{method.Name}({string.Join(", ", parts)}): {TypeDisplayName(fn.Return)}";
+            }
+        }
+
+        return null;
+    }
+
+    private static bool NameSpanContains(SourceSpan? span, int line, int col)
+        => span is { } s && s != SourceSpan.None
+            && (AstQuery.SpanContains(s, line, col) || AstQuery.SpanContains(s, line, col - 1));
 
     private static string? NormalizePlatformName(Type t) => t switch
     {
@@ -277,7 +346,8 @@ public sealed partial class TypeInfoProvider
                         kv.Key, fn, MemberKind.Method,
                         Signature: TypeMembers.BuildFunctionSignature(
                             kv.Key, fn,
-                            _analyzer.ResolveCrossModuleSignature(moduleId.Name, kv.Key)?.ParamNames))
+                            _analyzer.ResolveCrossModuleSignature(moduleId.Name, kv.Key)?.ParamNames,
+                            _module.ModuleName))
                     : new MemberInfo(kv.Key, kv.Value, MemberKind.Field))
                 .OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase)
                 .ToList();
@@ -294,7 +364,7 @@ public sealed partial class TypeInfoProvider
             && PlatformTypeRegistry.TryGetValueLibrary(libraryType.QualifiedName, out var library))
             return ValueLibraryMembers(library);
 
-        var members = TypeMembers.MembersOf(baseType).ToList();
+        var members = TypeMembers.MembersOf(baseType, _module.ModuleName).ToList();
 
         // P2-8b: колонки строки таблицы значений (`Стр.|`). В самом
         // `СтрокаТаблицыЗначений` они — wildcard `<Имя колонки>: Любое` (в члены
@@ -350,7 +420,7 @@ public sealed partial class TypeInfoProvider
     /// русские имена (<c>Число</c>, <c>Строка</c>, ...), <c>Любой</c> — тип
     /// колонки не задан / не распознан.
     /// </summary>
-    private static string ColumnTypeDisplay(Type t)
+    private string ColumnTypeDisplay(Type t)
         => t is UnknownType ? "Любой" : TypeDisplayName(t);
 
     /// <summary>
@@ -645,9 +715,10 @@ public sealed partial class TypeInfoProvider
     /// <summary>
     /// Русское отображаемое имя типа для подсказки. Длинный union сворачивается
     /// в «первые N | … (+K)» (по аналогии с сокращением типов в IDE C#/TS),
-    /// чтобы подсказка оставалась читаемой.
+    /// чтобы подсказка оставалась читаемой. Record'ы текущего модуля — без
+    /// префикса модуля (как в исходнике).
     /// </summary>
-    private static string TypeDisplayName(Type t)
+    private string TypeDisplayName(Type t)
     {
         switch (t)
         {
@@ -659,7 +730,7 @@ public sealed partial class TypeInfoProvider
             case PrimitiveType { Kind: PrimitiveKind.Null }: return "Null";
             case ArrayType at: return $"Массив<{TypeDisplayName(at.Element)}>";
             case MapType mt: return $"Соответствие<{TypeDisplayName(mt.Key)}, {TypeDisplayName(mt.Value)}>";
-            case RecordType rt: return rt.Name;
+            case RecordType rt: return TypeText.RecordName(rt.Name, _module.ModuleName);
             case ValueTableType vt: return $"ТаблицаЗначений<{TypeDisplayName(vt.Row)}>";
             case StructType: return "Структура";
             case PlatformType pt: return pt.Name;
@@ -673,7 +744,7 @@ public sealed partial class TypeInfoProvider
     /// Компактное отображение union: общий префикс NamedType/PlatformType-альтернатив
     /// (<c>СправочникСсылка</c>) выносится за скобки, длинные имена обрезаются.
     /// </summary>
-    private static string FormatUnion(UnionType u)
+    private string FormatUnion(UnionType u)
     {
         var alts = u.Alternatives;
 
@@ -719,7 +790,7 @@ public sealed partial class TypeInfoProvider
             ? name
             : name[..(MaxTypeNameLength - 1)] + "…";
 
-    private static (string Signature, List<(int Start, int End)> Ranges) BuildSignatureWithRanges(
+    private (string Signature, List<(int Start, int End)> Ranges) BuildSignatureWithRanges(
         string name, FunctionType ft, IReadOnlyList<string>? paramNames = null,
         IReadOnlyList<ExprAst?>? defaults = null)
     {

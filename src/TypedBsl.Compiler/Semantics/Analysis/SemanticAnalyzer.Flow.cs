@@ -729,6 +729,11 @@ public sealed partial class SemanticAnalyzer
             return null;
         }
 
+        // P5-23: scope ветки — в список scope'ов, иначе LSP-запросы внутри
+        // `Когда X => …` не видят сужения (`GetScopeAtPosition` возвращал
+        // внешний scope → completion после `Результат.` пустой, т.к. у union
+        // членов не показываем).
+        _scopeList.Add((branch.Span, branchScope));
         return TypeOf(branch.Body, branchScope, expected);
     }
 
@@ -755,6 +760,8 @@ public sealed partial class SemanticAnalyzer
                 elseScope.Shadow(selectorVar, narrowed, kind);
             }
         }
+        // Как и у ветки `Когда` — scope `Иначе` в списке scope'ов (P5-23).
+        _scopeList.Add((elseBody.Span, elseScope));
         return TypeOf(elseBody, elseScope, expected);
     }
 
@@ -776,7 +783,8 @@ public sealed partial class SemanticAnalyzer
             if (uncovered.Count > 0)
                 Error(span,
                     $"Выбор без Иначе: не покрыты " +
-                    string.Join(", ", uncovered) +
+                    // Record'ы этого модуля — без префикса модуля (как в исходнике).
+                    string.Join(", ", uncovered.Select(a => TypeText.Format(a, _currentModuleName))) +
                     ". Добавьте ветки или Иначе.");
             return;
         }

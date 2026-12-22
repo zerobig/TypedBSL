@@ -26,6 +26,80 @@ public class HoverTests
     }
 
     [Fact]
+    public async Task Hover_On_Record_Declaration_Name_Shows_Schema()
+    {
+        // Имя в объявлении Record'а — не выражение (в таблице типов его нет);
+        // раньше hover там был пустым.
+        var h = new LspTestHarness();
+        h.Open("""
+        Рекорд Точка(X: Число, Y: Число) КонецРекорда
+
+        Функция F(): Число
+            Возврат 0;
+        КонецФункции
+        """);
+        // «Точка» в `Рекорд Точка(...)` (LSP 0, col 9).
+        var text = (await h.HoverAtAsync(0, 9)).Markdown();
+        Assert.NotNull(text);
+        Assert.Contains("Точка{X: Число, Y: Число}", text);
+    }
+
+    [Fact]
+    public async Task Hover_On_Function_Declaration_Name_Shows_Signature()
+    {
+        // Имя в объявлении функции/процедуры (`FuncDeclAst` — структурный
+        // контейнер, NodeAtPosition его имени не возвращает).
+        var h = new LspTestHarness();
+        h.Open("""
+        Функция Сложить(А: Число, Б: Число): Число
+            Возврат А + Б;
+        КонецФункции
+        """);
+        // «Сложить» в объявлении (LSP 0, col 10).
+        Assert.Equal("```typedbsl\nСложить(А: Число, Б: Число): Число\n```",
+            (await h.HoverAtAsync(0, 10)).Markdown());
+    }
+
+    [Fact]
+    public async Task Hover_On_Assigned_Record_Field_Shows_Field_Type()
+    {
+        // Цель присваивания (`Т.X = 2;`) не проходит через TypeOf (проверяется
+        // CheckFieldAssignment) — раньше hover на `X` был пустым.
+        var h = new LspTestHarness();
+        h.Open("""
+        Рекорд Точка(X: Число) КонецРекорда
+
+        Процедура Тест()
+            Т = Новый Точка(1);
+            Т.X = 2;
+        КонецПроцедуры
+        """);
+        // «X» в `Т.X = 2;` (LSP 4, col 6).
+        Assert.Equal("```typedbsl\nЧисло\n```", (await h.HoverAtAsync(4, 6)).Markdown());
+    }
+
+    [Fact]
+    public async Task Hover_Shows_Local_Record_Without_Module_Prefix()
+    {
+        // Модуль назван (как в VS Code, где имя модуля приходит из manifest'а):
+        // Record'ы своего модуля — без префикса модуля, как их пишут в исходнике.
+        var h = new LspTestHarness();
+        h.Open("""
+        Рекорд Точка(X: Число) КонецРекорда
+
+        Функция F(): Число
+            Т = Новый Точка(1);
+            Возврат Т.X;
+        КонецФункции
+        """, moduleName: "Модуль");
+        // «Т» в `Т = Новый Точка(1);` (LSP 3, col 4).
+        var text = (await h.HoverAtAsync(3, 4)).Markdown();
+        Assert.NotNull(text);
+        Assert.Contains("```typedbsl\nТочка{X: Число}\n```", text);
+        Assert.DoesNotContain("Модуль.", text);
+    }
+
+    [Fact]
     public async Task Hover_On_Parameter_Shows_Type()
     {
         var h = new LspTestHarness();

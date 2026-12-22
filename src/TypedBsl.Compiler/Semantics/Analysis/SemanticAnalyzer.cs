@@ -1100,6 +1100,8 @@ public sealed partial class SemanticAnalyzer
         {
             if (rowTableColumns.TryGetValue(target.Member, out var columnType))
             {
+                if (columnType is not UnknownType)
+                    _typeTable[target.Span] = columnType;  // hover на `Стр.Колонка`
                 if (columnType is not UnknownType
                     && !TypeCompat.IsCompatible(columnType, valueType))
                     TypeErrorOrWarn(value.Span,
@@ -1125,6 +1127,7 @@ public sealed partial class SemanticAnalyzer
             var field = rt.GetField(target.Member);
             if (field is not null)
             {
+                _typeTable[target.Span] = field.Type;  // hover на `Стр.Поле`
                 if (!TypeCompat.IsCompatible(field.Type, valueType))
                     TypeErrorOrWarn(value.Span,
                         $"Нельзя присвоить '{valueType}' в поле '{target.Member}' " +
@@ -1144,6 +1147,7 @@ public sealed partial class SemanticAnalyzer
             var field = pt.GetField(target.Member);
             if (field is not null)
             {
+                _typeTable[target.Span] = field.Type;  // hover на `Объект.Реквизит`
                 if (!TypeCompat.IsCompatible(field.Type, valueType))
                     TypeErrorOrWarn(value.Span,
                         $"Нельзя присвоить '{valueType}' в поле '{target.Member}' " +
@@ -1165,6 +1169,7 @@ public sealed partial class SemanticAnalyzer
 
         if (st.Fields.TryGetValue(target.Member, out var fieldType))
         {
+            _typeTable[target.Span] = fieldType;  // hover на `Структура.Поле`
             if (!TypeCompat.IsCompatible(fieldType, valueType))
                 TypeErrorOrWarn(value.Span,
                     $"Нельзя присвоить '{valueType}' в поле '{target.Member}' " +

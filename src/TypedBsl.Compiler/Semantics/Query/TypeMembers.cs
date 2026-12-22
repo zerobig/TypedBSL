@@ -34,11 +34,15 @@ public sealed record MemberInfo(
 /// </summary>
 public static class TypeMembers
 {
-    public static IEnumerable<MemberInfo> MembersOf(Type type) => type switch
+    /// <param name="localModule">
+    /// Имя текущего модуля — чтобы в сигнатурах методов Record'ы этого модуля
+    /// печатались без префикса (<see cref="TypeText.Format(Type, string?)"/>).
+    /// </param>
+    public static IEnumerable<MemberInfo> MembersOf(Type type, string? localModule = null) => type switch
     {
-        RecordType rt => RecordMembers(rt),
+        RecordType rt => RecordMembers(rt, localModule),
         PlatformType pt => PlatformTypeMembers(pt),
-        TableType tt => TableMembers(tt),
+        TableType tt => TableMembers(tt, localModule),
         StructType st => st.Fields.Select(kv =>
             new MemberInfo(kv.Key, kv.Value, MemberKind.Field)),
         KeyAndValueType kv => new[]
@@ -57,37 +61,38 @@ public static class TypeMembers
                 ? PlatformTypeMembers(prt)
                 : PlatformMembersOf(nt.QualifiedName),
         NamedType nt => PlatformMembersOf(nt.QualifiedName),
-        TypeVarType tv when tv.Bound is not null => MembersOf(tv.Bound),
-        UnionType ut => UnionSingleMember(ut),
+        TypeVarType tv when tv.Bound is not null => MembersOf(tv.Bound, localModule),
+        UnionType ut => UnionSingleMember(ut, localModule),
         _ => Enumerable.Empty<MemberInfo>(),
     };
 
-    private static IEnumerable<MemberInfo> TableMembers(TableType tt)
+    private static IEnumerable<MemberInfo> TableMembers(TableType tt, string? localModule)
     {
         foreach (var c in tt.Columns)
             yield return new MemberInfo(c.Name, c.Type, MemberKind.Field);
         foreach (var (name, type) in tt.Methods)
             yield return new MemberInfo(name, type, MemberKind.Method,
-                Signature: BuildRecordMethodSignature(name, type));
+                Signature: BuildRecordMethodSignature(name, type, null, localModule));
     }
 
-    private static IEnumerable<MemberInfo> UnionSingleMember(UnionType ut)
+    private static IEnumerable<MemberInfo> UnionSingleMember(UnionType ut, string? localModule)
     {
         var nonPrimitive = ut.Alternatives
             .Where(a => a is not PrimitiveType { Kind: PrimitiveKind.Undefined or PrimitiveKind.Null })
             .ToList();
         if (nonPrimitive.Count != 1) return Enumerable.Empty<MemberInfo>();
-        return MembersOf(nonPrimitive[0]);
+        return MembersOf(nonPrimitive[0], localModule);
     }
 
-    private static IEnumerable<MemberInfo> RecordMembers(RecordType rt)
+    private static IEnumerable<MemberInfo> RecordMembers(RecordType rt, string? localModule)
     {
         foreach (var f in rt.Fields)
             yield return new MemberInfo(f.Name, f.Type, MemberKind.Field);
         if (rt.Methods is not null)
             foreach (var (name, type) in rt.Methods)
                 yield return new MemberInfo(name, type, MemberKind.Method,
-                    Signature: BuildRecordMethodSignature(name, type, rt.GetMethodParamNames(name)));
+                    Signature: BuildRecordMethodSignature(
+                        name, type, rt.GetMethodParamNames(name), localModule));
     }
 
     private static IEnumerable<MemberInfo> PlatformTypeMembers(PlatformType pt)
@@ -103,12 +108,13 @@ public static class TypeMembers
     }
 
     private static string BuildRecordMethodSignature(
-        string name, FunctionType ft, IReadOnlyList<string>? paramNames = null)
+        string name, FunctionType ft, IReadOnlyList<string>? paramNames = null,
+        string? localModule = null)
     {
         var parts = ft.Parameters
-            .Select((p, i) => $"{ParamName(paramNames, i)}: {p}")
+            .Select((p, i) => $"{ParamName(paramNames, i)}: {TypeText.Format(p, localModule)}")
             .ToList();
-        return $"{name}({string.Join(", ", parts)}): {ft.Return}";
+        return $"{name}({string.Join(", ", parts)}): {TypeText.Format(ft.Return, localModule)}";
     }
 
     /// <summary>
@@ -117,8 +123,9 @@ public static class TypeMembers
     /// объявления, если известны).
     /// </summary>
     public static string BuildFunctionSignature(
-        string name, FunctionType ft, IReadOnlyList<string>? paramNames = null)
-        => BuildRecordMethodSignature(name, ft, paramNames);
+        string name, FunctionType ft, IReadOnlyList<string>? paramNames = null,
+        string? localModule = null)
+        => BuildRecordMethodSignature(name, ft, paramNames, localModule);
 
     private static string ParamName(IReadOnlyList<string>? names, int i)
         => names is not null && i < names.Count ? names[i] : $"a{i}";

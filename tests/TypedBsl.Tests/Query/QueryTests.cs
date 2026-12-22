@@ -704,8 +704,9 @@ public class QueryTests
         var members = p.GetMemberCompletionsAtPosition(2, 10);
         var fn = Assert.Single(members, m => m.Name == "ИзСтроки");
         Assert.Equal(MemberKind.Method, fn.Kind);
-        // Примитивы в сигнатуре — как у методов Record: `PrimitiveType.ToString()`.
-        Assert.Equal("ИзСтроки(СтрокаJSON: String): String", fn.Signature);
+        // Примитивы в сигнатуре — русские (`TypeText.Format`), как в hover и
+        // completion: `Строка`, а не `PrimitiveType.ToString()` → `String`.
+        Assert.Equal("ИзСтроки(СтрокаJSON: Строка): Строка", fn.Signature);
     }
 
     [Fact]

@@ -26,15 +26,20 @@ public sealed record InlayHintInfo(int Line, int Column, string Label, InlayHint
 /// </summary>
 public static class InlayHints
 {
+    /// <param name="localModule">
+    /// Имя текущего модуля: Record'ы этого модуля в подсказке печатаются без
+    /// префикса модуля (<c>ТаблицаЗначений&lt;Данные&gt;</c>).
+    /// </param>
     public static IReadOnlyList<InlayHintInfo> Compute(
         ModuleAst original,
         NavigationIndex index,
         Func<SourceSpan, Type?> typeAt,
         Func<NewExprAst, RecordType?> recordOf,
-        bool includeVariableTypes = true)
+        bool includeVariableTypes = true,
+        string? localModule = null)
     {
         var hints = new List<InlayHintInfo>();
-        Walk(original, index, typeAt, recordOf, includeVariableTypes, hints);
+        Walk(original, index, typeAt, recordOf, includeVariableTypes, localModule, hints);
         hints.Sort(static (a, b) =>
         {
             var c = a.Line.CompareTo(b.Line);
@@ -49,12 +54,13 @@ public static class InlayHints
         Func<SourceSpan, Type?> typeAt,
         Func<NewExprAst, RecordType?> recordOf,
         bool includeVariableTypes,
+        string? localModule,
         List<InlayHintInfo> hints)
     {
         switch (node)
         {
             case AssignmentStmtAst { Target: IdentifierExprAst id } a:
-                if (includeVariableTypes) AddVariableHint(id, index, typeAt, hints);
+                if (includeVariableTypes) AddVariableHint(id, index, typeAt, localModule, hints);
                 break;
 
             case NewExprAst n:
@@ -63,14 +69,14 @@ public static class InlayHints
         }
 
         foreach (var child in AstQuery.ChildrenOf(node))
-            Walk(child, index, typeAt, recordOf, includeVariableTypes, hints);
+            Walk(child, index, typeAt, recordOf, includeVariableTypes, localModule, hints);
     }
 
     /// <summary>Тип неявной переменной: только для первого присваивания
     /// (оно же объявление) и только без аннотации.</summary>
     private static void AddVariableHint(
         IdentifierExprAst id, NavigationIndex index, Func<SourceSpan, Type?> typeAt,
-        List<InlayHintInfo> hints)
+        string? localModule, List<InlayHintInfo> hints)
     {
         var occurrence = index.FindAt(id.Span.Line, id.Span.Column);
         if (occurrence is null) return;
@@ -84,15 +90,15 @@ public static class InlayHints
 
         hints.Add(new InlayHintInfo(
             occurrence.Span.Line, occurrence.Span.EndColumn,
-            $": {ShortTypeText(type)}", InlayHintKind.Type));
+            $": {ShortTypeText(type, localModule)}", InlayHintKind.Type));
     }
 
     /// <summary>Текст типа для подсказки: Record — просто имя (без модуля и схемы
     /// полей: `Точка`, а не `Модуль.Точка{X: Число}`), остальное — как в hover.</summary>
-    private static string ShortTypeText(Type type)
+    private static string ShortTypeText(Type type, string? localModule)
         => type is RecordType rt && !DerivedRecords.IsDerivedName(rt.Name)
             ? NavigationLookup.SplitRecordName(rt.Name).Record
-            : TypeText.Format(type);
+            : TypeText.Format(type, localModule);
 
     private static void AddConstructorHints(
         NewExprAst n, Func<NewExprAst, RecordType?> recordOf, List<InlayHintInfo> hints)

@@ -1406,11 +1406,15 @@ public sealed partial class SemanticAnalyzer
         return (ft, names);
     }
 
-    private void Error(SourceSpan span, string message)
-        => _diagnostics.Add(new Diagnostic(span, message, DiagnosticSeverity.Error));
+    /// <param name="code">P4-14d: код lint-правила (<see cref="LintRuleCodes"/>) —
+    /// нужен управляющим комментариям <c>// typedbsl-lint-disable…</c>.
+    /// <c>null</c> — обычная диагностика семантики (не подавляется).</param>
+    private void Error(SourceSpan span, string message, string? code = null)
+        => _diagnostics.Add(new Diagnostic(span, message, DiagnosticSeverity.Error, code));
 
-    private void Warn(SourceSpan span, string message)
-        => _diagnostics.Add(new Diagnostic(span, message, DiagnosticSeverity.Warning));
+    /// <param name="code">См. <see cref="Error"/>.</param>
+    private void Warn(SourceSpan span, string message, string? code = null)
+        => _diagnostics.Add(new Diagnostic(span, message, DiagnosticSeverity.Warning, code));
 
     private const string NonStrictSuffix = " (нестрогий режим: --strict сделает это ошибкой)";
 

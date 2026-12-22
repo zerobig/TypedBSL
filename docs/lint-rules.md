@@ -12,9 +12,17 @@
   (правила 1–6: возвраты, generic-параметры, циклы, недостижимый код) и
   `SemanticAnalyzer.LintSmells.cs` (правила 7+: code smells по узлам AST, обход
   через `AstQuery.ChildrenOf`).
-- Тесты: `tests/TypedBsl.Tests/LintRulesTests.cs`, `ReturnFlowTests.cs`.
-- Реестр ведётся вручную: новое правило = строка здесь + тест + обновлённое
-  описание `--lint` в `README.md`.
+- У каждой диагностики линтера есть стабильный код (`Diagnostic.Code`, kebab-case)
+  из `Semantics/Analysis/LintRuleCodes.cs` — по нему работает подавление
+  управляющими комментариями (см. ниже).
+- Подавление: `Compilation/LintSuppressions.cs`, применяется в
+  `SemanticAnalyzePass` (нужен `PassContext.SourceText`; без исходника — no-op).
+  Комментарии читаются лексером (`Compilation/SourceComments.cs`), а не поиском
+  `//` по тексту — «комментарий» внутри строкового литерала не сработает.
+- Тесты: `tests/TypedBsl.Tests/LintRulesTests.cs`, `LintSuppressionTests.cs`,
+  `ReturnFlowTests.cs`.
+- Реестр ведётся вручную: новое правило = код в `LintRuleCodes` + строка здесь +
+  тест + обновлённое описание `--lint` в `README.md`.
 
 ## Модель severity
 
@@ -26,26 +34,67 @@
 
 ## Реализованные правила
 
-| # | Правило | Severity | Что ловит | Аналоги |
-|---|---|---|---|---|
-| 1 | Неиспользуемый generic-параметр | Warning | `Функция А<Б>()` — `<Б>` не встречается в сигнатуре | — |
-| 2 | Функция без типа возврата | Warning | `Функция А() … КонецФункции` без `: Тип` | ESLint `noImplicitAny` (по духу) |
-| 3 | Объявлен возврат, но нет `Возврат` | Error | `Функция А(): Число КонецФункции`, не все пути возвращают | BSL LS `AllFunctionPathMustHaveReturn` |
-| 4 | `Прервать`/`Продолжить` вне цикла | Error | рантайм-ошибка в 1С | — |
-| 5 | Недостижимый код | Warning | оператор после `Возврат`/`ВызватьИсключение`/`Прервать`/`Продолжить` в том же блоке | ESLint `no-unreachable`; BSL LS `UnreachableCode` |
-| 6 | Функция без `Возврат X` | Warning | `Функция` без `Возврат <значение>` (вернёт `Неопределено`) | BSL LS `FunctionShouldHaveReturn` |
-| 7 | Константное условие | Warning | `Если Истина`/`Если Ложь`, `ИначеЕсли Истина`, `?(Истина, …)`, `Пока Ложь`, `Пока Истина` без выхода из цикла | ESLint `no-constant-condition` |
-| 8 | Присваивание самому себе | Warning | `X = X;` | ESLint `no-self-assign`; BSL LS `SelfAssign` |
-| 9 | Сравнение с самим собой | Warning | `Если X = X Тогда`, `X <> X`, `X < X` | ESLint `no-self-compare`; PVS-Studio V3001; BSL LS `IdenticalExpressions` |
-| 10 | Пустой обработчик исключения | Warning | `Попытка … Исключение КонецПопытки;` | BSL LS `EmptyCodeBlock`; стандарт 1С «Обработка исключений» |
-| 11 | Двойное отрицание | Warning | `Не (Не X)` (грамматика допускает один `Не`, поэтому только со скобками) | BSL LS `DoubleNegatives` |
-| 12 | Вложенный `Если` в `Иначе` | Warning | `Иначе` + единственный оператор `Если` вместо `ИначеЕсли` | ESLint `no-lonely-if` |
-| 13 | Лишний `Возврат` в конце процедуры | Warning | `… Возврат; КонецПроцедуры` | ESLint `no-useless-return` |
+| # | Правило | Код | Severity | Что ловит | Аналоги |
+|---|---|---|---|---|---|
+| 1 | Неиспользуемый generic-параметр | `unused-type-param` | Warning | `Функция А<Б>()` — `<Б>` не встречается в сигнатуре | — |
+| 2 | Функция без типа возврата | `missing-return-annotation` | Warning | `Функция А() … КонецФункции` без `: Тип` | ESLint `noImplicitAny` (по духу) |
+| 3 | Объявлен возврат, но нет `Возврат` | `missing-return` | Error | `Функция А(): Число КонецФункции`, не все пути возвращают | BSL LS `AllFunctionPathMustHaveReturn` |
+| 4 | `Прервать`/`Продолжить` вне цикла | `break-outside-loop`, `continue-outside-loop` | Error | рантайм-ошибка в 1С | — |
+| 5 | Недостижимый код | `unreachable-code` | Warning | оператор после `Возврат`/`ВызватьИсключение`/`Прервать`/`Продолжить` в том же блоке | ESLint `no-unreachable`; BSL LS `UnreachableCode` |
+| 6 | Функция без `Возврат X` | `missing-return-value` | Warning | `Функция` без `Возврат <значение>` (вернёт `Неопределено`) | BSL LS `FunctionShouldHaveReturn` |
+| 7 | Константное условие | `constant-condition` | Warning | `Если Истина`/`Если Ложь`, `ИначеЕсли Истина`, `?(Истина, …)`, `Пока Ложь`, `Пока Истина` без выхода из цикла | ESLint `no-constant-condition` |
+| 8 | Присваивание самому себе | `self-assign` | Warning | `X = X;` | ESLint `no-self-assign`; BSL LS `SelfAssign` |
+| 9 | Сравнение с самим собой | `self-compare` | Warning | `Если X = X Тогда`, `X <> X`, `X < X` | ESLint `no-self-compare`; PVS-Studio V3001; BSL LS `IdenticalExpressions` |
+| 10 | Пустой обработчик исключения | `empty-except` | Warning | `Попытка … Исключение КонецПопытки;` | BSL LS `EmptyCodeBlock`; стандарт 1С «Обработка исключений» |
+| 11 | Двойное отрицание | `double-negation` | Warning | `Не (Не X)` (грамматика допускает один `Не`, поэтому только со скобками) | BSL LS `DoubleNegatives` |
+| 12 | Вложенный `Если` в `Иначе` | `lonely-if` | Warning | `Иначе` + единственный оператор `Если` вместо `ИначеЕсли` | ESLint `no-lonely-if` |
+| 13 | Лишний `Возврат` в конце процедуры | `useless-return` | Warning | `… Возврат; КонецПроцедуры` | ESLint `no-useless-return` |
 
 Правило 7 для циклов сознательно мягче ESLint: `Пока Истина Цикл … Прервать;
 КонецЦикла;` — обычный в 1С паттерн, Warning выдаётся только если выхода из цикла
 нет вовсе (`Прервать` этого цикла, `Возврат`, `ВызватьИсключение`; `Возврат` внутри
 лямбды выходом не считается).
+
+## Управляющие комментарии (подавление правил)
+
+Правило можно выключить в точке кода — по аналогии с ESLint
+(`// eslint-disable-next-line`) и BSL Language Server (`// BSLLS:…-off`):
+
+```bsl
+// typedbsl-lint-disable-next-line self-assign
+Х = Х;
+
+Х = Х; // typedbsl-lint-disable-line self-assign
+
+// typedbsl-lint-disable constant-condition
+Если Истина Тогда
+    …
+КонецЕсли;
+// typedbsl-lint-enable constant-condition
+```
+
+| Комментарий | Где действует |
+|---|---|
+| `// typedbsl-lint-disable-next-line <коды>` | следующая строка |
+| `// typedbsl-lint-disable-line <коды>` | строка самого комментария (trailing) |
+| `// typedbsl-lint-disable <коды>` | от строки комментария до парного `-enable` или до конца файла |
+| `// typedbsl-lint-enable <коды>` | включает правило со следующей строки |
+
+- Коды — из таблицы выше, через запятую и/или пробел; без списка или `*` — все
+  правила.
+- Причина — после `--`: `// typedbsl-lint-disable-next-line self-assign -- так задумано`.
+- Ключевые слова и коды — без учёта регистра (`Self-Assign` = `self-assign`).
+- Подавляются только lint-правила (диагностики с кодом из `LintRuleCodes`);
+  ошибки типизации и синтаксиса — нет, даже под `// typedbsl-lint-disable` без
+  списка правил.
+- Неизвестный код (`self-asign`) — `Warning` с позицией комментария; правило при
+  этом не считается подавленным (опечатка не «глушит» молча).
+- Комментарии служебные: `CommentCapturePass` их пропускает, в BSL-вывод они не
+  попадают (как и `// typedbsl --module-type=…`). `ControlCommentParser` их тоже
+  не считает control comment'ами модуля.
+- Подавление построчное: диагностика гасится, если её строка начала попадает в
+  зону действия комментария (мультистрочная конструкция подавляется по строке
+  `Функция`/`Если`/оператора, на которой стоит спан).
 
 ## Пул идей
 

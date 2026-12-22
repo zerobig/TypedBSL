@@ -27,6 +27,10 @@ public static class ControlCommentParser
 {
     private const string Prefix = "// typedbsl";
 
+    /// <summary>P4-14d: <c>// typedbsl-lint-…</c> — управляющие комментарии линтера
+    /// (разбирает <see cref="LintSuppressions"/>), не control comment модуля.</summary>
+    private const string LintPrefix = "// typedbsl-lint-";
+
     public static ControlCommentResult Parse(string sourceText)
     {
         var lines = sourceText.Split('\n');
@@ -41,6 +45,9 @@ public static class ControlCommentParser
 
             // Пустая строка или обычный комментарий — пропускаем, продолжаем искать
             if (line.Length == 0) continue;
+            // `// typedbsl-lint-…` (подавление правил линтера) — не наш; идти
+            // дальше по файлу, не считая строку элементом кода.
+            if (line.StartsWith(LintPrefix, StringComparison.Ordinal)) continue;
             if (line.StartsWith("//") && !line.StartsWith(Prefix, StringComparison.Ordinal))
             {
                 // обычный комментарий до первого code-элемента

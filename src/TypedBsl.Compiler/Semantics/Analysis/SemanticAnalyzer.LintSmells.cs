@@ -83,7 +83,8 @@ public sealed partial class SemanticAnalyzer
         if (BooleanLiteral(condition) is not { } value) return;
         Warn(condition.Span, value
             ? "Условие всегда истинно — проверка не имеет смысла."
-            : "Условие всегда ложно — ветка недостижима.");
+            : "Условие всегда ложно — ветка недостижима.",
+            LintRuleCodes.ConstantCondition);
     }
 
     /// <summary>
@@ -97,13 +98,15 @@ public sealed partial class SemanticAnalyzer
         if (BooleanLiteral(w.Condition) is not { } value) return;
         if (!value)
         {
-            Warn(w.Condition.Span, "Условие цикла всегда ложно — цикл никогда не выполнится.");
+            Warn(w.Condition.Span, "Условие цикла всегда ложно — цикл никогда не выполнится.",
+                LintRuleCodes.ConstantCondition);
             return;
         }
         if (!HasLoopExit(w.Body))
             Warn(w.Condition.Span,
                 "Условие цикла всегда истинно, а 'Прервать'/'Возврат'/'ВызватьИсключение' " +
-                "в цикле нет — цикл не завершится.");
+                "в цикле нет — цикл не завершится.",
+                LintRuleCodes.ConstantCondition);
     }
 
     private static bool? BooleanLiteral(ExprAst expr)
@@ -154,7 +157,8 @@ public sealed partial class SemanticAnalyzer
     {
         if (a.Target is IdentifierExprAst target && a.Value is IdentifierExprAst value
             && target.Name.Equals(value.Name, StringComparison.OrdinalIgnoreCase))
-            Warn(a.Span, $"Присваивание переменной самой себе: '{target.Name} = {value.Name};'.");
+            Warn(a.Span, $"Присваивание переменной самой себе: '{target.Name} = {value.Name};'.",
+                LintRuleCodes.SelfAssign);
     }
 
     /// <summary>
@@ -168,7 +172,8 @@ public sealed partial class SemanticAnalyzer
             or BinaryOp.Gt or BinaryOp.Lte or BinaryOp.Gte)) return;
         if (b.Left is IdentifierExprAst left && b.Right is IdentifierExprAst right
             && left.Name.Equals(right.Name, StringComparison.OrdinalIgnoreCase))
-            Warn(b.Span, $"Сравнение '{left.Name}' с самим собой — результат предопределён.");
+            Warn(b.Span, $"Сравнение '{left.Name}' с самим собой — результат предопределён.",
+                LintRuleCodes.SelfCompare);
     }
 
     // ───────────── Правило 10: пустой обработчик исключения ─────────────
@@ -184,7 +189,8 @@ public sealed partial class SemanticAnalyzer
         var span = t.ExceptBody.Span == SourceSpan.None ? t.Span : t.ExceptBody.Span;
         Warn(span,
             "Пустой обработчик исключения — ошибка проглатывается. Запишите её в журнал " +
-            "или пробросьте дальше ('ВызватьИсключение').");
+            "или пробросьте дальше ('ВызватьИсключение').",
+            LintRuleCodes.EmptyExcept);
     }
 
     // ───────────── Правило 11: двойное отрицание ─────────────
@@ -197,7 +203,7 @@ public sealed partial class SemanticAnalyzer
     private void CheckDoubleNegation(UnaryExprAst u)
     {
         if (u is { Op: UnaryOp.Not, Operand: UnaryExprAst { Op: UnaryOp.Not } })
-            Warn(u.Span, "Двойное отрицание 'Не Не' — лишнее.");
+            Warn(u.Span, "Двойное отрицание 'Не Не' — лишнее.", LintRuleCodes.DoubleNegation);
     }
 
     // ───────────── Правило 12: вложенный Если в Иначе ─────────────
@@ -212,7 +218,8 @@ public sealed partial class SemanticAnalyzer
         if (i.ElseIfs.Count > 0) return;
         if (i.ElseBody is { Statements.Count: 1 } elseBody
             && elseBody.Statements[0] is IfStmtAst nested)
-            Warn(nested.Span, "Вложенный 'Если' единственным оператором 'Иначе' — используйте 'ИначеЕсли'.");
+            Warn(nested.Span, "Вложенный 'Если' единственным оператором 'Иначе' — используйте 'ИначеЕсли'.",
+                LintRuleCodes.LonelyIf);
     }
 
     // ───────────── Правило 13: лишний Возврат в конце процедуры ─────────────
@@ -226,6 +233,6 @@ public sealed partial class SemanticAnalyzer
     {
         if (f.IsFunction || f.Body.Statements.Count == 0) return;
         if (f.Body.Statements[^1] is ReturnStmtAst { Value: null } ret)
-            Warn(ret.Span, "Лишний 'Возврат' в конце процедуры.");
+            Warn(ret.Span, "Лишний 'Возврат' в конце процедуры.", LintRuleCodes.UselessReturn);
     }
 }

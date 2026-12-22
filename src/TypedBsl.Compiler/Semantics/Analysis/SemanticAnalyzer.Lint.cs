@@ -58,7 +58,8 @@ public sealed partial class SemanticAnalyzer
             if (used) continue;
             Warn(f.Span,
                 $"Обобщённый параметр '<{tv}>' объявлен, но не используется " +
-                "в параметрах или типе возврата.");
+                "в параметрах или типе возврата.",
+                LintRuleCodes.UnusedTypeParam);
         }
     }
 
@@ -77,7 +78,8 @@ public sealed partial class SemanticAnalyzer
         if (f.IsFunction && f.ReturnType is null)
             Warn(f.Span,
                 "Функция без явного типа возвращаемого значения. Укажите ': Тип' — " +
-                "иначе результат вызова не типизируется.");
+                "иначе результат вызова не типизируется.",
+                LintRuleCodes.MissingReturnAnnotation);
     }
 
     // ───────────── Правило 3: объявлен тип возврата, но нет Возврат ─────────────
@@ -105,11 +107,13 @@ public sealed partial class SemanticAnalyzer
         if (!ContainsReturn(f.Body))
             Error(f.Span,
                 $"Функция объявляет возврат '{returnType}', но в теле нет 'Возврат'. " +
-                "В 1С она вернёт 'Неопределено'.");
+                "В 1С она вернёт 'Неопределено'.",
+                LintRuleCodes.MissingReturn);
         else
             Error(f.Span,
                 $"Функция объявляет возврат '{returnType}', но не все ветки выполнения " +
-                "завершаются 'Возврат'. В 1С такой путь вернёт 'Неопределено'.");
+                "завершаются 'Возврат'. В 1С такой путь вернёт 'Неопределено'.",
+                LintRuleCodes.MissingReturn);
     }
 
     /// <summary>
@@ -127,7 +131,8 @@ public sealed partial class SemanticAnalyzer
 
         Warn(f.Span,
             "Функция не возвращает значение (нет 'Возврат X'). В 1С она вернёт " +
-            "'Неопределено'. Добавьте 'Возврат X' или объявите как 'Процедуру'.");
+            "'Неопределено'. Добавьте 'Возврат X' или объявите как 'Процедуру'.",
+            LintRuleCodes.MissingReturnValue);
     }
 
     // ───────────── helpers ─────────────
@@ -216,7 +221,8 @@ public sealed partial class SemanticAnalyzer
         foreach (var stmt in block.Statements)
         {
             if (terminated)
-                Warn(stmt.Span, "Недостижимый код: оператор не выполнится.");
+                Warn(stmt.Span, "Недостижимый код: оператор не выполнится.",
+                    LintRuleCodes.UnreachableCode);
             if (WalkStmt(stmt, loopDepth))
                 terminated = true;
         }
@@ -232,12 +238,12 @@ public sealed partial class SemanticAnalyzer
 
             case BreakStmtAst:
                 if (loopDepth == 0)
-                    Error(stmt.Span, "'Прервать' вне цикла.");
+                    Error(stmt.Span, "'Прервать' вне цикла.", LintRuleCodes.BreakOutsideLoop);
                 return true;
 
             case ContinueStmtAst:
                 if (loopDepth == 0)
-                    Error(stmt.Span, "'Продолжить' вне цикла.");
+                    Error(stmt.Span, "'Продолжить' вне цикла.", LintRuleCodes.ContinueOutsideLoop);
                 return true;
 
             case IfStmtAst i:

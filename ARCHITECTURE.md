@@ -63,6 +63,9 @@ AstBuilder  — дерево разбора → AST (TypedBsl.Compiler.Ast)
 ### `Compilation/` — конвейер компиляции
 - `CompilationPipeline` — single-file конвейер.
 - `IAstPass`, `PassContext`, `ModuleKind`, `ControlCommentParser`, `ProjectManifest`.
+- `SourceComments` — чтение комментариев исходника лексером (общее для
+  захвата комментариев и подавлений линтера); `LintSuppressions` — управляющие
+  комментарии `// typedbsl-lint-disable…` (P4-14d).
 - `Passes/` — `IAstPass`-проходы.
 - `Project/` — проект: `ProjectPipeline`, `ProjectContext`, `ProjectSymbolTable`,
   `RuntimeModuleGenerator`, загрузка/валидация модулей.

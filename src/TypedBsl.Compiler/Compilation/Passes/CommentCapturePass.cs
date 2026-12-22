@@ -1,5 +1,4 @@
-﻿using Antlr4.Runtime;
-using TypedBsl.Compiler.Ast;
+﻿using TypedBsl.Compiler.Ast;
 using TypedBsl.Compiler.Semantics;
 using TypedBsl.Compiler.Semantics.Analysis;
 
@@ -149,37 +148,31 @@ public sealed class CommentCapturePass : IAstPass
 
     private static List<RawComment> ReadComments(string source)
     {
-        var lexer = new BSLLexer(CharStreams.fromString(source));
-        var stream = new CommonTokenStream(lexer);
-        stream.Fill();
-
         var result = new List<RawComment>();
-        foreach (var t in stream.GetTokens())
+        foreach (var c in SourceComments.Read(source))
         {
-            if (t.Channel != TokenConstants.HiddenChannel) continue;
+            var raw = c.Text;
 
-            var raw = t.Text ?? "";
-            if (raw.Length == 0) continue;
-
-            if (t.Type == BSLLexer.LINE_COMMENT)
+            if (raw.StartsWith("//", StringComparison.Ordinal))
             {
+                // Control comments (`// typedbsl …`) и управляющие комментарии
+                // линтера (`// typedbsl-lint-…`, P4-14d) — служебные: их
+                // разбирают ControlCommentParser / LintSuppressions, в AST и
+                // BSL-вывод они не переносятся.
                 if (raw.StartsWith("// typedbsl", StringComparison.Ordinal)) continue;
-                result.Add(new RawComment(raw, t.Line, t.Column));
+                result.Add(new RawComment(raw, c.Line, c.Column));
                 continue;
             }
 
-            if (t.Type == BSLLexer.BLOCK_COMMENT)
-            {
-                // P3-17: `/* … */` → несколько `//`-строк. Строка последней
-                // `//`-строки — последняя строка блока, иначе «следующий узел
-                // после комментария» считался бы по первой строке и привязка
-                // leading/trailing ломалась.
-                var endLine = t.Line + CountNewlines(raw);
-                var lines = ToLineComments(raw);
-                for (var i = 0; i < lines.Count; i++)
-                    result.Add(new RawComment(
-                        lines[i], Math.Min(t.Line + i, endLine), t.Column));
-            }
+            // P3-17: `/* … */` → несколько `//`-строк. Строка последней
+            // `//`-строки — последняя строка блока, иначе «следующий узел
+            // после комментария» считался бы по первой строке и привязка
+            // leading/trailing ломалась.
+            var endLine = c.Line + CountNewlines(raw);
+            var lines = ToLineComments(raw);
+            for (var i = 0; i < lines.Count; i++)
+                result.Add(new RawComment(
+                    lines[i], Math.Min(c.Line + i, endLine), c.Column));
         }
         return result;
     }

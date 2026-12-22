@@ -36,7 +36,10 @@ public sealed class SemanticAnalyzePass : IAstPass
             projectContext: _project ?? context.Project,
             currentDispatcherModuleName: context.DispatcherModuleName,
             lint: _lint);
-        var diagnostics = analyzer.Analyze(module);
+        // P4-14d: подавление lint-правил управляющими комментариями
+        // (`// typedbsl-lint-disable-next-line self-assign` и т.п.). Нужен
+        // исходник — есть только в PassContext; без него фильтр — no-op.
+        var diagnostics = LintSuppressions.Apply(analyzer.Analyze(module), context.SourceText);
 
         if (analyzer.RecordMethodCalls.Count > 0)
             context.Set(new List<RecordMethodCallInfo>(analyzer.RecordMethodCalls));

@@ -1,0 +1,67 @@
+namespace TypedBsl.Compiler.Semantics.Analysis;
+
+/// <summary>
+/// Коды lint-правил (<see cref="Diagnostic.Code"/>) — стабильные идентификаторы
+/// для управляющих комментариев
+/// (<c>// typedbsl-lint-disable-next-line self-assign</c>, см.
+/// <see cref="Compilation.LintSuppressions"/>) и для LSP.
+///
+/// Строки кодов менять нельзя — на них ссылаются комментарии в коде
+/// пользователей. Новое правило = новая константа здесь + строка в
+/// <c>docs/lint-rules.md</c>.
+/// </summary>
+public static class LintRuleCodes
+{
+    // Правила 1–6 — SemanticAnalyzer.Lint.cs
+    public const string UnusedTypeParam = "unused-type-param";
+    public const string MissingReturnAnnotation = "missing-return-annotation";
+    public const string MissingReturn = "missing-return";
+    public const string BreakOutsideLoop = "break-outside-loop";
+    public const string ContinueOutsideLoop = "continue-outside-loop";
+    public const string UnreachableCode = "unreachable-code";
+    public const string MissingReturnValue = "missing-return-value";
+
+    // Правила 7–13 — SemanticAnalyzer.LintSmells.cs
+    public const string ConstantCondition = "constant-condition";
+    public const string SelfAssign = "self-assign";
+    public const string SelfCompare = "self-compare";
+    public const string EmptyExcept = "empty-except";
+    public const string DoubleNegation = "double-negation";
+    public const string LonelyIf = "lonely-if";
+    public const string UselessReturn = "useless-return";
+
+    /// <summary>Все известные коды (порядок — как в docs/lint-rules.md).</summary>
+    public static readonly IReadOnlyList<string> All = new[]
+    {
+        UnusedTypeParam,
+        MissingReturnAnnotation,
+        MissingReturn,
+        BreakOutsideLoop,
+        ContinueOutsideLoop,
+        UnreachableCode,
+        MissingReturnValue,
+        ConstantCondition,
+        SelfAssign,
+        SelfCompare,
+        EmptyExcept,
+        DoubleNegation,
+        LonelyIf,
+        UselessReturn,
+    };
+
+    /// <summary>
+    /// Каноническое написание кода (без учёта регистра — как в BSL-идентификаторах)
+    /// или <c>null</c>, если такого правила нет.
+    /// </summary>
+    public static string? Canonical(string? code)
+    {
+        if (code is null) return null;
+        foreach (var known in All)
+            if (string.Equals(known, code, StringComparison.OrdinalIgnoreCase))
+                return known;
+        return null;
+    }
+
+    /// <summary>Известен ли код (без учёта регистра).</summary>
+    public static bool IsKnown(string? code) => Canonical(code) is not null;
+}

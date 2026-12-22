@@ -620,7 +620,11 @@ public sealed partial class SemanticAnalyzer
 
         if (thenType is UnknownType) return elseType;
         if (elseType is UnknownType) return thenType;
-        return IsCompatible(thenType, elseType) ? thenType : Type.Unknown;
+        // P3-13: ветки разных типов → union (`?(cond, 5, "hi")` → `Число | Строка`),
+        // а не `Unknown`: иначе narrowing по результату не работает и ошибка
+        // «нельзя присвоить» не ловится. Как в `Выбор` (`InferCaseReturn`).
+        if (SameType(thenType, elseType)) return thenType;
+        return UnionType.Normalize(new[] { thenType, elseType });
     }
 
     // ───────────── Case (pattern matching) ─────────────
@@ -679,8 +683,8 @@ public sealed partial class SemanticAnalyzer
                 if (guardType is null)
                 {
                     Error(tp.Span,
-                        $"Pattern '{tp.TypeName}' должен быть Record или primitive-типом " +
-                        "(Число, Строка, Булево, Дата, Неопределено, Null)");
+                        $"Pattern '{tp.TypeName}' должен быть Record, платформенным или " +
+                        "primitive-типом (Число, Строка, Булево, Дата, Неопределено, Null)");
                     return null;
                 }
 
@@ -839,6 +843,10 @@ public sealed partial class SemanticAnalyzer
                 if (_projectContext.Symbols.ResolveRecord(mod, recName) is { } qr)
                     return qr;
             }
+            // P2-2y: платформенный тип с точкой — `СправочникСсылка.Номенклатура`,
+            // `ПеречислениеСсылка.ВидыЦен`, `ДокументТабличнаяЧасть.X.Y`.
+            if (TypeConversion.FromName(p.TypeName.ToString()) is PlatformType platform)
+                return platform;
             return null;
         }
 
@@ -847,6 +855,10 @@ public sealed partial class SemanticAnalyzer
         if (rec is not null) return rec;
         var fromName = TypeConversion.FromName(name);
         if (fromName is PrimitiveType) return fromName;
+        // P2-2y: платформенный тип без точки (`Запрос`, `Массив`, `ТаблицаЗначений`):
+        // в аннотациях он тоже остаётся `NamedType(name)` (методы — из
+        // `PlatformTypeRegistry`), поэтому для паттерна достаточно имени.
+        if (PlatformTypeRegistry.TryGet(name, out _)) return fromName;
         return null;
     }
 

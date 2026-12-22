@@ -2,6 +2,7 @@
 using TypedBsl.Compiler.Semantics;
 using BslType = TypedBsl.Compiler.Semantics.Types.Type;
 using TypedBsl.Compiler.Semantics.Analysis;
+using TypedBsl.Compiler.Semantics.Platform;
 
 namespace TypedBsl.Compiler.Compilation.Passes;
 
@@ -309,19 +310,18 @@ public sealed class MatchDesugarPass : IAstPass
                     // Primitive? → ТипЗнч(selector) = Тип("...")
                     var fromName = TypeConversion.FromName(name);
                     if (fromName is PrimitiveType pt)
-                    {
-                        var typeOfCall = new CallExprAst(
-                            tp.Span,
-                            new IdentifierExprAst(tp.Span, "ТипЗнч"),
-                            new ExprAst?[] { selector });
-                        var typeNameLit = new LiteralExprAst(
-                            tp.Span, "\"" + MapPrimitiveTypeName(pt.Kind) + "\"", LiteralKind.String);
-                        var typeCall = new CallExprAst(
-                            tp.Span,
-                            new IdentifierExprAst(tp.Span, "Тип"),
-                            new ExprAst?[] { typeNameLit });
-                        return new BinaryExprAst(tp.Span, typeOfCall, BinaryOp.Eq, typeCall);
-                    }
+                        return TypeEqualsTypeCall(tp, selector, MapPrimitiveTypeName(pt.Kind));
+
+                    // P2-2y: платформенный тип (`Запрос`, `Массив`, `СправочникСсылка.X`)
+                    // → ТипЗнч(selector) = Тип("<имя типа 1С>"). Локальный Record с тем
+                    // же именем приоритетнее: Record'ы — пользовательские типы.
+                    var isLocalRecord = module.RecordsOrEmpty.Any(
+                        r => r.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+                    if (!isLocalRecord
+                        && (name.Contains('.')
+                            ? fromName is PlatformType
+                            : PlatformTypeRegistry.TryGet(name, out _)))
+                        return TypeEqualsTypeCall(tp, selector, name);
 
                     // Record (local или cross-module) → ЭтоТипЗнч(selector, Ok | "A.Ok")
                     var recordArg = ResolveRecordArg(name, module);
@@ -334,6 +334,26 @@ public sealed class MatchDesugarPass : IAstPass
             default:
                 throw new InvalidOperationException("Unknown CasePattern type");
         }
+    }
+
+    /// <summary>
+    /// <c>ТипЗнч(selector) = Тип("&lt;имя&gt;")</c> — проверка типа значения
+    /// (primitive или платформенный тип; Record проверяется через ЭтоТипЗнч).
+    /// </summary>
+    private static ExprAst TypeEqualsTypeCall(
+        TypeCasePatternAst tp, ExprAst selector, string typeName)
+    {
+        var typeOfCall = new CallExprAst(
+            tp.Span,
+            new IdentifierExprAst(tp.Span, "ТипЗнч"),
+            new ExprAst?[] { selector });
+        var typeNameLit = new LiteralExprAst(
+            tp.Span, "\"" + typeName + "\"", LiteralKind.String);
+        var typeCall = new CallExprAst(
+            tp.Span,
+            new IdentifierExprAst(tp.Span, "Тип"),
+            new ExprAst?[] { typeNameLit });
+        return new BinaryExprAst(tp.Span, typeOfCall, BinaryOp.Eq, typeCall);
     }
 
     private static ExprAst ResolveRecordArg(string name, ModuleAst module)

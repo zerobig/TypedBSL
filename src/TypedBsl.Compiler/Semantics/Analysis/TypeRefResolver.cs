@@ -61,6 +61,22 @@ public sealed class TypeRefResolver
                     .Select(a => Resolve(a, typeVars, typeVarBounds))
                     .ToArray());
 
+        // P2-17: функциональный тип и структурный литерал — параметры/поля/возврат
+        // резолвятся тем же конвейером, что и обычные аннотации. Раньше весь
+        // FunctionTypeRef уходил в ResolveFallback (`TypeConversion.FromRef`), где
+        // Record'ы не ищутся: `(Заказ) => Число` давало `NamedType("Заказ")`, и
+        // вызов хендлера ругался «ожидается 'Заказ', получено 'Заказ{…}'».
+        if (tref is FunctionTypeRef fn)
+            return new FunctionType(
+                fn.Parameters.Select(p => Resolve(p, typeVars, typeVarBounds)).ToArray(),
+                Resolve(fn.Return, typeVars, typeVarBounds));
+
+        if (tref is StructTypeRef st)
+            return new StructType(st.Fields.ToDictionary(
+                kv => kv.Key,
+                kv => Resolve(kv.Value, typeVars, typeVarBounds),
+                StringComparer.Ordinal));
+
         // P2-15g: строковый литерал — не тип; допустим только как имя поля в
         // аргументах БезПолей/ТолькоПоля (там его разбирает DerivedRecords.Resolve).
         if (tref is StringLiteralTypeRef literal)

@@ -159,11 +159,15 @@ typeExpr         : typeExprSimple (BAR typeExprSimple)*;
 // P2-15g: `STRING` — имя поля строковым литералом в аргументах конструкторов
 // производных Record'ов (`БезПолей<Point, "А">`). Само по себе типом не
 // является: семантика ругается на литерал в обычной позиции типа.
-typeExprSimple   : qualifiedName typeArgs?
-                 | STRING
-                 | LPAREN typeExprList? RPAREN ARROW typeExpr
-                 | LBRACE structTypeFieldList? RBRACE
-                 | LPAREN typeExpr RPAREN
+// P3-14: `T?` — сахар для `T | Неопределено` (по аналогии с TS `T | undefined`).
+// `QUESTION?` висит на всём typeExprSimple, поэтому работает и для `Массив<Число>?`,
+// и для `(A | B)?`: приоритет — выше `BAR`, т.е. `A | B?` = `A | (B | Неопределено)`.
+typeExprSimple   : ( qualifiedName typeArgs?
+                   | STRING
+                   | LPAREN typeExprList? RPAREN ARROW typeExpr
+                   | LBRACE structTypeFieldList? RBRACE
+                   | LPAREN typeExpr RPAREN
+                   ) QUESTION?
                  ;
 typeExprList     : typeExpr (COMMA typeExpr)*;
 

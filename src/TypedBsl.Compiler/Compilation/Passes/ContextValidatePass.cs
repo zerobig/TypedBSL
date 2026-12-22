@@ -71,10 +71,12 @@ internal sealed class ContextValidator
         {
             _currentContext = f.Context;
             CheckContextRestrictions(f);
+            CheckAwaitOutsideAsync(f.Body, f.IsAsync);
             CheckBlock(f.Body);
         }
 
         _currentContext = _module.DefaultContext;
+        CheckAwaitOutsideAsync(_module.TopLevelStatements, false);
         CheckBlock(_module.TopLevelStatements);
 
         return new PassResult(_module, _diagnostics.ToArray());
@@ -122,6 +124,36 @@ internal sealed class ContextValidator
     private static string WaitNotSupported(MethodContext ctx)
         => $"'Ждать' не поддерживается в контексте {ContextName(ctx)}: " +
            "в этом контексте нет асинхронного выполнения.";
+
+    /// <summary>
+    /// P3-1: <c>Ждать</c> вне <c>Асинх</c>-метода (и в модульном коде). Лексер
+    /// теперь всегда выдаёт AWAIT_KEYWORD, поэтому такой код разбирается — и
+    /// получает внятную диагностику вместо прежнего «Пропущен символ ';' между
+    /// операторами». Для no-context контекстов сработает ещё и
+    /// <see cref="CheckNoContextRestrictions"/> — там своё, более точное сообщение.
+    /// </summary>
+    private void CheckAwaitOutsideAsync(AstNode node, bool isAsync)
+    {
+        if (!isAsync)
+        {
+            switch (node)
+            {
+                case WaitStmtAst ws:
+                    Error(ws.Span, AwaitOutsideAsyncMessage);
+                    break;
+                case WaitExprAst w:
+                    Error(w.Span, AwaitOutsideAsyncMessage);
+                    break;
+            }
+        }
+
+        foreach (var child in AstQuery.ChildrenOf(node))
+            CheckAwaitOutsideAsync(child, isAsync);
+    }
+
+    private const string AwaitOutsideAsyncMessage =
+        "'Ждать' допустим только в 'Асинх' методе: добавьте 'Асинх' к объявлению " +
+        "метода (и его вызовам) или уберите 'Ждать'.";
 
     // ───────────── call-context checks ─────────────
 

@@ -332,4 +332,106 @@ public class RecordTests
         """);
         Assert.Empty(diags);
     }
+
+    // ───────────── P2-17: Record в функциональном типе ─────────────
+
+    [Fact]
+    public void Record_In_Function_Type_Annotation_Is_Resolved()
+    {
+        // Раньше `(Заказ) => Число` резолвился через TypeConversion.FromRef →
+        // NamedType("Заказ"), а не RecordType: вызов обработчика с Record'ом
+        // ругался «ожидается 'Заказ', получено 'Заказ{…}'».
+        var diags = Analyze("""
+        Record Заказ(Номер: Строка, Сумма: Число);
+
+        Функция Применить(Обработчик: (Заказ) => Число, З: Заказ): Число
+            Возврат Обработчик(З);
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Record_In_Function_Type_Annotation_Wrong_Arg_Is_Error()
+    {
+        var diags = Analyze("""
+        Record Заказ(Номер: Строка, Сумма: Число);
+
+        Функция Применить(Обработчик: (Заказ) => Число): Число
+            Возврат Обработчик(42);
+        КонецФункции
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error &&
+            d.Message.Contains("Заказ"));
+    }
+
+    // ───────────── P1-3b: самоссылающийся Record ─────────────
+
+    [Fact]
+    public void Self_Recursive_Record_Is_Ok()
+    {
+        var diags = Analyze("""
+        Record Узел(Значение: Число, Следующий: Узел);
+
+        Функция Длина(У: Узел): Число
+            Если У.Следующий = Неопределено Тогда
+                Возврат 1;
+            КонецЕсли;
+            Возврат 1 + Длина(У.Следующий);
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Self_Recursive_Record_With_Optional_Field_Is_Ok()
+    {
+        var diags = Analyze("""
+        Record Узел(Значение: Число, Следующий: Узел?);
+
+        Процедура Тест()
+            У2 = Новый Узел(2, Неопределено);
+            У1 = Новый Узел(1, У2);
+            С = У1.Следующий;
+            Если С <> Неопределено Тогда
+                N: Число = С.Значение;
+            КонецЕсли;
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Self_Recursive_Record_Wrong_Field_Arg_Is_Error()
+    {
+        var diags = Analyze("""
+        Record Узел(Значение: Число, Следующий: Узел?);
+
+        Процедура Тест()
+            У = Новый Узел(1, "нет");
+        КонецПроцедуры
+        """);
+        // Текст типа обрывает рекурсию именем: `Следующий: Узел | Неопределено`
+        // (иначе поле разворачивалось бы на глубину fixpoint'а, P1-3b).
+        Assert.Contains(diags, d =>
+            d.Message.Contains("Узел{Значение: Число, Следующий: Узел | Неопределено}"));
+    }
+
+    [Fact]
+    public void Self_Recursive_Record_Field_Chain_Stops_At_Field_Count()
+    {
+        // Поля печатаются один раз — а не `records.Count + 2` вложенных
+        // снапшотов из fixpoint'а.
+        var diags = Analyze("""
+        Record Узел(Значение: Число, Следующий: Узел?);
+
+        Процедура Тест()
+            У = Новый Узел(1, 2);
+        КонецПроцедуры
+        """);
+        var msg = diags.Single().Message;
+        Assert.Contains("Узел{Значение: Число, Следующий: Узел | Неопределено}", msg);
+        Assert.DoesNotContain("Узел{Значение: Число, Следующий: Узел{", msg);
+    }
 }

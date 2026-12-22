@@ -91,18 +91,10 @@ public sealed record RecordType(
     /// (<c>Расширить&lt;Point, {Цвет: Строка}&gt;</c>) схема уже целиком в имени,
     /// поэтому поля не дублируются — иначе подсказка/диагностика печатала бы
     /// одни и те же поля дважды (см. <see cref="DerivedRecords.IsDerivedName"/>).
+    /// Печать — через <see cref="TypeText.FormatRecord"/>: там же обрыв рекурсии
+    /// для самоссылающегося Record'а (P1-3b).
     /// </summary>
-    public override string ToString()
-    {
-        // P2-10: инстанс печатается аргументами (`Pair<Число>`), а не полями —
-        // поля уже подставлены и в подсказке только шумят.
-        if (TypeArgs is { Count: > 0 } typeArgs)
-            return $"{Name}<{string.Join(", ", typeArgs.Select(a => TypeText.Format(a)))}>";
-
-        return DerivedRecords.IsDerivedName(Name)
-            ? Name
-            : $"{Name}{{{string.Join(", ", Fields.Select(f => $"{f.Name}: {TypeText.Format(f.Type)}"))}}}";
-    }
+    public override string ToString() => TypeText.FormatRecord(this, null);
 
     public RecordField? GetField(string name)
     {

@@ -568,4 +568,64 @@ public class UnionTests
             d.Severity == DiagnosticSeverity.Error &&
             d.Message.Contains("Неопределено"));
     }
+
+    // ───────────── P3-14: `T?` — сахар `T | Неопределено` ─────────────
+
+    [Fact]
+    public void Optional_Type_Sugar_Works_In_Parameter_And_Return()
+    {
+        // `T?` разворачивается в AstBuilder в `T | Неопределено` — дальше
+        // работает обычный union.
+        var diags = Analyze("""
+        Функция F(X: Число?): Число?
+            Если X = Неопределено Тогда
+                Возврат Неопределено;
+            КонецЕсли;
+            Возврат X;
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Optional_Type_Sugar_On_Generic_And_Wrong_Return_Is_Error()
+    {
+        // `Массив<Число>?` — `?` висит на всём typeExprSimple, а не на имени.
+        var diags = Analyze("""
+        Функция F(X: Массив<Число>?): Число?
+            Возврат "строка";
+        КонецФункции
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error &&
+            d.Message.Contains("несовместим"));
+    }
+
+    // ───────────── P3-13: тернарник с ветками разных типов → union ─────────────
+
+    [Fact]
+    public void Ternary_With_Different_Branches_Returns_Union()
+    {
+        // Раньше `TypeOfTernary` возвращал `Unknown` для несовместимых веток,
+        // и ошибка «несовместим с объявленным» не ловилась.
+        var diags = Analyze("""
+        Функция F(У: Булево): Число
+            Возврат ?(У, 5, "строка");
+        КонецФункции
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error &&
+            d.Message.Contains("Number | String"));
+    }
+
+    [Fact]
+    public void Ternary_With_Same_Branches_Is_Not_Union()
+    {
+        var diags = Analyze("""
+        Функция F(У: Булево): Число
+            Возврат ?(У, 5, 6);
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+    }
 }

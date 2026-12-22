@@ -298,6 +298,11 @@ EXECUTE_KEYWORD: 'ВЫПОЛНИТЬ' | 'EXECUTE';
 ADDHANDLER_KEYWORD: 'ДОБАВИТЬОБРАБОТЧИК' | 'ADDHANDLER';
 REMOVEHANDLER_KEYWORD: 'УДАЛИТЬОБРАБОТЧИК' | 'REMOVEHANDLER';
 ASYNC_KEYWORD: ('АСИНХ' | 'ASYNC') -> pushMode(ASYNC_MODE);
+// P3-1: `Ждать` — ключевое слово и в default mode (раньше AWAIT_KEYWORD жил
+// только в ASYNC_MODE, и `Ждать Ф();` в обычной процедуре разбиралось как
+// `IDENTIFIER expression`, давая «Пропущен символ ';' между операторами»).
+// Внятную диагностику «Ждать вне Асинх» даёт ContextValidatePass.
+AWAIT_KEYWORD: ('ЖДАТЬ' | 'AWAIT');
 RECORD_KEYWORD: 'РЕКОРД' | 'RECORD';
 ENDRECORD_KEYWORD: 'КОНЕЦРЕКОРДА' | 'ENDRECORD';
 CASE_KEYWORD: 'ВЫБОР' | 'CASE';
@@ -482,7 +487,9 @@ Async_CASE_KEYWORD: CASE_KEYWORD -> type(CASE_KEYWORD);
 Async_WHEN_KEYWORD: WHEN_KEYWORD -> type(WHEN_KEYWORD);
 Async_ENDCASE_KEYWORD: ENDCASE_KEYWORD -> type(ENDCASE_KEYWORD);
 
-AWAIT_KEYWORD: 'ЖДАТЬ' | 'AWAIT';
+// P3-1: сам AWAIT_KEYWORD теперь объявлен в default mode (одно правило на
+// все режимы — ANTLR не даёт дублировать имя), здесь только алиас, как у TRUE/FALSE.
+Async_AWAIT_KEYWORD: AWAIT_KEYWORD -> type(AWAIT_KEYWORD);
 
 // всегда в конце мода
 Async_IDENTIFIER: IDENTIFIER -> type(IDENTIFIER);

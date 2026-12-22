@@ -58,17 +58,36 @@ public static class TypeText
 
     /// <summary>Record как <see cref="RecordType.ToString"/>, но с учётом
     /// <see cref="Format(Type, string?)"/> (локальный модуль без префикса).</summary>
-    private static string FormatRecord(RecordType r, string? localModule)
+    internal static string FormatRecord(RecordType r, string? localModule)
     {
         var name = RecordName(r.Name, localModule);
         // P2-10: инстанс generic-Record'а печатается аргументами (`Pair<Число>`).
         if (r.TypeArgs is { Count: > 0 } typeArgs)
             return $"{name}<{string.Join(", ", typeArgs.Select(a => Format(a, localModule)))}>";
         if (DerivedRecords.IsDerivedName(r.Name)) return name;
-        var fields = string.Join(", ",
-            r.Fields.Select(f => $"{f.Name}: {Format(f.Type, localModule)}"));
-        return $"{name}{{{fields}}}";
+
+        // P1-3b: самоссылающийся Record (`Record Узел(Следующий: Узел)`) в
+        // fixpoint'е полей собирается послойно (см. SemanticAnalyzer, фаза C):
+        // тип поля указывает на снапшот предыдущей итерации. Если печатать поля
+        // вложенных снапшотов, текст типа разворачивается на глубину
+        // `records.Count + 2`. Поэтому Record, уже печатаемый выше по стеку,
+        // показывается одним именем: `Узел{Значение: Число, Следующий: Узел | Неопределено}`.
+        _printing ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!_printing.Add(r.Name)) return name;
+        try
+        {
+            var fields = string.Join(", ",
+                r.Fields.Select(f => $"{f.Name}: {Format(f.Type, localModule)}"));
+            return $"{name}{{{fields}}}";
+        }
+        finally
+        {
+            _printing.Remove(r.Name);
+        }
     }
+
+    /// <summary>Record'ы в процессе печати (P1-3b) — для обрыва рекурсии.</summary>
+    [ThreadStatic] private static HashSet<string>? _printing;
 
     /// <summary>
     /// Имя Record'а для показа: префикс текущего модуля снимается

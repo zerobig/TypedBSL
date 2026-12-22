@@ -408,4 +408,38 @@ public class MatchTests
             d.Severity == DiagnosticSeverity.Error &&
             d.Message.Contains("Недостижимый"));
     }
+
+    // ───────────── P2-2y: платформенные типы в pattern'ах ─────────────
+
+    [Fact]
+    public void Platform_Type_Patterns_Compile_To_TypeOf_Comparison()
+    {
+        // Раньше pattern допускал только Record/primitive: `Когда Запрос => …`
+        // давало «Pattern 'Запрос' должен быть Record или primitive-типом».
+        var code = RunCode("""
+        Функция Ф(X: Запрос | Массив): Число
+            Возврат Выбор X
+                Когда Запрос => 1
+                Когда Массив => 2
+            КонецВыбора;
+        КонецФункции
+        """);
+        Assert.Contains("ТипЗнч(X) = Тип(\"Запрос\")", code);
+        Assert.Contains("ТипЗнч(X) = Тип(\"Массив\")", code);
+    }
+
+    [Fact]
+    public void Platform_Reference_Type_Pattern_Is_Ok()
+    {
+        // Платформенный тип с точкой (`СправочникСсылка.X`) — тот же путь.
+        var diags = Analyze("""
+        Функция Ф(X: СправочникСсылка.Номенклатура | Число): Число
+            Возврат Выбор X
+                Когда СправочникСсылка.Номенклатура => 1
+                Когда Число => 2
+            КонецВыбора;
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+    }
 }

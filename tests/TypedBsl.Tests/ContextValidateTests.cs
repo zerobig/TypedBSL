@@ -147,8 +147,9 @@ public class ContextValidateTests
     [Fact]
     public void Wait_In_ServerNoContext_Is_Error()
     {
-        // Ждать — только в Асинх-методах (это ограничение bsl-parser:
-        // AWAIT_KEYWORD определён в ASYNC_MODE, активируется ключом Асинх).
+        // Ждать запрещён в no-context контекстах (нет асинхронного выполнения).
+        // Синтаксис `Ждать` разбирается в любом методе (P3-1: AWAIT_KEYWORD
+        // есть и в default mode), а вне `Асинх` даёт отдельную диагностику.
         var diags = Run("""
     &НаСервереБезКонтекста
     Асинх Процедура Тест()
@@ -265,5 +266,39 @@ public class ContextValidateTests
         КонецПроцедуры
         """);
         Assert.Equal(2, diags.Count(d => d.Message.Contains("'Ждать' не поддерживается")));
+    }
+
+    // ───────────── P3-1: `Ждать` вне `Асинх` ─────────────
+
+    [Fact]
+    public void Wait_In_Sync_Method_Is_Error()
+    {
+        // Раньше `ЖДАТЬ` вне `АСИНХ` вообще не был ключевым словом лексера
+        // (AWAIT_KEYWORD жил только в ASYNC_MODE): код не разбирался, и
+        // выдавалось «Пропущен символ ';' между операторами».
+        var diags = Run("""
+        &НаСервере
+        Функция Ф(): Число
+            Р = Ждать Метод();
+            Возврат Р;
+        КонецФункции
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error &&
+            d.Message.Contains("'Ждать' допустим только в 'Асинх' методе"));
+    }
+
+    [Fact]
+    public void Wait_In_Async_Method_No_Async_Error()
+    {
+        var diags = Run("""
+        &НаСервере
+        Асинх Функция Ф(): Число
+            Р = Ждать Метод();
+            Возврат Р;
+        КонецФункции
+        """);
+        Assert.DoesNotContain(diags,
+            d => d.Message.Contains("'Ждать' допустим только в 'Асинх' методе"));
     }
 }

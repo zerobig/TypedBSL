@@ -957,7 +957,23 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
     public override AstNode? VisitTypeExprSimple(BSLParser.TypeExprSimpleContext context)
     {
         var span = SpanOf(context);
+        if (context.QUESTION() is not { } question)
+            return VisitTypeExprCore(context, span);
 
+        // P3-14: `T?` → `T | Неопределено` (сахар разворачивается здесь, в AST —
+        // дальше работает обычный union: резолв, совместимость, narrowing).
+        var coreSpan = new SourceSpan(span.Line, span.Column,
+            question.Symbol.Line, question.Symbol.Column);
+        if (VisitTypeExprCore(context, coreSpan) is not { } core) return null;
+        return new UnionTypeRef(span, new TypeRef[]
+        {
+            core,
+            new NamedTypeRef(SpanOf(question.Symbol), new QualifiedName(new[] { "Неопределено" })),
+        });
+    }
+
+    private TypeRef? VisitTypeExprCore(BSLParser.TypeExprSimpleContext context, SourceSpan span)
+    {
         // (T1, T2) => R   /   () => R
         // ARROW — дискриминатор между функциональным типом и голыми скобками.
         if (context.ARROW() is not null)
@@ -977,7 +993,7 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
         if (context.LPAREN() is not null)
         {
             if (context.typeExpr() is not { } inner) return null;
-            return Visit(inner);
+            return Visit(inner) as TypeRef;
         }
 
         // { f: T, ... }

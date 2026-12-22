@@ -48,7 +48,7 @@ Notes по версиям — файлы `vX.Y.Z-beta.md` в этой папке
 
 ## Ограничения
 
-Полный список — в [docs/limitations.md](../../docs/limitations.md). Новое:
+Полный список — в [docs/limitations.md](../limitations.md). Новое:
 ```
 
 ## Чек-лист релиза

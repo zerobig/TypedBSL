@@ -38,3 +38,8 @@ src/**/Grammar/antlr4.Core/
 generated/
 publish/
 out/
+
+# Сайт документации (VitePress, docs/)
+docs/node_modules/
+docs/.vitepress/cache/
+docs/.vitepress/dist/

@@ -1,12 +1,18 @@
-name: Deploy Playground
+name: Deploy Pages
+
+# Сайт GitHub Pages у репозитория один: playground в корне (/TypedBSL/) и
+# руководство в /TypedBSL/guide/. Поэтому оба сайта собираются в одном workflow
+# и публикуются одним артефактом: изменение документации тоже пересобирает
+# playground, иначе деплой затёр бы его.
 
 on:
   push:
     branches: [main]
     paths:
+      - 'docs/**'
       - 'src/TypedBsl.Playground/**'
       - 'src/TypedBsl.Compiler/**'
-      - '.github/workflows/playground.yml'
+      - '.github/workflows/pages.yml'
   workflow_dispatch:
 
 permissions:
@@ -19,7 +25,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
+  playground:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -70,17 +76,70 @@ jobs:
 
           cp "$WWWROOT/index.html" "$WWWROOT/404.html"
           touch "$WWWROOT/.nojekyll"
-                    
-      - uses: actions/upload-pages-artifact@v3
+
+      - uses: actions/upload-artifact@v4
         with:
+          name: site-playground
           path: ${{ env.WWWROOT }}
+          include-hidden-files: true
+          if-no-files-found: error
+
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: docs/package-lock.json
+
+      - name: Install docs dependencies
+        working-directory: docs
+        run: npm ci
+
+      # Сборка VitePress проверяет и битые ссылки (ignoreDeadLinks: false),
+      # поэтому расхождение в руководстве валит workflow.
+      - name: Build docs site
+        working-directory: docs
+        run: npm run docs:build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site-docs
+          path: docs/.vitepress/dist
+          if-no-files-found: error
 
   deploy:
-    needs: build
+    needs: [playground, docs]
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Download playground site
+        uses: actions/download-artifact@v4
+        with:
+          name: site-playground
+          path: site
+
+      - name: Download docs site
+        uses: actions/download-artifact@v4
+        with:
+          name: site-docs
+          path: site/guide
+
+      - name: Show combined site
+        run: |
+          echo "=== site/ ==="
+          ls -la site | head -30
+          echo "=== site/guide/ ==="
+          ls -la site/guide | head -30
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
       - id: deployment
         uses: actions/deploy-pages@v4

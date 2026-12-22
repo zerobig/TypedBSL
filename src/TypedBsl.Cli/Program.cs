@@ -390,8 +390,9 @@ static void PrintHelp()
     Console.WriteLine("                        В режиме проекта kind берётся из манифеста/control comment.");
     Console.WriteLine("  --no-directives       Не выводить &НаКлиенте/&НаСервере (только один файл)");
     Console.WriteLine("  --strict              Считать несовпадение типов ошибкой (по умолчанию: предупреждение)");
-    Console.WriteLine("  --lint                Включить проверки корректности (неиспользуемые параметры типов,");
-    Console.WriteLine("                        функция без типа возврата, объявленный возврат без 'Возврат')");
+    Console.WriteLine("  --lint                Включить проверки корректности (функция без типа возврата,");
+    Console.WriteLine("                        объявленный возврат без 'Возврат', недостижимый код, X = X,");
+    Console.WriteLine("                        пустой 'Исключение' и др.; реестр — docs/lint-rules.md)");
     Console.WriteLine("  --tree                Напечатать дерево разбора ANTLR (отладка, только один файл)");
     Console.WriteLine("  --tokens              Напечатать токены лексера (отладка, только один файл)");
     Console.WriteLine("  --diagnostics-only    Напечатать диагностики и выйти");

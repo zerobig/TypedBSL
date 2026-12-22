@@ -24,6 +24,11 @@ public sealed partial class SemanticAnalyzer
     //   4. Break/Continue outside loop — 'Прервать'/'Продолжить' вне цикла.
     //   5. Unreachable code            — код после терминатора в том же блоке.
     //   6. Missing return value       — Функция без 'Возврат X' (вернёт 'Неопределено').
+    //   7–13. Code smells по узлам AST — SemanticAnalyzer.LintSmells.cs:
+    //         constant condition, self-assign, self-compare, empty exception,
+    //         double negation, lonely if, useless return.
+    //
+    // Реестр правил (реализованные + пул идей): docs/lint-rules.md.
 
     /// <summary>Правила корректности на уровне функции. Вызывается из CheckFunction
     /// после проверки тела — <paramref name="returnType"/> уже резолвнут.</summary>
@@ -34,6 +39,7 @@ public sealed partial class SemanticAnalyzer
         CheckMissingReturn(f, returnType);
         CheckMissingReturnValue(f);
         CheckFlowRules(f.Body);
+        CheckCodeSmells(f);
     }
 
     // ───────────── Правило 1: неиспользуемый generic-параметр ─────────────

@@ -1,0 +1,112 @@
+# Правила линтера TypedBSL (`--lint`)
+
+Реестр: что уже реализовано, что в пуле идей и откуда взяты аналоги.
+
+Актуально на: **v0.6.0-beta**.
+
+## Как устроено
+
+- Включается флагом `--lint` (CLI, single-file и project-режим) и
+  `CompilationPipeline.CreateWithLint()`. В LSP пока не включается (P4-14).
+- Реализация: `src/TypedBsl.Compiler/Semantics/Analysis/SemanticAnalyzer.Lint.cs`
+  (правила 1–6: возвраты, generic-параметры, циклы, недостижимый код) и
+  `SemanticAnalyzer.LintSmells.cs` (правила 7+: code smells по узлам AST, обход
+  через `AstQuery.ChildrenOf`).
+- Тесты: `tests/TypedBsl.Tests/LintRulesTests.cs`, `ReturnFlowTests.cs`.
+- Реестр ведётся вручную: новое правило = строка здесь + тест + обновлённое
+  описание `--lint` в `README.md`.
+
+## Модель severity
+
+| Severity | Когда применять | Пример |
+|---|---|---|
+| Error | гарантированный баг, нарушение soundness | `Функция` объявляет `: Число`, но `Возврат` нет |
+| TypeErrorOrWarn | типизация: Warning, в `--strict` — Error | (lint-правила пока не используют, см. P4-14a) |
+| Warning | code smell, не блокер | `X = X;`, пустой `Исключение` |
+
+## Реализованные правила
+
+| # | Правило | Severity | Что ловит | Аналоги |
+|---|---|---|---|---|
+| 1 | Неиспользуемый generic-параметр | Warning | `Функция А<Б>()` — `<Б>` не встречается в сигнатуре | — |
+| 2 | Функция без типа возврата | Warning | `Функция А() … КонецФункции` без `: Тип` | ESLint `noImplicitAny` (по духу) |
+| 3 | Объявлен возврат, но нет `Возврат` | Error | `Функция А(): Число КонецФункции`, не все пути возвращают | BSL LS `AllFunctionPathMustHaveReturn` |
+| 4 | `Прервать`/`Продолжить` вне цикла | Error | рантайм-ошибка в 1С | — |
+| 5 | Недостижимый код | Warning | оператор после `Возврат`/`ВызватьИсключение`/`Прервать`/`Продолжить` в том же блоке | ESLint `no-unreachable`; BSL LS `UnreachableCode` |
+| 6 | Функция без `Возврат X` | Warning | `Функция` без `Возврат <значение>` (вернёт `Неопределено`) | BSL LS `FunctionShouldHaveReturn` |
+| 7 | Константное условие | Warning | `Если Истина`/`Если Ложь`, `ИначеЕсли Истина`, `?(Истина, …)`, `Пока Ложь`, `Пока Истина` без выхода из цикла | ESLint `no-constant-condition` |
+| 8 | Присваивание самому себе | Warning | `X = X;` | ESLint `no-self-assign`; BSL LS `SelfAssign` |
+| 9 | Сравнение с самим собой | Warning | `Если X = X Тогда`, `X <> X`, `X < X` | ESLint `no-self-compare`; PVS-Studio V3001; BSL LS `IdenticalExpressions` |
+| 10 | Пустой обработчик исключения | Warning | `Попытка … Исключение КонецПопытки;` | BSL LS `EmptyCodeBlock`; стандарт 1С «Обработка исключений» |
+| 11 | Двойное отрицание | Warning | `Не (Не X)` (грамматика допускает один `Не`, поэтому только со скобками) | BSL LS `DoubleNegatives` |
+| 12 | Вложенный `Если` в `Иначе` | Warning | `Иначе` + единственный оператор `Если` вместо `ИначеЕсли` | ESLint `no-lonely-if` |
+| 13 | Лишний `Возврат` в конце процедуры | Warning | `… Возврат; КонецПроцедуры` | ESLint `no-useless-return` |
+
+Правило 7 для циклов сознательно мягче ESLint: `Пока Истина Цикл … Прервать;
+КонецЦикла;` — обычный в 1С паттерн, Warning выдаётся только если выхода из цикла
+нет вовсе (`Прервать` этого цикла, `Возврат`, `ВызватьИсключение`; `Возврат` внутри
+лямбды выходом не считается).
+
+## Пул идей
+
+Порядок — по отношению «польза / ложные срабатывания». Проверки, которых нет в
+BSL Language Server (или которые есть только в ESLint / PVS-Studio), помечены
+**[T]** — повод для нового синтаксиса TypedBSL.
+
+### A. Надёжность (высокий приоритет, кандидаты на ближайшие итерации)
+
+| Правило | Что ловит | Аналоги |
+|---|---|---|
+| Дублирующееся условие | `Если X Тогда … ИначеЕсли X Тогда …` | ESLint `no-dupe-else-if`; BSL LS `IfElseDuplicatedCondition` |
+| Одинаковые ветки | `Если X Тогда A; Иначе A;` | PVS-Studio V3004; BSL LS `IfElseDuplicatedCodeBlock` |
+| Лишнее сравнение с `Неопределено` | `X: Число` (в типе нет `Неопределено`) → `Если X = Неопределено Тогда` всегда ложь **[T]** | `@typescript-eslint/no-unnecessary-condition` |
+| `ЭтоТипЗнч` по точному типу | `X: Число` → `ЭтоТипЗнч(X, Число)` всегда истина **[T]** | `@typescript-eslint/no-unnecessary-condition` |
+| Дублирующаяся альтернатива union / or-pattern | `Число \| Число`, `Когда A \| A` **[T]** | — |
+| `Формат` / `СтрШаблон`: аргументы vs шаблон | `Формат("%1 %2", А)` — не хватает аргумента | PVS-Studio V3025; BSL LS `IncorrectUseOfStrTemplate` |
+| `Попытка … Исключение` без обработки ошибки | тело `Исключение` не обращается к `ОписаниеОшибки()` / `ИнформацияОбОшибке()` и не пробрасывает `ВызватьИсключение` | стандарт 1С «Обработка исключений» |
+| Неиспользуемая локальная переменная / параметр / локальный метод (отложено) | нужен collector идентификаторов: `Shadow` / `NarrowScope`, лямбды, деструктуризация `let`, переменные циклов, строковые ключи `Структура.Вставить("Ключ")` | ESLint `no-unused-vars`; BSL LS `UnusedLocalVariable`, `UnusedParameters`, `UnusedLocalMethod` |
+| Противоречивый guard | `X: A`, затем `ЭтоТипЗнч(X, B)` — сужение невозможно (см. `docs/limitations.md`) **[T]** | — |
+
+### B. Стиль и читаемость (низкий приоритет: шумно на существующем коде 1С)
+
+| Правило | Что ловит | Аналоги |
+|---|---|---|
+| Сравнение с `Истина` / `Ложь` | `Если Флаг = Истина Тогда` | BSL LS `CompareWithBoolean` |
+| Избыточный тернарник | `?(Условие, Истина, Ложь)`, вложенные `?(…)` **[T]** | BSL LS `UselessTernaryOperator`, `NestedTernaryOperator` |
+| Присваивание параметру | `Процедура П(X: Число) X = X + 1;` | ESLint `no-param-reassign`; BSL LS `RewriteMethodParameter` |
+| Пустой блок / лишняя `;` | `Если … Тогда КонецЕсли;` | ESLint `no-empty`; BSL LS `EmptyCodeBlock`, `EmptyStatement` |
+| Магические числа и дубли строк | `44`, `"Документ.Продажа"` × 5 | BSL LS `MagicNumber`, `DuplicateStringLiteral` |
+| `ЭтотОбъект.` в методах объекта | `ЭтотОбъект.Метод()` → `Метод()` | BSL LS `RedundantAccessToObject` |
+| Yoda-условия | `Если 5 = X Тогда` | BSL LS `YodaConditions` |
+| `Перейти` (goto) | метки и переходы | BSL LS `UsingGoto` |
+| Сложность и длина | `CognitiveComplexity` / `CyclomaticComplexity`, `MethodSize`, `NestedStatements`, `TooManyReturns` | ESLint `complexity`, `max-lines-per-function` |
+| Закомментированный код | мёртвые блоки в `//` | BSL LS `CommentedCode` |
+
+### C. Специфика TypedBSL (новый синтаксис)
+
+| Правило | Что ловит | Аналоги |
+|---|---|---|
+| `Выбор`: `Когда _` не последняя | wildcard-ветка делает следующие недостижимыми | ESLint `default-case`, `no-fallthrough` |
+| `Выбор` без `Иначе` и без покрытия union | уже проверяет семантика (exhaustiveness) — линтеру не нужно | — |
+| Лямбда: неиспользуемый параметр | `(X, Y) => X + 1`; соглашение — `_` для игнорируемых **[T]** | ESLint `no-unused-vars` (args) |
+| `let`: неиспользуемая привязка деструктуризации | `let [A, B] = Пары();` — `B` не читается **[T]** | ESLint `no-unused-vars` |
+| Record: поле, которое никогда не читается | объявлено в `record`, пишется, но не читается **[T]** | — |
+| Record: `расширить` без новых полей/методов | `Расширить<A>` с тем же набором **[T]** | — |
+| Generic: параметр, который не выводится | `Функция Ф<T>(): T` — вызов требует явного `<T>` | — |
+| `Асинх`: `Ждать` в не-асинх контексте | правила появятся вместе с P3-2 | — |
+
+### D. Вне области линтера компилятора
+
+Проверки метаданных, форм, запросов, структуры модуля и форматирования — это
+BSL Language Server (`Query*`, `NonStandardRegion`, `MissingSpace`, …), АПК и
+EDT v8-code-style. См. также `docs/limitations.md`.
+
+## Источники
+
+- Стандарты разработки 1С и реестр диагностик (BSL LS, АПК, EDT v8-code-style):
+  <https://v8std.ru/>.
+- Диагностики BSL Language Server:
+  <https://github.com/1c-syntax/bsl-language-server/tree/develop/docs/diagnostics>.
+- ESLint: <https://eslint.org/docs/latest/rules/>,
+  `@typescript-eslint`: <https://typescript-eslint.io/rules/>.
+- PVS-Studio: <https://pvs-studio.com/en/docs/warnings/>.

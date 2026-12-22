@@ -234,4 +234,262 @@ public class LintRulesTests
         """);
         Assert.DoesNotContain(diags, d => d.Message.Contains("Недостижимый код"));
     }
+
+    // ───────────── Правило 7: константное условие ─────────────
+
+    [Fact]
+    public void If_With_True_Literal_Is_Warning()
+    {
+        var diags = Analyze("""
+        Функция F(): Число
+            Если Истина Тогда
+                Возврат 1;
+            КонецЕсли;
+            Возврат 0;
+        КонецФункции
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Message.Contains("всегда истинно"));
+    }
+
+    [Fact]
+    public void If_With_False_Literal_Is_Warning()
+    {
+        var diags = Analyze("""
+        Функция F(): Число
+            Если Ложь Тогда
+                Возврат 1;
+            КонецЕсли;
+            Возврат 0;
+        КонецФункции
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Message.Contains("всегда ложно"));
+    }
+
+    [Fact]
+    public void ElseIf_With_True_Literal_Is_Warning()
+    {
+        var diags = Analyze("""
+        Функция F(X: Булево): Число
+            Если X Тогда
+                Возврат 1;
+            ИначеЕсли Истина Тогда
+                Возврат 2;
+            КонецЕсли;
+            Возврат 0;
+        КонецФункции
+        """);
+        Assert.Contains(diags, d => d.Message.Contains("всегда истинно"));
+    }
+
+    [Fact]
+    public void Ternary_With_True_Literal_Is_Warning()
+    {
+        // Тернарный оператор 1С: ?(Условие, Тогда, Иначе).
+        var diags = Analyze("""
+        Функция F(): Число
+            Возврат ?(Истина, 1, 2);
+        КонецФункции
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Message.Contains("всегда истинно"));
+    }
+
+    [Fact]
+    public void While_True_With_Break_No_Constant_Condition_Warning()
+    {
+        // `Пока Истина … Прервать;` — обычный в 1С паттерн, не ругаемся.
+        var diags = Analyze("""
+        Функция F(): Число
+            Пока Истина Цикл
+                Прервать;
+            КонецЦикла;
+            Возврат 0;
+        КонецФункции
+        """);
+        Assert.DoesNotContain(diags, d => d.Message.Contains("Условие цикла"));
+    }
+
+    [Fact]
+    public void While_True_Without_Exit_Is_Warning()
+    {
+        var diags = Analyze("""
+        Функция F(): Число
+            Пока Истина Цикл
+                Сообщить("шаг");
+            КонецЦикла;
+            Возврат 0;
+        КонецФункции
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Message.Contains("цикл не завершится"));
+    }
+
+    [Fact]
+    public void While_False_Is_Warning()
+    {
+        var diags = Analyze("""
+        Функция F(): Число
+            Пока Ложь Цикл
+                Прервать;
+            КонецЦикла;
+            Возврат 0;
+        КонецФункции
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Message.Contains("цикл никогда не выполнится"));
+    }
+
+    // ───────────── Правила 8–9: самосравнение ─────────────
+
+    [Fact]
+    public void Self_Assignment_Is_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П(X: Число)
+            X = X;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Message.Contains("самой себе"));
+    }
+
+    [Fact]
+    public void Self_Comparison_Is_Warning()
+    {
+        var diags = Analyze("""
+        Функция F(X: Число): Число
+            Если X = X Тогда
+                Возврат 1;
+            КонецЕсли;
+            Возврат 0;
+        КонецФункции
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Message.Contains("с самим собой"));
+    }
+
+    // ───────────── Правило 10: пустой обработчик исключения ─────────────
+
+    [Fact]
+    public void Empty_Except_Handler_Is_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П()
+            Попытка
+                Сообщить("а");
+            Исключение
+            КонецПопытки;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Message.Contains("Пустой обработчик исключения"));
+    }
+
+    [Fact]
+    public void Non_Empty_Except_Handler_No_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П()
+            Попытка
+                Сообщить("а");
+            Исключение
+                Сообщить(ОписаниеОшибки());
+            КонецПопытки;
+        КонецПроцедуры
+        """);
+        Assert.DoesNotContain(diags, d => d.Message.Contains("Пустой обработчик исключения"));
+    }
+
+    // ───────────── Правило 11: двойное отрицание ─────────────
+
+    [Fact]
+    public void Double_Negation_Is_Warning()
+    {
+        // Грамматика допускает только один `Не` перед операндом, поэтому
+        // двойное отрицание выражается скобками: `Не (Не X)`.
+        var diags = Analyze("""
+        Функция F(X: Булево): Булево
+            Возврат Не (Не X);
+        КонецФункции
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Message.Contains("Двойное отрицание"));
+    }
+
+    // ───────────── Правило 12: вложенный Если в Иначе ─────────────
+
+    [Fact]
+    public void Nested_If_In_Else_Is_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П(X: Число)
+            Если X > 0 Тогда
+                Сообщить("+");
+            Иначе
+                Если X < 0 Тогда
+                    Сообщить("-");
+                КонецЕсли;
+            КонецЕсли;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Message.Contains("Вложенный 'Если'"));
+    }
+
+    [Fact]
+    public void ElseIf_Chain_No_Lonely_If_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П(X: Число)
+            Если X > 0 Тогда
+                Сообщить("+");
+            ИначеЕсли X < 0 Тогда
+                Сообщить("-");
+            КонецЕсли;
+        КонецПроцедуры
+        """);
+        Assert.DoesNotContain(diags, d => d.Message.Contains("Вложенный 'Если'"));
+    }
+
+    // ───────────── Правило 13: лишний Возврат в конце процедуры ─────────────
+
+    [Fact]
+    public void Useless_Return_At_End_Of_Procedure_Is_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П()
+            Сообщить("а");
+            Возврат;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Message.Contains("Лишний 'Возврат'"));
+    }
+
+    [Fact]
+    public void Return_In_Middle_Of_Procedure_No_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П(X: Число)
+            Если X > 0 Тогда
+                Возврат;
+            КонецЕсли;
+            Сообщить(X);
+        КонецПроцедуры
+        """);
+        Assert.DoesNotContain(diags, d => d.Message.Contains("Лишний 'Возврат'"));
+    }
 }

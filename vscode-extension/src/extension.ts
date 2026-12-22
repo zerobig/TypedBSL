@@ -6,6 +6,13 @@ import {
     ServerOptions,
     TransportKind,
 } from 'vscode-languageclient/node';
+import {
+    bsldocInsertionLine,
+    buildBsldocSnippet,
+    findMethodDeclaration,
+    hasBsldocAbove,
+    parseSignature,
+} from './bsldocTemplate';
 
 let client: LanguageClient | undefined;
 
@@ -49,6 +56,15 @@ function strictTypeChecks(): boolean {
         .get<boolean>('strict', true);
 }
 
+/// Настройка `typedbsl.lint`: lint-правила (как `--lint` в CLI). По умолчанию
+/// включены — сервер считает линтер вторым заходом в отдельном потоке, поверх
+/// диагностик синтаксиса и типов, поэтому их появление не задерживается.
+function lintEnabled(): boolean {
+    return vscode.workspace
+        .getConfiguration('typedbsl')
+        .get<boolean>('lint', true);
+}
+
 export function activate(context: vscode.ExtensionContext): void {
     // Self-contained сервер: бинарник лежит в bin/<rid>/, .NET Runtime не требуется.
     const serverOptions: ServerOptions = {
@@ -64,6 +80,7 @@ export function activate(context: vscode.ExtensionContext): void {
         initializationOptions: () => ({
             inlayHints: { variableTypes: inlayVariableTypes() },
             strict: strictTypeChecks(),
+            lint: lintEnabled(),
         }),
         synchronize: {
             // Диагностики/hover/completion — через LSP-запросы, не через
@@ -96,18 +113,25 @@ export function activate(context: vscode.ExtensionContext): void {
         )
     );
 
+    // Команда «TypedBSL: вставить шаблон bsldoc» (std453) над объявлением метода.
+    context.subscriptions.push(
+        vscode.commands.registerCommand('typedbsl.insertBsldoc', () => insertBsldoc())
+    );
+
     // Живое изменение настроек: пересылаем серверу
     // workspace/didChangeConfiguration (формат DidChangeConfigurationParams).
     // Уже показанные подсказки обновятся при следующей правке/прокрутке.
     context.subscriptions.push(
         vscode.workspace.onDidChangeConfiguration((e) => {
             if (!e.affectsConfiguration('typedbsl.inlayHints.variableTypes')
-                && !e.affectsConfiguration('typedbsl.strict')) return;
+                && !e.affectsConfiguration('typedbsl.strict')
+                && !e.affectsConfiguration('typedbsl.lint')) return;
             client?.sendNotification('workspace/didChangeConfiguration', {
                 settings: {
                     typedbsl: {
                         inlayHints: { variableTypes: inlayVariableTypes() },
                         strict: strictTypeChecks(),
+                        lint: lintEnabled(),
                     },
                 },
             }).catch(() => {
@@ -119,6 +143,42 @@ export function activate(context: vscode.ExtensionContext): void {
     // Не await: activate() не может быть async. LanguageClient сам
     // делает handshake, hover/completion ждут готовности.
     client.start();
+}
+
+// ───────────── Команда «вставить шаблон bsldoc» (std453) ─────────────
+
+/// Команда `typedbsl.insertBsldoc`: вставить над объявлением метода шаблон
+/// bsldoc (std453) — описание, «Параметры:», «Возвращаемое значение:». Разбор
+/// объявления и текст шаблона — в `bsldocTemplate.ts` (чистые функции, без
+/// зависимости от API VS Code).
+async function insertBsldoc(): Promise<void> {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor) return;
+    const doc = editor.document;
+
+    const lines: string[] = [];
+    for (let i = 0; i < doc.lineCount; i++) lines.push(doc.lineAt(i).text);
+
+    const found = findMethodDeclaration(lines, editor.selection.active.line);
+    if (!found) {
+        vscode.window.showInformationMessage(
+            'TypedBSL: под курсором нет объявления функции или процедуры.');
+        return;
+    }
+    if (hasBsldocAbove(lines, found.line)) {
+        vscode.window.showInformationMessage(
+            'TypedBSL: у метода уже есть комментарий bsldoc.');
+        return;
+    }
+
+    const sig = parseSignature(found.text);
+    if (!sig) return;
+
+    const insertAt = bsldocInsertionLine(lines, found.line);
+    const indent = /^\s*/.exec(lines[found.line])?.[0] ?? '';
+    await editor.insertSnippet(
+        new vscode.SnippetString(buildBsldocSnippet(indent, sig)),
+        new vscode.Position(insertAt, 0));
 }
 
 export function deactivate(): Thenable<void> | undefined {

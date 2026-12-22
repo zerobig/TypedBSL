@@ -95,7 +95,7 @@ AstBuilder  — дерево разбора → AST (TypedBsl.Compiler.Ast)
 - `Platform/` — платформенные данные 1С из JSON (`platform-types.json`,
   `platform-functions.json`, `platform-overrides.json`): `PlatformTypeRegistry`,
   `PlatformFunctionRegistry`, `PlatformTypeFactory` (шаблон-специализация).
-- `Query/` — запросы для LSP: `TypeInfoProvider` (тип в позиции; `TypeInfoProvider.Navigation.cs` —
+- `Query/` — запросы для LSP: `TypeInfoProvider` (тип в позиции; `lint: true` — отдельный прогон правил линтера для фоновых диагностик LSP; `TypeInfoProvider.Navigation.cs` —
   переход к определению/типу, использования, переименование, иерархия вызовов),
   `NavigationIndex`/`NavigationIndexBuilder` (вхождения имён с целью, по исходному AST),
   `DocumentSymbols` (структура файла), `SelectionRanges`, `InlayHints`, `TypeMembers`

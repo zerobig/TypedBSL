@@ -7,7 +7,12 @@
 ## Как устроено
 
 - Включается флагом `--lint` (CLI, single-file и project-режим) и
-  `CompilationPipeline.CreateWithLint()`. В LSP пока не включается (P4-14).
+  `CompilationPipeline.CreateWithLint()`. В LSP — настройкой `typedbsl.lint`
+  (по умолчанию включено): ошибки синтаксиса и типов публикуются сразу
+  (основной прогон `TypeInfoProvider` без линтера), а линтер считается вторым
+  заходом в отдельном потоке (`AnalysisCache.GetLintDiagnostics` →
+  `TypeInfoProvider` с `lint: true`) и публикуется поверх — объединённым
+  списком. Результат устаревшей версии документа не публикуется.
 - Реализация: `src/TypedBsl.Compiler/Semantics/Analysis/SemanticAnalyzer.Lint.cs`
   (правила 1–6 и 18: возвраты, generic-параметры, циклы, недостижимый код) и
   `SemanticAnalyzer.LintSmells.cs` (правила 7–17 и 19–32: code smells по узлам

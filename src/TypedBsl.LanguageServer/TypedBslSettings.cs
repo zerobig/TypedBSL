@@ -13,6 +13,7 @@ public sealed class TypedBslSettings
 {
     private volatile bool _inlayHintsVariableTypes;
     private volatile bool _strict = true;
+    private volatile bool _lint = true;
 
     /// <summary>
     /// Inlay hint с выведенным типом неявной переменной (<c>X = 5</c> →
@@ -38,6 +39,29 @@ public sealed class TypedBslSettings
         get => _strict;
         set => _strict = value;
     }
+
+    /// <summary>
+    /// Lint-проверки корректности (<c>typedbsl.lint</c>, как <c>--lint</c> в CLI):
+    /// правила 1–33. По умолчанию <c>true</c> — в редакторе линтер работает как
+    /// ESLint: считается вторым заходом в фоне, чтобы не задерживать основные
+    /// диагностики (синтаксис и типы).
+    /// </summary>
+    public bool Lint
+    {
+        get => _lint;
+        set
+        {
+            if (_lint == value) return;
+            _lint = value;
+            LintChanged?.Invoke();
+        }
+    }
+
+    /// <summary>
+    /// Изменилось значение <see cref="Lint"/>: lint-кэш устарел, diagnostics
+    /// нужно переопубликовать (подписан <c>DiagnosticsHandler</c>).
+    /// </summary>
+    public event Action? LintChanged;
 
     /// <summary>Применить настройки из <c>initializationOptions</c> (объект,
     /// пришедший из JSON-RPC, — обычно <see cref="JToken"/>).</summary>
@@ -75,5 +99,8 @@ public sealed class TypedBslSettings
         var strict = section["strict"];
         if (strict is not null && strict.Type == JTokenType.Boolean)
             _strict = strict.Value<bool>();
+        var lint = section["lint"];
+        if (lint is not null && lint.Type == JTokenType.Boolean)
+            Lint = lint.Value<bool>();
     }
 }

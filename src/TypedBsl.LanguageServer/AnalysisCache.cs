@@ -9,12 +9,19 @@ using TypedBsl.Compiler.Semantics.Analysis;
 namespace TypedBsl.LanguageServer;
 
 /// <summary>Кэш <see cref="TypeInfoProvider"/> по (uri, version). При didChange
-/// version меняется — старый entry инвалидируется (lazy пересоздание).</summary>
+/// version меняется — старый entry инвалидируется (lazy пересоздание).
+///
+/// Lint-диагностики кэшируются отдельно (<see cref="GetLintDiagnostics"/>):
+/// линтер считается вторым заходом в фоне, поверх уже опубликованных
+/// диагностик синтаксиса и типов (см. <see cref="DiagnosticsHandler"/>).</summary>
 public sealed class AnalysisCache
 {
     public sealed record Entry(int Version, TypeInfoProvider Provider);
 
     private readonly ConcurrentDictionary<Uri, Entry> _cache = new();
+    private readonly ConcurrentDictionary<Uri, LintEntry> _lintCache = new();
+
+    private sealed record LintEntry(int Version, IReadOnlyList<Diagnostic> Diagnostics);
 
     private readonly Func<string, IReadOnlyCollection<string>?>? _knownNames;
     private readonly Func<bool>? _strict;
@@ -59,8 +66,58 @@ public sealed class AnalysisCache
         return provider;
     }
 
-    public void Invalidate(Uri uri) => _cache.TryRemove(uri, out _);
+    /// <summary>
+    /// Lint-диагностики модуля (правила 1–33) — отдельный прогон
+    /// <see cref="TypeInfoProvider"/> с <c>lint: true</c>: из его диагностик
+    /// берутся только lint-правила (<see cref="LintRuleCodes.IsKnown"/>).
+    /// Кэш по (uri, version): перепубликация diagnostics не пересчитывает
+    /// линтер заново.
+    /// </summary>
+    public IReadOnlyList<Diagnostic> GetLintDiagnostics(
+        Uri uri, DocumentStore.Entry doc, ProjectContext? project)
+    {
+        if (_lintCache.TryGetValue(uri, out var cached) && cached.Version == doc.Version)
+            return cached.Diagnostics;
+
+        if (doc.Ast is null) return Array.Empty<Diagnostic>();
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var provider = new TypeInfoProvider(
+            doc.Ast,
+            strict: _strict?.Invoke() ?? false,
+            project: project,
+            knownPlatformNames: _knownNames,
+            lint: true,
+            sourceText: doc.Source);
+        var diagnostics = provider.Diagnostics
+            .Where(d => LintRuleCodes.IsKnown(d.Code))
+            .ToList();
+        sw.Stop();
+        LspLog.Stage("AnalysisCache", "линтер (фон)", sw.ElapsedMilliseconds,
+            $"версия: {doc.Version}, диагностик: {diagnostics.Count}");
+
+        var entry = new LintEntry(doc.Version, diagnostics);
+        // Гонка двух версий: более свежий результат не перетираем устаревшим.
+        _lintCache.AddOrUpdate(uri, entry,
+            (_, existing) => existing.Version > doc.Version ? existing : entry);
+        return diagnostics;
+    }
+
+    public void Invalidate(Uri uri)
+    {
+        _cache.TryRemove(uri, out _);
+        _lintCache.TryRemove(uri, out _);
+    }
 
     /// <summary>Сбросить весь кэш (didSave — ProjectContext мог измениться).</summary>
-    public void InvalidateAll() => _cache.Clear();
+    public void InvalidateAll()
+    {
+        _cache.Clear();
+        _lintCache.Clear();
+    }
+
+    /// <summary>Сбросить только lint-кэш (переключение <c>typedbsl.lint</c>):
+    /// основной кэш <see cref="TypeInfoProvider"/> остаётся — анализ без линтера
+    /// не пересчитывается.</summary>
+    public void InvalidateLintAll() => _lintCache.Clear();
 }

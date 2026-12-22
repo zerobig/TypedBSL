@@ -47,18 +47,35 @@ public sealed partial class TypeInfoProvider
     /// Документы → [...]). Передаётся из LSP-слоя (KnownPlatformNames).
     /// <c>null</c> — без root completion (как сейчас).
     /// </param>
+    /// <param name="lint">
+    /// Включить lint-правила (<c>--lint</c> в CLI): 1–32 — правила
+    /// <see cref="SemanticAnalyzer"/>, 33 (bsldoc) — <see cref="BsldocLint"/>.
+    /// По умолчанию выключено: LSP считает основной анализ без линтера, а
+    /// линтер запускает вторым заходом в фоне (см. <c>AnalysisCache</c>), чтобы
+    /// ошибки синтаксиса и типов не ждали линтер.
+    /// </param>
+    /// <param name="sourceText">
+    /// Исходник модуля. Нужен правилу 33 (bsldoc): комментарий над объявлением
+    /// есть только в тексте, в AST его нет.
+    /// </param>
     public TypeInfoProvider(
         ModuleAst module,
         bool strict = false,
         ProjectContext? project = null,
         string? dispatcherModuleName = null,
-        Func<string, IReadOnlyCollection<string>?>? knownPlatformNames = null)
+        Func<string, IReadOnlyCollection<string>?>? knownPlatformNames = null,
+        bool lint = false,
+        string? sourceText = null)
     {
         _knownPlatformNames = knownPlatformNames;
         _project = project;
         var passCtx = new PassContext(
             strict, ModuleKind.Server, sourceText: null, project, dispatcherModuleName);
         var diags = new List<Diagnostic>();
+        // Правило 33 (bsldoc) проверяет исходный AST (до QueryPipeline) по
+        // тексту модуля.
+        if (lint && sourceText is not null)
+            diags.AddRange(BsldocLint.Check(module, sourceText));
         var current = module;
         foreach (var pass in QueryPipeline)
         {
@@ -69,7 +86,7 @@ public sealed partial class TypeInfoProvider
         }
         _module = current;
 
-        _analyzer = new SemanticAnalyzer(strict, project, dispatcherModuleName);
+        _analyzer = new SemanticAnalyzer(strict, project, dispatcherModuleName, lint: lint);
         diags.AddRange(_analyzer.Analyze(_module));
         Diagnostics = diags;
     }

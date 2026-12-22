@@ -2,6 +2,7 @@ using TypedBsl.Compiler;
 using TypedBsl.Compiler.Ast;
 using TypedBsl.Compiler.Compilation;
 using TypedBsl.Compiler.Semantics;
+using TypedBsl.Compiler.Semantics.Analysis;
 using Xunit;
 
 public class LintRulesTests
@@ -491,5 +492,263 @@ public class LintRulesTests
         КонецПроцедуры
         """);
         Assert.DoesNotContain(diags, d => d.Message.Contains("Лишний 'Возврат'"));
+    }
+
+    // ───────────── Правило 14: дублирующееся условие ─────────────
+
+    [Fact]
+    public void Duplicate_ElseIf_Condition_Is_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П(X: Число)
+            Если X > 0 Тогда
+                Сообщить("+");
+            ИначеЕсли X > 0 Тогда
+                Сообщить("-");
+            КонецЕсли;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Code == LintRuleCodes.DuplicateCondition);
+    }
+
+    [Fact]
+    public void Duplicate_ElseIf_Condition_Is_Case_Insensitive()
+    {
+        // BSL регистронезависим: `X > 0` и `x > 0` — одно и то же условие.
+        var diags = Analyze("""
+        Процедура П(X: Число)
+            Если X > 0 Тогда
+                Сообщить("+");
+            ИначеЕсли x > 0 Тогда
+                Сообщить("-");
+            КонецЕсли;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d => d.Code == LintRuleCodes.DuplicateCondition);
+    }
+
+    [Fact]
+    public void Distinct_ElseIf_Conditions_No_Duplicate_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П(X: Число)
+            Если X > 0 Тогда
+                Сообщить("+");
+            ИначеЕсли X > 1 Тогда
+                Сообщить("-");
+            КонецЕсли;
+        КонецПроцедуры
+        """);
+        Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.DuplicateCondition);
+    }
+
+    // ───────────── Правило 15: одинаковые ветки Если ─────────────
+
+    [Fact]
+    public void Duplicate_If_Else_Branches_Is_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П(X: Число)
+            Если X > 0 Тогда
+                Сообщить("да");
+            Иначе
+                Сообщить("да");
+            КонецЕсли;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Code == LintRuleCodes.DuplicateBranch);
+    }
+
+    [Fact]
+    public void Duplicate_ElseIf_Branches_Is_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П(X: Число)
+            Если X > 0 Тогда
+                Сообщить(1);
+            ИначеЕсли X < 0 Тогда
+                Сообщить(1);
+            КонецЕсли;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d => d.Code == LintRuleCodes.DuplicateBranch);
+    }
+
+    [Fact]
+    public void Different_If_Branches_No_Duplicate_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П(X: Число)
+            Если X > 0 Тогда
+                Сообщить("да");
+            Иначе
+                Сообщить("нет");
+            КонецЕсли;
+        КонецПроцедуры
+        """);
+        Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.DuplicateBranch);
+    }
+
+    [Fact]
+    public void Empty_If_Branches_No_Duplicate_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П(X: Число)
+            Если X > 0 Тогда
+            Иначе
+            КонецЕсли;
+        КонецПроцедуры
+        """);
+        Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.DuplicateBranch);
+    }
+
+    // ───────────── Правило 16: дублирующаяся альтернатива union-типа ─────────────
+
+    [Fact]
+    public void Duplicate_Union_Alternative_In_Param_Is_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П(X: Число | Число)
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Code == LintRuleCodes.DuplicateAlternative);
+    }
+
+    [Fact]
+    public void Duplicate_Union_Alternative_In_Local_Type_Is_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П()
+            Перем X: Строка | Строка;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d => d.Code == LintRuleCodes.DuplicateAlternative);
+    }
+
+    [Fact]
+    public void Duplicate_Union_Alternative_In_Return_Type_Is_Warning()
+    {
+        var diags = Analyze("""
+        Функция Ф(): Число | Строка | Число
+            Возврат 1;
+        КонецФункции
+        """);
+        Assert.Contains(diags, d => d.Code == LintRuleCodes.DuplicateAlternative);
+    }
+
+    [Fact]
+    public void Distinct_Union_Alternatives_No_Duplicate_Warning()
+    {
+        var diags = Analyze("""
+        Функция Ф(X: Число | Строка): Число | Строка
+            Возврат X;
+        КонецФункции
+        """);
+        Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.DuplicateAlternative);
+    }
+
+    // ───────────── Правило 17: СтрШаблон — плейсхолдеры vs аргументы ─────────────
+
+    [Fact]
+    public void StrTemplate_Missing_Argument_Is_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П()
+            Сообщить(СтрШаблон("%1 %2", "а"));
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Code == LintRuleCodes.StrTemplateArgs);
+    }
+
+    [Fact]
+    public void StrTemplate_Extra_Argument_Is_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П()
+            Сообщить(СтрШаблон("%1", "а", "б"));
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d => d.Code == LintRuleCodes.StrTemplateArgs);
+    }
+
+    [Fact]
+    public void StrTemplate_Matched_Args_No_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П()
+            Сообщить(СтрШаблон("%1 %2", "а", "б"));
+        КонецПроцедуры
+        """);
+        Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.StrTemplateArgs);
+    }
+
+    [Fact]
+    public void StrTemplate_Escaped_Percent_Is_Not_Placeholder()
+    {
+        var diags = Analyze("""
+        Процедура П()
+            Сообщить(СтрШаблон("%% %1", "а"));
+        КонецПроцедуры
+        """);
+        Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.StrTemplateArgs);
+    }
+
+    [Fact]
+    public void StrTemplate_Non_Literal_Template_No_Warning()
+    {
+        // Шаблон-не-литерал не проверяется: его содержимое неизвестно.
+        var diags = Analyze("""
+        Процедура П(Т: Строка)
+            Сообщить(СтрШаблон(Т, "а"));
+        КонецПроцедуры
+        """);
+        Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.StrTemplateArgs);
+    }
+
+    // ───────────── Правило 18: generic-параметр не выводится ─────────────
+
+    [Fact]
+    public void Generic_Param_Only_In_Return_Type_Is_Warning()
+    {
+        var diags = Analyze("""
+        Функция Ф<Т>(): Т
+            ВызватьИсключение "нет";
+        КонецФункции
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Code == LintRuleCodes.UninferableTypeParam &&
+            d.Message.Contains("<Т>"));
+    }
+
+    [Fact]
+    public void Generic_Param_In_Params_No_Uninferable_Warning()
+    {
+        var diags = Analyze("""
+        Функция Ф<Т>(X: Т): Т
+            Возврат X;
+        КонецФункции
+        """);
+        Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.UninferableTypeParam);
+    }
+
+    [Fact]
+    public void Unused_Generic_Param_Is_Not_Uninferable()
+    {
+        // Неиспользуемый параметр — правило 1, а не 18.
+        var diags = Analyze("""
+        Процедура П<Т>()
+        КонецПроцедуры
+        """);
+        Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.UninferableTypeParam);
+        Assert.Contains(diags, d => d.Code == LintRuleCodes.UnusedTypeParam);
     }
 }

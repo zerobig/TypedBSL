@@ -12,7 +12,7 @@ namespace TypedBsl.Compiler.Semantics.Analysis;
 /// </summary>
 public static class LintRuleCodes
 {
-    // Правила 1–6 — SemanticAnalyzer.Lint.cs
+    // Правила 1–6, 18 — SemanticAnalyzer.Lint.cs
     public const string UnusedTypeParam = "unused-type-param";
     public const string MissingReturnAnnotation = "missing-return-annotation";
     public const string MissingReturn = "missing-return";
@@ -21,7 +21,7 @@ public static class LintRuleCodes
     public const string UnreachableCode = "unreachable-code";
     public const string MissingReturnValue = "missing-return-value";
 
-    // Правила 7–13 — SemanticAnalyzer.LintSmells.cs
+    // Правила 7–17 — SemanticAnalyzer.LintSmells.cs
     public const string ConstantCondition = "constant-condition";
     public const string SelfAssign = "self-assign";
     public const string SelfCompare = "self-compare";
@@ -29,6 +29,13 @@ public static class LintRuleCodes
     public const string DoubleNegation = "double-negation";
     public const string LonelyIf = "lonely-if";
     public const string UselessReturn = "useless-return";
+    public const string DuplicateCondition = "duplicate-condition";
+    public const string DuplicateBranch = "duplicate-branch";
+    public const string DuplicateAlternative = "duplicate-alternative";
+    public const string StrTemplateArgs = "str-template-args";
+
+    // Правило 18 — SemanticAnalyzer.Lint.cs
+    public const string UninferableTypeParam = "uninferable-type-param";
 
     /// <summary>Все известные коды (порядок — как в docs/lint-rules.md).</summary>
     public static readonly IReadOnlyList<string> All = new[]
@@ -47,6 +54,11 @@ public static class LintRuleCodes
         DoubleNegation,
         LonelyIf,
         UselessReturn,
+        DuplicateCondition,
+        DuplicateBranch,
+        DuplicateAlternative,
+        StrTemplateArgs,
+        UninferableTypeParam,
     };
 
     /// <summary>

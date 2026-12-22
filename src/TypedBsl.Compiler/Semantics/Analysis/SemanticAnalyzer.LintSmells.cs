@@ -19,6 +19,11 @@ public sealed partial class SemanticAnalyzer
     //  11. Double negation     — `Не (Не X)`. Warning.
     //  12. Lonely if           — `Иначе` + вложенный `Если` вместо `ИначеЕсли`. Warning.
     //  13. Useless return      — `Возврат;` последним оператором процедуры. Warning.
+    //  14. Duplicate condition — условие `ИначеЕсли` повторяет уже проверенное. Warning.
+    //  15. Duplicate branch    — две ветки `Если` с одинаковым кодом. Warning.
+    //  16. Duplicate alternative — `Число | Число` в аннотации типа (union). Warning.
+    //                            Дубль в `Когда A | A` — уже Error семантики.
+    //  17. StrTemplate args    — плейсхолдеры `СтрШаблон` не совпадают с аргументами. Warning.
     //
     // Все правила — code smell (не soundness): типизация их не ловит, поэтому
     // severity всегда Warning, эскалация в --strict не делается.
@@ -27,6 +32,10 @@ public sealed partial class SemanticAnalyzer
     {
         WalkSmells(f.Body);
         CheckUselessReturn(f);
+        // Аннотации сигнатуры в тело не входят — проверяем отдельно.
+        foreach (var p in f.Params) CheckDuplicateUnionAlternatives(p.Type);
+        CheckDuplicateUnionAlternatives(f.ReturnType);
+        foreach (var v in f.LocalVars) CheckDuplicateUnionAlternatives(v.Type);
     }
 
     private void WalkSmells(AstNode node)
@@ -37,6 +46,8 @@ public sealed partial class SemanticAnalyzer
                 CheckConstantCondition(i.Condition);
                 foreach (var (cond, _) in i.ElseIfs) CheckConstantCondition(cond);
                 CheckLonelyIf(i);
+                CheckDuplicateConditions(i);
+                CheckDuplicateBranches(i);
                 break;
 
             case WhileStmtAst w:
@@ -61,6 +72,27 @@ public sealed partial class SemanticAnalyzer
 
             case TryStmtAst t:
                 CheckEmptyExcept(t);
+                break;
+
+            case CallExprAst c:
+                CheckStrTemplateArgs(c);
+                break;
+
+            case VarDeclStmtAst v:
+                CheckDuplicateUnionAlternatives(v.Decl.Type);
+                break;
+
+            case LetStmtAst let:
+                CheckDuplicateUnionAlternatives(let.Type);
+                break;
+
+            case ParamAst p:
+                // Параметры лямбд (параметры функции проверяются в CheckCodeSmells).
+                CheckDuplicateUnionAlternatives(p.Type);
+                break;
+
+            case NewExprAst n:
+                foreach (var ta in n.TypeArgsOrEmpty) CheckDuplicateUnionAlternatives(ta);
                 break;
         }
 
@@ -234,5 +266,175 @@ public sealed partial class SemanticAnalyzer
         if (f.IsFunction || f.Body.Statements.Count == 0) return;
         if (f.Body.Statements[^1] is ReturnStmtAst { Value: null } ret)
             Warn(ret.Span, "Лишний 'Возврат' в конце процедуры.", LintRuleCodes.UselessReturn);
+    }
+
+    // ───────────── Правило 14: дублирующееся условие ─────────────
+
+    /// <summary>
+    /// 14. <c>Если X Тогда … ИначеЕсли X Тогда …</c> — условие ветки
+    /// <c>ИначеЕсли</c> повторяет уже проверенное выше условие: ветка
+    /// недостижима. Сравнение структурное (<see cref="AstFingerprint"/>),
+    /// поэтому ловятся и одинаковые по смыслу выражения с разным регистром
+    /// (<c>X &gt; 0</c> и <c>X&gt;0</c>).
+    /// ESLint: <c>no-dupe-else-if</c>; BSL LS: <c>IfElseDuplicatedCondition</c>.
+    /// </summary>
+    private void CheckDuplicateConditions(IfStmtAst i)
+    {
+        if (i.ElseIfs.Count == 0) return;
+        var seen = new HashSet<string>(StringComparer.Ordinal) { AstFingerprint.Of(i.Condition) };
+        foreach (var (cond, _) in i.ElseIfs)
+        {
+            if (!seen.Add(AstFingerprint.Of(cond)))
+                Warn(cond.Span,
+                    "Условие 'ИначеЕсли' повторяет уже проверенное условие — ветка недостижима.",
+                    LintRuleCodes.DuplicateCondition);
+        }
+    }
+
+    // ───────────── Правило 15: одинаковые ветки Если ─────────────
+
+    /// <summary>
+    /// 15. <c>Если X Тогда A; Иначе A;</c> (и <c>ИначеЕсли</c>) — код веток
+    /// совпадает, значит условие на результат не влияет: ветки стоит объединить
+    /// или это ошибка копипасты. Пустые ветки не сравниваются (их ловит
+    /// правило пустых блоков, в пуле идей). PVS-Studio: V3004;
+    /// BSL LS: <c>IfElseDuplicatedCodeBlock</c>.
+    /// </summary>
+    private void CheckDuplicateBranches(IfStmtAst i)
+    {
+        var branches = new List<(string Kind, BlockStmtAst Body)>(2 + i.ElseIfs.Count)
+        {
+            ("Если", i.ThenBody),
+        };
+        foreach (var (_, body) in i.ElseIfs) branches.Add(("ИначеЕсли", body));
+        if (i.ElseBody is not null) branches.Add(("Иначе", i.ElseBody));
+
+        for (var j = 1; j < branches.Count; j++)
+        {
+            var (kind, body) = branches[j];
+            if (body.Statements.Count == 0) continue;
+            var key = AstFingerprint.Of(body);
+            for (var k = 0; k < j; k++)
+            {
+                var (prevKind, prevBody) = branches[k];
+                if (prevBody.Statements.Count == 0) continue;
+                if (!string.Equals(AstFingerprint.Of(prevBody), key, StringComparison.Ordinal))
+                    continue;
+                var span = body.Span == SourceSpan.None ? i.Span : body.Span;
+                Warn(span,
+                    $"Ветка '{kind}' повторяет ветку '{prevKind}' — одинаковый код в разных ветках.",
+                    LintRuleCodes.DuplicateBranch);
+                break;
+            }
+        }
+    }
+
+    // ───────────── Правило 16: дублирующаяся альтернатива ─────────────
+
+    /// <summary>
+    /// 16. <c>Число | Число</c> в аннотации типа — альтернатива повторяется:
+    /// <c>UnionType.Normalize</c> молча выбрасывает дубль, поэтому тип не ломается,
+    /// но исходник читается хуже и обычно означает опечатку копипасты.
+    /// Дубль в or-паттерне (<c>Когда A | A</c>) проверять не нужно — это уже
+    /// Error семантики («Недостижимый паттерн/литерал»).
+    /// Сравнение структурное (<see cref="AstFingerprint"/>): <c>Число | число</c> —
+    /// дубль (BSL регистронезависим).
+    ///
+    /// Обходит <see cref="TypeRef"/>-дерево (оно не входит в
+    /// <see cref="AstQuery.ChildrenOf"/>): <c>Перем X: Число | Число</c>,
+    /// <c>Функция Ф(А: Строка | Строка)</c>, <c>Новый Массив&lt;Число | Число&gt;()</c>.
+    /// </summary>
+    private void CheckDuplicateUnionAlternatives(TypeRef? typeRef)
+    {
+        switch (typeRef)
+        {
+            case UnionTypeRef u:
+                CheckUnionAlternatives(u);
+                foreach (var alt in u.Alternatives) CheckDuplicateUnionAlternatives(alt);
+                break;
+
+            case NamedTypeRef n:
+                foreach (var ta in n.TypeArgsOrEmpty) CheckDuplicateUnionAlternatives(ta);
+                break;
+
+            case FunctionTypeRef f:
+                foreach (var p in f.Parameters) CheckDuplicateUnionAlternatives(p);
+                CheckDuplicateUnionAlternatives(f.Return);
+                break;
+
+            case StructTypeRef s:
+                foreach (var v in s.Fields.Values) CheckDuplicateUnionAlternatives(v);
+                break;
+        }
+    }
+
+    private void CheckUnionAlternatives(UnionTypeRef u)
+    {
+        if (u.Alternatives.Count < 2) return;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var alt in u.Alternatives)
+        {
+            if (seen.Add(AstFingerprint.OfType(alt))) continue;
+            var name = alt is NamedTypeRef n ? n.Name.ToString() : "альтернатива";
+            Warn(alt.Span,
+                $"Тип '{name}' повторяется в union-типе — альтернатива избыточна.",
+                LintRuleCodes.DuplicateAlternative);
+        }
+    }
+
+    // ───────────── Правило 17: СтрШаблон — аргументы vs шаблон ─────────────
+
+    /// <summary>
+    /// 17. <c>СтрШаблон("%1 %2", А)</c> — в шаблоне есть <c>%2</c>, а второго
+    /// аргумента нет (1С подставит пустую строку); <c>СтрШаблон("%1", А, Б)</c>
+    /// — лишний аргумент, который в шаблоне не используется. Проверяется только
+    /// литеральный шаблон (первый аргумент — строковый литерал): вычислять
+    /// строки константным сворачиванием линтер не умеет. 1С: <c>%1</c>…<c>%10</c>,
+    /// <c>%%</c> — экранированный процент. PVS-Studio: V3025;
+    /// BSL LS: <c>IncorrectUseOfStrTemplate</c>.
+    /// </summary>
+    private void CheckStrTemplateArgs(CallExprAst call)
+    {
+        if (call.Target is not IdentifierExprAst { Name: var name }) return;
+        if (!name.Equals("СтрШаблон", StringComparison.OrdinalIgnoreCase)
+            && !name.Equals("StrTemplate", StringComparison.OrdinalIgnoreCase)) return;
+        if (call.Arguments.Count == 0) return;
+        if (StringLiteralContent(call.Arguments[0]) is not { } template) return;
+
+        var used = new HashSet<int>();
+        var max = 0;
+        for (var i = 0; i < template.Length; i++)
+        {
+            if (template[i] != '%') continue;
+            // `%%` — экранированный процент, не плейсхолдер.
+            if (i + 1 < template.Length && template[i + 1] == '%')
+            {
+                i++;
+                continue;
+            }
+            var j = i + 1;
+            while (j < template.Length && char.IsAsciiDigit(template[j])) j++;
+            if (j == i + 1) continue;
+            if (int.TryParse(template.AsSpan(i + 1, j - i - 1), out var n) && n is >= 1 and <= 10)
+            {
+                used.Add(n);
+                if (n > max) max = n;
+            }
+            i = j - 1;
+        }
+
+        var passed = call.Arguments.Count - 1;
+        if (max > passed)
+        {
+            Warn(call.Span,
+                $"Шаблон 'СтрШаблон' использует плейсхолдеры до %{max}, а аргументов передано: {passed}.",
+                LintRuleCodes.StrTemplateArgs);
+            return;
+        }
+        if (passed > used.Count)
+            Warn(call.Span,
+                $"В 'СтрШаблон' передано больше аргументов ({passed}), чем плейсхолдеров " +
+                $"в шаблоне ({used.Count}) — лишние не используются.",
+                LintRuleCodes.StrTemplateArgs);
     }
 }

@@ -392,7 +392,8 @@ static void PrintHelp()
     Console.WriteLine("  --strict              Считать несовпадение типов ошибкой (по умолчанию: предупреждение)");
     Console.WriteLine("  --lint                Включить проверки корректности (функция без типа возврата,");
     Console.WriteLine("                        объявленный возврат без 'Возврат', недостижимый код, X = X,");
-    Console.WriteLine("                        пустой 'Исключение' и др.; реестр — docs/lint-rules.md)");
+    Console.WriteLine("                        пустой 'Исключение', дубли условий/веток, СтрШаблон и др.;");
+    Console.WriteLine("                        реестр — docs/lint-rules.md)");
     Console.WriteLine("                        Подавление на месте: // typedbsl-lint-disable-next-line <код>");
     Console.WriteLine("  --tree                Напечатать дерево разбора ANTLR (отладка, только один файл)");
     Console.WriteLine("  --tokens              Напечатать токены лексера (отладка, только один файл)");

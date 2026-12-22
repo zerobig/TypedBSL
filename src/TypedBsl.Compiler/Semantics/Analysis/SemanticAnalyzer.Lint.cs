@@ -24,9 +24,11 @@ public sealed partial class SemanticAnalyzer
     //   4. Break/Continue outside loop — 'Прервать'/'Продолжить' вне цикла.
     //   5. Unreachable code            — код после терминатора в том же блоке.
     //   6. Missing return value       — Функция без 'Возврат X' (вернёт 'Неопределено').
-    //   7–13. Code smells по узлам AST — SemanticAnalyzer.LintSmells.cs:
+    //   7–17. Code smells по узлам AST — SemanticAnalyzer.LintSmells.cs:
     //         constant condition, self-assign, self-compare, empty exception,
-    //         double negation, lonely if, useless return.
+    //         double negation, lonely if, useless return, duplicate condition/
+    //         branch/alternative, СтрШаблон args.
+    //  18. Uninferable type param     — <T> только в типе возврата (вызов не выведет).
     //
     // Реестр правил (реализованные + пул идей): docs/lint-rules.md.
 
@@ -35,6 +37,7 @@ public sealed partial class SemanticAnalyzer
     private void CheckFunctionLint(FuncDeclAst f, Type returnType)
     {
         CheckUnusedTypeParams(f);
+        CheckUninferableTypeParams(f);
         CheckMissingReturnAnnotation(f);
         CheckMissingReturn(f, returnType);
         CheckMissingReturnValue(f);
@@ -60,6 +63,32 @@ public sealed partial class SemanticAnalyzer
                 $"Обобщённый параметр '<{tv}>' объявлен, но не используется " +
                 "в параметрах или типе возврата.",
                 LintRuleCodes.UnusedTypeParam);
+        }
+    }
+
+    // ───────────── Правило 18: generic-параметр не выводится ─────────────
+
+    /// <summary>
+    /// <c>Функция Ф&lt;Т&gt;(): Т</c> — <c>Т</c> встречается только в типе возврата
+    /// (в параметрах его нет), поэтому вывести его из аргументов вызова нельзя:
+    /// подстановка берётся только из фактических аргументов
+    /// (<c>CheckFunctionCallArgs</c>), и результат вызова остаётся с
+    /// неразрешённой type-переменной. Явного синтаксиса <c>Ф&lt;Число&gt;()</c> в
+    /// языке нет — такой generic бесполезен. Severity: Warning.
+    ///
+    /// Не срабатывает, если <c>Т</c> не используется вовсе — это правило 1
+    /// (<see cref="CheckUnusedTypeParams"/>).
+    /// </summary>
+    private void CheckUninferableTypeParams(FuncDeclAst f)
+    {
+        foreach (var tv in f.GenericParamsOrEmpty)
+        {
+            if (f.Params.Any(p => TypeRefUsesTypeVar(p.Type, tv))) continue;
+            if (!TypeRefUsesTypeVar(f.ReturnType, tv)) continue;
+            Warn(f.Span,
+                $"Обобщённый параметр '<{tv}>' встречается только в типе возврата — " +
+                "из аргументов вызова его тип не выводится.",
+                LintRuleCodes.UninferableTypeParam);
         }
     }
 

@@ -231,4 +231,18 @@ public class LintSuppressionTests
         Assert.True(byStar.IsSuppressed(2, LintRuleCodes.SelfAssign));
         Assert.True(byStar.IsSuppressed(2, LintRuleCodes.ConstantCondition));
     }
+
+    // ───────────── коды новых правил (14–18) ─────────────
+
+    [Fact]
+    public void Disable_Next_Line_Suppresses_Str_Template_Args()
+    {
+        var diags = Analyze("""
+        Процедура П()
+            // typedbsl-lint-disable-next-line str-template-args
+            Сообщить(СтрШаблон("%1 %2", "а"));
+        КонецПроцедуры
+        """);
+        Assert.Equal(0, Count(diags, LintRuleCodes.StrTemplateArgs));
+    }
 }

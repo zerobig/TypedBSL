@@ -14,7 +14,7 @@ generics и современным синтаксисом, компилируе�
 
 ## Попробовать сейчас
 
-**[Открыть playground →](https://zerobig.github.io/TypedBSL/)**
+**[Открыть playground →](https://zerobig.github.io/TypedBSL/playground/)**
 
 Интерактивный редактор в браузере: пишите TypedBSL слева, видите сгенерированный
 BSL справа, ошибки компиляции — в реальном времени. Без установки.
@@ -1101,7 +1101,10 @@ Issues и pull requests приветствуются. Перед крупным�
 `npm --prefix docs ci`, затем `npm --prefix docs run docs:build` (результат —
 `docs/.vitepress/dist`), локальный просмотр — `npm --prefix docs run docs:preview`.
 Публикация — workflow [`.github/workflows/pages.yml`](.github/workflows/pages.yml):
-сайт руководства публикуется в `/TypedBSL/guide/`, рядом с playground.
+документация публикуется в корень сайта `/TypedBSL/`, playground — в
+`/TypedBSL/playground/`. В руководстве есть страница
+[Playground](https://zerobig.github.io/TypedBSL/guide/playground) со встроенным
+редактором.
 
 ## Связанные проекты
 

@@ -11,7 +11,7 @@ public sealed class ExampleLoader
     /// <summary>
     /// Загружает пример из wwwroot/examples/{id}.tbsl.
     /// BaseAddress HttpClient'а указывает на BaseUri приложения
-    /// (учитывает /TypedBSL/ при публикации на GitHub Pages).
+    /// (учитывает /TypedBSL/playground/ при публикации на GitHub Pages).
     /// </summary>
     public async Task<string> LoadAsync(string id)
     {

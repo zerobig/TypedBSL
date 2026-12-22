@@ -9,16 +9,21 @@ hero:
     и всё это компилируется в обычный BSL, который работает на штатной платформе.
   actions:
     - theme: brand
+      text: Playground
+      link: /guide/playground
+    - theme: alt
       text: Руководство
       link: /guide/
-    - theme: alt
-      text: Ограничения
-      link: /limitations
     - theme: alt
       text: Исходники на GitHub
       link: https://github.com/zerobig/TypedBSL
 
 features:
+  - title: Попробовать без установки
+    details: >
+      Playground в браузере: пишете TypedBSL слева, видите сгенерированный BSL
+      справа, ошибки компиляции — в реальном времени. Собран в WASM из того же
+      компилятора.
   - title: Задачи из практики 1С
     details: >
       Семь глав «до / после»: конвейеры коллекций вместо вложенных циклов,

@@ -3,9 +3,10 @@ import { defineConfig } from 'vitepress'
 const repo = 'https://github.com/zerobig/TypedBSL'
 
 export default defineConfig({
-  // Сайт живёт на GitHub Pages рядом с playground:
-  // https://zerobig.github.io/TypedBSL/guide/
-  base: '/TypedBSL/guide/',
+  // Документация — корень сайта GitHub Pages; playground (Blazor WASM)
+  // публикуется рядом в /playground/ (см. .github/workflows/pages.yml):
+  // https://zerobig.github.io/TypedBSL/
+  base: '/TypedBSL/',
   lang: 'ru-RU',
   title: 'TypedBSL',
   description:
@@ -26,7 +27,8 @@ export default defineConfig({
 
   themeConfig: {
     nav: [
-      { text: 'Руководство', link: '/guide/', activeMatch: '^/guide/' },
+      { text: 'Руководство', link: '/guide/', activeMatch: '^/guide/(?!playground)' },
+      { text: 'Playground', link: '/guide/playground', activeMatch: '^/guide/playground' },
       { text: 'Ограничения', link: '/limitations', activeMatch: '^/limitations' },
       { text: 'Backlog', link: '/backlog', activeMatch: '^/backlog' },
       { text: 'Демо', link: '/demo/README', activeMatch: '^/demo/' },
@@ -57,6 +59,7 @@ export default defineConfig({
         {
           text: 'Справочно',
           items: [
+            { text: 'Playground', link: '/guide/playground' },
             { text: 'Ограничения', link: '/limitations' },
             { text: 'Backlog', link: '/backlog' },
             { text: 'Демо', link: '/demo/README' },
@@ -69,6 +72,7 @@ export default defineConfig({
           text: 'Документация',
           items: [
             { text: 'Руководство', link: '/guide/' },
+            { text: 'Playground', link: '/guide/playground' },
             { text: 'Ограничения', link: '/limitations' },
             { text: 'Backlog', link: '/backlog' },
             { text: 'Демо', link: '/demo/README' },

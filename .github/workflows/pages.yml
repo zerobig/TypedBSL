@@ -1,9 +1,9 @@
 name: Deploy Pages
 
-# Сайт GitHub Pages у репозитория один: playground в корне (/TypedBSL/) и
-# руководство в /TypedBSL/guide/. Поэтому оба сайта собираются в одном workflow
-# и публикуются одним артефактом: изменение документации тоже пересобирает
-# playground, иначе деплой затёр бы его.
+# Сайт GitHub Pages у репозитория один, поэтому в одном workflow собираются оба
+# приложения и публикуются одним артефактом: документация (VitePress) — в корень
+# /TypedBSL/, playground (Blazor WASM) — в /TypedBSL/playground/. Изменение
+# документации тоже пересобирает playground, иначе деплой затёр бы его.
 
 on:
   push:
@@ -54,8 +54,8 @@ jobs:
 
       - name: Prepare for GitHub Pages
         run: |
-          if [ -f publish/wwwroot/TypedBSL/index.html ]; then
-            WWWROOT=publish/wwwroot/TypedBSL
+          if [ -f publish/wwwroot/TypedBSL/playground/index.html ]; then
+            WWWROOT=publish/wwwroot/TypedBSL/playground
           elif [ -f publish/wwwroot/index.html ]; then
             WWWROOT=publish/wwwroot
           elif [ -f publish/index.html ]; then
@@ -68,14 +68,12 @@ jobs:
           echo "Using WWWROOT=$WWWROOT"
           echo "WWWROOT=$WWWROOT" >> $GITHUB_ENV
 
-          # StaticWebAssetBasePath переносит файлы под /TypedBSL/, но не
-          # переписывает <base href> в index.html. Патчим явно.
-          sed -i 's|<base href="/" />|<base href="/TypedBSL/" />|' "$WWWROOT/index.html"
+          # Артефакт целиком раскладывается в /TypedBSL/playground/, а
+          # StaticWebAssetBasePath переименовывает папки, но не переписывает
+          # <base href> в index.html. Патчим явно.
+          sed -i 's|<base href="/" />|<base href="/TypedBSL/playground/" />|' "$WWWROOT/index.html"
           echo "Patched base href:"
           grep '<base href' "$WWWROOT/index.html"
-
-          cp "$WWWROOT/index.html" "$WWWROOT/404.html"
-          touch "$WWWROOT/.nojekyll"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -122,20 +120,26 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: site-playground
-          path: site
+          path: site/playground
 
       - name: Download docs site
         uses: actions/download-artifact@v4
         with:
           name: site-docs
-          path: site/guide
+          path: site
+
+      # Jekyll при деплое артефактом не запускается, но .nojekyll в корне
+      # страхует папки с подчёркиванием (playground/_framework), если сайт
+      # когда-нибудь переедет на публикацию из ветки.
+      - name: Add .nojekyll
+        run: touch site/.nojekyll
 
       - name: Show combined site
         run: |
           echo "=== site/ ==="
           ls -la site | head -30
-          echo "=== site/guide/ ==="
-          ls -la site/guide | head -30
+          echo "=== site/playground/ ==="
+          ls -la site/playground | head -30
 
       - uses: actions/upload-pages-artifact@v3
         with:

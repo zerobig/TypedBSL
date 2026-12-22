@@ -14,8 +14,9 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <RunAOTCompilation>false</RunAOTCompilation>
 
-    <!-- Base href для GitHub Pages: /<repo>/ -->
-    <StaticWebAssetBasePath Condition="'$(GitHubPages)' == 'true'">/TypedBSL</StaticWebAssetBasePath>
+    <!-- Base path для GitHub Pages: /<repo>/playground/ — документация живёт
+         в корне сайта, playground рядом с ней (см. .github/workflows/pages.yml). -->
+    <StaticWebAssetBasePath Condition="'$(GitHubPages)' == 'true'">/TypedBSL/playground</StaticWebAssetBasePath>
   </PropertyGroup>
 
   <ItemGroup>

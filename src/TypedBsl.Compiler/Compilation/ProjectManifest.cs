@@ -45,6 +45,17 @@ public sealed class ProjectManifest
     [JsonPropertyName("modules")]
     public List<ModuleEntry> Modules { get; set; } = new();
 
+    /// <summary>
+    /// Необязательные сценарии тестов — скрипты OneScript (<c>.os</c>), пути
+    /// относительно каталога манифеста. Их прогоняет <c>typedbsl test</c>:
+    /// компилирует проект, раскладывает модули как библиотеку OneScript
+    /// (<c>lib/&lt;Модуль&gt;.os</c>) и запускает каждый сценарий; код выхода
+    /// сценария — вердикт (0 — прошёл). В компиляции (<c>--project</c>) поле не
+    /// участвует. <c>null</c> — поле не задано (в JSON не пишется).
+    /// </summary>
+    [JsonPropertyName("tests")]
+    public List<string>? Tests { get; set; }
+
     private static readonly JsonSerializerOptions Options = new()
     {
         WriteIndented = true,

@@ -18,6 +18,12 @@ public static class ArgumentParser
 {
     public static ParsedArgs Parse(string[] args)
     {
+        // `typedbsl test …` — подкоманда прогона тестов: первый аргумент ровно
+        // "test". Остальные флаги разбираются как обычно (--project, --strict…).
+        var test = args.Length > 0
+            && string.Equals(args[0], "test", StringComparison.OrdinalIgnoreCase);
+        var start = test ? 1 : 0;
+
         string? sourcePath = null;
         string? outputPath = null;
         string? projectPath = null;
@@ -34,10 +40,11 @@ public static class ArgumentParser
         var showHelp = false;
         var init = false;
         var showTimings = false;
+        var keep = false;
         var moduleKind = ModuleKind.Server;
         var warnings = new List<string>();
 
-        for (int i = 0; i < args.Length; i++)
+        for (int i = start; i < args.Length; i++)
         {
             var arg = args[i];
             string? inlineValue = null;
@@ -129,6 +136,11 @@ public static class ArgumentParser
                     init = true;
                     break;
 
+                case "--keep":
+                    RejectInlineValue(inlineValue, "--keep", warnings);
+                    keep = true;
+                    break;
+
                 case "--timings":
                     RejectInlineValue(inlineValue, "--timings", warnings);
                     showTimings = true;
@@ -165,7 +177,7 @@ public static class ArgumentParser
             sourcePath, outputPath, projectPath, outputDir, genExternInput,
             showTree, showTokens, diagnosticsOnly, force, strict, lint,
             noDirectives, moduleKind, showVersion, showHelp,
-            warnings, null, init, showTimings);
+            warnings, null, init, showTimings, test, keep);
     }
 
     public static string Version

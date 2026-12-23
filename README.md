@@ -966,6 +966,7 @@ Z = A И B ИЛИ C;        // (A И B) ИЛИ C
 | `name` | нет | Имя проекта (например, `zod-1c`). Из него — суффикс имён runtime-модулей: `__typedbsl_runtime_server_zod_1c`. Если не задано — берётся имя каталога проекта (см. «Runtime-модули») |
 | `metadata` | нет | Путь к выгрузке конфигурации 1С (каталог с `Configuration.xml`) относительно `typedbsl.json`. Если не задан — поиск walk-up от каталога манифеста |
 | `modules` | да | Список модулей проекта |
+| `tests` | нет | Сценарии тестов для `typedbsl test`: скрипты OneScript (`.os`) относительно `typedbsl.json` (см. «Тестирование: `typedbsl test`») |
 
 > Версии проекта в манифесте нет: это свойство конфигурации/релиза (живёт в
 > `Configuration.xml` или в теге VCS), а не формата файла — дублировать её
@@ -1113,6 +1114,43 @@ generated/
     Форма.bsl
 ```
 
+### Тестирование: `typedbsl test`
+
+Сгенерированный BSL можно прогнать в [OneScript](https://oscript.io) — без
+1С:Предприятия. Сценарии тестов перечисляются в поле `tests` манифеста:
+
+```json
+{
+    "version": 1,
+    "name": "skidki",
+    "modules": [
+        { "file": "Скидки.tbsl", "kind": "server-common", "name": "Скидки" }
+    ],
+    "tests": ["smoke.os"]
+}
+```
+
+```bsl
+// smoke.os — обычный скрипт OneScript; lib/ — сгенерированные модули
+#Использовать "./lib"
+
+Ожидалось = 100;
+Факт = Скидки.Скидка(2000);
+Если Факт <> Ожидалось Тогда
+    ВызватьИсключение "Скидка(2000) = " + Факт + ", ожидалось " + Ожидалось;
+КонецЕсли;
+```
+
+```bash
+typedbsl test --project typedbsl.json
+```
+
+Команда компилирует проект тем же конвейером, что и `--project`, раскладывает
+модули в `lib/<Модуль>.os` временного каталога, запускает сценарии через
+`oscript` и возвращает `0`, если все прошли (подробности и границы —
+[глава 13 руководства](docs/guide/architecture/13-testing.md), рабочий пример —
+[`tools/onescript`](tools/onescript/README.md)).
+
 ## Развёртывание в 1С
 
 Сгенерированные файлы добавляются в конфигурацию как обычные модули 1С.
@@ -1160,6 +1198,7 @@ Runtime-модули компилятор связывает автоматич�
 typedbsl [options] [input.tbsl]
 typedbsl --project typedbsl.json --out-dir <dir> [options]
 typedbsl --init [--project <dir|typedbsl.json>]
+typedbsl test [--project <dir|typedbsl.json>] [--strict] [--lint] [--keep]
 ```
 
 | Опция | Описание |
@@ -1168,6 +1207,7 @@ typedbsl --init [--project <dir|typedbsl.json>]
 | `--out-dir <dir>` | Project mode: директория вывода |
 | `--project <path>` | Project mode: путь к `typedbsl.json` (с `--init` — каталог или файл манифеста) |
 | `--init` | Создать/дополнить `typedbsl.json` по `*.tbsl`/`*.d.tbsl` в каталоге проекта |
+| `--keep` | `test`: не удалять временный каталог прогона (путь печатается в stderr) |
 | `--module-type <t>` | `server`, `client`, `server-common`, `client-common`, `form` |
 | `--no-directives` | Не эмитить `&НаКлиенте` / `&НаСервере` |
 | `--strict` | Несовместимые типы — ошибка (по умолчанию warning) |

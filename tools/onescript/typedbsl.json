@@ -8,5 +8,8 @@
         { "file": "../../examples/common/Схемы.tbsl",      "kind": "server-common", "name": "Схемы" },
         { "file": "../../examples/common/Отчёты.tbsl",     "kind": "server-common", "name": "Отчёты" },
         { "file": "Проверки.tbsl",                         "kind": "server-common", "name": "Проверки" }
+    ],
+    "tests": [
+        "smoke.os"
     ]
 }

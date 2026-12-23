@@ -98,6 +98,39 @@ public class ProjectManifestTests
         Assert.Equal(ProjectManifest.CurrentVersion, m.Version);
     }
 
+    // ───────────── Сценарии тестов (поле tests) ─────────────
+
+    [Fact]
+    public void Tests_Field_Parsed()
+    {
+        var m = ProjectManifest.Parse("""
+        { "version": 1, "modules": [], "tests": ["smoke.os", "tests/Прочее.os"] }
+        """);
+
+        Assert.Equal(new[] { "smoke.os", "tests/Прочее.os" }, m.Tests);
+    }
+
+    [Fact]
+    public void Tests_Is_Null_And_Not_Serialized_When_Absent()
+    {
+        var m = ProjectManifest.Parse("""{ "version": 1, "modules": [] }""");
+
+        Assert.Null(m.Tests);
+        Assert.DoesNotContain("\"tests\"", m.Serialize());
+    }
+
+    [Fact]
+    public void Tests_Roundtrip_Through_Serialize()
+    {
+        var m = ProjectManifest.Parse("""
+        { "version": 1, "modules": [], "tests": ["smoke.os"] }
+        """);
+
+        var again = ProjectManifest.Parse(m.Serialize());
+
+        Assert.Equal(new[] { "smoke.os" }, again.Tests);
+    }
+
     [Fact]
     public void ContainsFile_Ignores_Separators_And_Case()
     {

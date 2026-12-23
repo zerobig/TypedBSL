@@ -67,6 +67,12 @@ export default defineConfig({
           ],
         },
         {
+          text: 'Проверка результата',
+          items: [
+            { text: '13. Тестирование', link: '/guide/architecture/13-testing' },
+          ],
+        },
+        {
           text: 'Справочно',
           items: [
             { text: 'Playground', link: '/guide/playground' },

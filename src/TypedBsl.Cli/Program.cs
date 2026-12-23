@@ -36,6 +36,22 @@ if (parsed.ShowHelp)
     return 0;
 }
 
+// ─── test mode: прогон сценариев из поля tests манифеста (подкоманда `typedbsl test`) ───
+if (parsed.Test)
+{
+    if (parsed.SourcePath is not null || parsed.OutputPath is not null
+        || parsed.OutputDir is not null || parsed.GenExternInput is not null
+        || parsed.Init || parsed.ShowTree || parsed.ShowTokens)
+    {
+        Console.Error.WriteLine(
+            "Ошибка: `typedbsl test` не сочетается с исходным файлом, --out, --out-dir, " +
+            "--init, --gen-extern, --tree и --tokens. Проект задаётся через --project <dir|typedbsl.json>.");
+        return 2;
+    }
+
+    return Finish(TestCommand.Execute(parsed, Console.Out, Console.Error, timings));
+}
+
 // ─── init mode: создать/дополнить typedbsl.json по *.tbsl в каталоге проекта ───
 if (parsed.Init)
 {
@@ -328,12 +344,7 @@ else
 return Finish(0);
 
 // P4-4: строка диагностики в выводе CLI — «Ошибка (5:10): …» / «Предупреждение (5:10): …».
-static string SeverityText(DiagnosticSeverity severity) => severity switch
-{
-    DiagnosticSeverity.Error => "Ошибка",
-    DiagnosticSeverity.Warning => "Предупреждение",
-    _ => severity.ToString(),
-};
+static string SeverityText(DiagnosticSeverity severity) => CliFormat.SeverityText(severity);
 
 // P3-19: --timings — таблица замеров по этапам в stderr перед выходом.
 int Finish(int exitCode)
@@ -378,6 +389,7 @@ static void PrintHelp()
     Console.WriteLine("  typedbsl [опции] [input.tbsl]");
     Console.WriteLine("  typedbsl --project typedbsl.json --out-dir <dir> [опции]");
     Console.WriteLine("  typedbsl --init [--project <dir|typedbsl.json>]");
+    Console.WriteLine("  typedbsl test [--project <dir|typedbsl.json>] [--strict] [--lint] [--keep]");
     Console.WriteLine();
     Console.WriteLine("Опции:");
     Console.WriteLine("  --out <path>          Режим одного файла: записать сгенерированный BSL в файл");
@@ -386,6 +398,7 @@ static void PrintHelp()
     Console.WriteLine("                        (с --init: целевой каталог или путь манифеста)");
     Console.WriteLine("  --init                Создать или дополнить typedbsl.json по *.tbsl/*.d.tbsl");
     Console.WriteLine("                        в каталоге проекта (существующие записи сохраняются)");
+    Console.WriteLine("  --keep                (test) Не удалять временный каталог прогона (путь печатается)");
     Console.WriteLine("  --gen-extern <file>   Сгенерировать декларацию .d.tbsl из BSL-модуля (читает bsldoc)");
     Console.WriteLine("                        Вместе с --out и --project прописывает её в typedbsl.json");
     Console.WriteLine($"  --module-type <t>     {ModuleKindExtensions.ValidKindNames}");

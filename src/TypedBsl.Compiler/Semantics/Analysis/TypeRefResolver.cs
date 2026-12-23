@@ -139,6 +139,35 @@ public sealed class TypeRefResolver
             && _resolveDefinedType?.Invoke(name) is { } defined)
             return defined;
 
+        // R4: брендированный тип — Бренд<T, "Тег">.
+        if (name.Equals("Бренд", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("Brand", StringComparison.OrdinalIgnoreCase))
+        {
+            var brandArgs = named.TypeArgsOrEmpty;
+            if (brandArgs.Count != 2)
+            {
+                _report(named.Span,
+                    "'Бренд' требует базу и тег: Бренд<Число, \"Идентификатор\"> " +
+                    $"(передано аргументов: {brandArgs.Count}).");
+                return Type.Unknown;
+            }
+            if (brandArgs[1] is not StringLiteralTypeRef tagRef)
+            {
+                _report(brandArgs[1].Span,
+                    "Второй аргумент 'Бренд' — тег строковым литералом " +
+                    "(например, \"Идентификатор\"), а не тип.");
+                return Type.Unknown;
+            }
+            if (string.IsNullOrEmpty(tagRef.Value))
+            {
+                _report(brandArgs[1].Span, "Тег 'Бренд' не может быть пустым.");
+                return Type.Unknown;
+            }
+            var brandBase = Resolve(brandArgs[0], typeVars, typeVarBounds);
+            if (brandBase is UnknownType or TypeVarType) return Type.Unknown;   // динамика
+            return new BrandedType(brandBase, tagRef.Value);
+        }
+
         // R3: Кортеж<A, B, ...> — позиционный тип поверх рантайм-Массива.
         if (name.Equals("Кортеж", StringComparison.OrdinalIgnoreCase)
             || name.Equals("Tuple", StringComparison.OrdinalIgnoreCase))

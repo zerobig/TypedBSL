@@ -37,6 +37,11 @@ public static class TypeUnifier
             case ArrayType ap when actual is ArrayType aa:
                 return TryUnifyInto(subst, ap.Element, aa.Element);
 
+            // R4: бренд против бренда — тот же тег, базы унифицируются.
+            case BrandedType bp when actual is BrandedType ba:
+                return bp.Tag.Equals(ba.Tag, StringComparison.Ordinal)
+                    && TryUnifyInto(subst, bp.Base, ba.Base);
+
             // R3: кортеж против кортежа — та же длина, поэлементно.
             case TupleType tp when actual is TupleType ta:
                 if (tp.Arity != ta.Arity) return false;
@@ -94,6 +99,7 @@ public static class TypeUnifier
             TypeVarType tv when subst.TryGetValue(tv.Name, out var r) => r,
             ArrayType at => new ArrayType(Substitute(at.Element, subst)),
             TupleType tt => new TupleType(tt.Elements.Select(e => Substitute(e, subst)).ToList()),
+            BrandedType bt => new BrandedType(Substitute(bt.Base, subst), bt.Tag),
             MapType mt => new MapType(
                 Substitute(mt.Key, subst),
                 Substitute(mt.Value, subst)),
@@ -124,6 +130,7 @@ public static class TypeUnifier
         TypeVarType => true,
         ArrayType at => HasTypeVars(at.Element),
         TupleType tt => tt.Elements.Any(HasTypeVars),
+        BrandedType bt => HasTypeVars(bt.Base),
         MapType mt => HasTypeVars(mt.Key) || HasTypeVars(mt.Value),
         KeyAndValueType kv => HasTypeVars(kv.Key) || HasTypeVars(kv.Value),
         FunctionType ft => ft.Parameters.Any(HasTypeVars) || HasTypeVars(ft.Return),

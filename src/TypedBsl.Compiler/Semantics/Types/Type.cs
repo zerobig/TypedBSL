@@ -106,6 +106,14 @@ public static class TypeConversion
             return new TupleType(args.Select(FromRef).ToList());
         }
 
+        // R4: Бренд<T, "Тег"> (см. BrandedType).
+        if ((name.Equals("Бренд", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("Brand", StringComparison.OrdinalIgnoreCase))
+            && args.Count == 2 && args[1] is StringLiteralTypeRef brandTag)
+        {
+            return new BrandedType(FromRef(args[0]), brandTag.Value);
+        }
+
         return MapNamed(name);
     }
 
@@ -140,6 +148,15 @@ public static class TypeConversion
             return new TupleType(args
                 .Select(a => FromRefWithTypeVars(a, typeVars, typeVarBounds))
                 .ToList());
+        }
+
+        // R4: Бренд<T, "Тег">.
+        if ((name.Equals("Бренд", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("Brand", StringComparison.OrdinalIgnoreCase))
+            && args.Count == 2 && args[1] is StringLiteralTypeRef brandTag)
+        {
+            return new BrandedType(
+                FromRefWithTypeVars(args[0], typeVars, typeVarBounds), brandTag.Value);
         }
 
         return MapNamed(name);

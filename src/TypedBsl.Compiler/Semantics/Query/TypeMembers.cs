@@ -53,6 +53,8 @@ public static class TypeMembers
         ArrayType at => PlatformMembersOf("Массив", at),
         // R3: кортеж в рантайме — Массив: методы/свойства те же.
         TupleType => PlatformMembersOf("Массив"),
+        // R4: бренд прозрачен — члены базового типа.
+        BrandedType bp => MembersOf(bp.Base, localModule),
         MapType mt => PlatformMembersOf("Соответствие", mt),
         // P2-15a: ТаблицаЗначений<Record> — те же методы/свойства, что у
         // платформенной ТаблицаЗначений (строка-схема известна из типа и в

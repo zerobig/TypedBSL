@@ -1381,7 +1381,11 @@ public sealed partial class SemanticAnalyzer
         var actual = TypeOf(value, scope, returnType);
         if (_inferredReturnTypes is not null)
             _inferredReturnTypes.Add(actual);
-        if (!IsCompatible(returnType, actual))
+        // R4: `Возврат` из функции с объявленным типом-брендом — точка утверждения:
+        // значение базы (или бренда с тем же тегом) допустимо. Другого способа
+        // «надеть бренд» в языке нет (ас-выражений и typeof в позиции типа нет).
+        if (!IsCompatible(returnType, actual)
+            && !(returnType is BrandedType brandRet && IsCompatible(brandRet.Base, actual)))
             TypeErrorOrWarn(value.Span,
                 $"Тип возвращаемого значения '{actual}' несовместим с объявленным '{returnType}'.");
     }

@@ -9,7 +9,7 @@ namespace TypedBsl.Compiler.Lowering;
 /// Переписывает вызовы членов Record'ов:
 ///
 ///   p.Method(args)  →  __typedbsl_record_<R>_<M>(p, args)     (метод)
-///   p.FieldFn(args) →  __typedbsl_invoke(p.FieldFn, args)      (поле-функция)
+///   p.FieldFn(args) →  __typedbsl_invoke_<N>(p.FieldFn, args)  (поле-функция)
 ///
 /// Методы record'ов в client-контексте (&amp;НаКлиенте, &amp;НаКлиентеНаСервереБезКонтекста)
 /// пока не поддерживаются — helper'ы методов эмитятся в server-контексте
@@ -17,9 +17,10 @@ namespace TypedBsl.Compiler.Lowering;
 ///
 /// P2-5: вызов диспетчера лямбд адресуется по режиму сборки. В runtime-режиме
 /// общих модулей (DispatcherModuleName != null) —
-/// <c>__typedbsl_runtime_server.__typedbsl_invoke</c>: своего диспетчера у
+/// <c>__typedbsl_runtime_server.__typedbsl_invoke_&lt;N&gt;</c>: своего диспетчера у
 /// модуля нет. В single-file / модуле формы — локальный диспетчер контекста
-/// (<c>__typedbsl_invoke</c>, <c>__typedbsl_invoke_client</c>, ...).
+/// (<c>__typedbsl_invoke_1</c>, <c>__typedbsl_invoke_1_client</c>, ...), где N —
+/// число аргументов вызова.
 ///
 /// Идёт после SemanticAnalyze: типы уже известны, вызовы зарегистрированы
 /// в <see cref="SemanticAnalyzer.RecordMethodCalls"/>.
@@ -307,7 +308,7 @@ public sealed class RecordMethodCallDesugarPass : IAstPass
                     return c;
                 }
 
-                // Поле-функция: H.F(args) → __typedbsl_invoke(H.F, args)
+                // Поле-функция: H.F(args) → __typedbsl_invoke_<N>(H.F, args)
                 if (info.IsFieldFunction)
                 {
                     var fnExpr = RewriteExpr(m);
@@ -315,7 +316,8 @@ public sealed class RecordMethodCallDesugarPass : IAstPass
                     foreach (var a in c.Arguments)
                         invokeArgs.Add(a is null ? null : RewriteExpr(a));
                     return new CallExprAst(c.Span,
-                        MakeInvokeTarget(c.Span, _dispatcherModuleName, _currentContext),
+                        MakeInvokeTarget(c.Span, _dispatcherModuleName, _currentContext,
+                            c.Arguments.Count),
                         invokeArgs);
                 }
 
@@ -337,12 +339,12 @@ public sealed class RecordMethodCallDesugarPass : IAstPass
         }
 
         private static ExprAst MakeInvokeTarget(
-            SourceSpan span, string? dispatcherModuleName, MethodContext ctx)
+            SourceSpan span, string? dispatcherModuleName, MethodContext ctx, int argCount)
             => dispatcherModuleName is not null
                 ? new MemberAccessExprAst(span,
                     new IdentifierExprAst(span, dispatcherModuleName),
-                    GeneratedNames.Invoke)
-                : new IdentifierExprAst(span, ctx.DispatcherName());
+                    GeneratedNames.InvokeName(argCount))
+                : new IdentifierExprAst(span, ctx.DispatcherName(argCount));
 
         private ExprAst MakeMethodHelperTarget(SourceSpan span, RecordMethodCallInfo info)
         {

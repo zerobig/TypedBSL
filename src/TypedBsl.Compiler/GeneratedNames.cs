@@ -32,8 +32,38 @@ public static class GeneratedNames
 
     // ── диспетчер лямбд ────────────────────────────────────────────────────
 
-    /// <summary>Базовое имя функции-диспетчера лямбд (без контекстного суффикса).</summary>
+    /// <summary>
+    /// Базовое имя функции-диспетчера лямбд (без номера арности и контекстного
+    /// суффикса). Префикс: по нему узнаются все диспетчеры
+    /// (<see cref="InvokeName"/>).
+    /// </summary>
     public const string Invoke = "__typedbsl_invoke";
+
+    /// <summary>
+    /// Имя диспетчера лямбд для вызова с <paramref name="argCount"/> аргументами:
+    /// <c>__typedbsl_invoke_1</c>, <c>__typedbsl_invoke_7</c>, … Диспетчер
+    /// специализирован по арности — слотов ровно столько, сколько аргументов у
+    /// вызова, поэтому потолка в 5 параметров нет.
+    /// </summary>
+    public static string InvokeName(int argCount) => $"{Invoke}_{argCount}";
+
+    /// <summary>
+    /// Разбирает арность из имени диспетчера: <c>__typedbsl_invoke_3</c> →
+    /// 3, <c>__typedbsl_invoke_3_client</c> → 3. <c>false</c> — это не
+    /// диспетчер (или имя без номера арности).
+    /// </summary>
+    public static bool TryParseInvokeArity(string name, out int argCount)
+    {
+        argCount = 0;
+        if (!name.StartsWith(Invoke + "_", StringComparison.OrdinalIgnoreCase))
+            return false;
+        var rest = name.AsSpan(Invoke.Length + 1);
+        var digits = 0;
+        while (digits < rest.Length && char.IsAsciiDigit(rest[digits])) digits++;
+        if (digits == 0) return false;
+        if (digits < rest.Length && rest[digits] != '_') return false;
+        return int.TryParse(rest[..digits], out argCount);
+    }
 
     // ── лямбды ─────────────────────────────────────────────────────────────
 

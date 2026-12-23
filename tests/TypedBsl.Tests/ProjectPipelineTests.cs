@@ -86,7 +86,7 @@ public class ProjectPipelineTests
         var result = new ProjectPipeline().Run(p.ManifestPath, isStrict: true);
         Assert.False(result.HasErrors, string.Join("; ", result.Diagnostics));
         var b = result.Modules.First(m => m.Name == "B");
-        Assert.Contains("Возврат __typedbsl_runtime_server.__typedbsl_invoke(H.Ф, 5);", b.Code);
+        Assert.Contains("Возврат __typedbsl_runtime_server.__typedbsl_invoke_1(H.Ф, 5);", b.Code);
         var runtime = result.Modules.First(m => m.Name == "__typedbsl_runtime_server");
         Assert.Contains("__typedbsl_lambda_A__0", runtime.Code);
     }
@@ -593,7 +593,7 @@ public class ProjectPipelineTests
 
         // A: тело HoF зовёт диспетчер (вот где runtime-обращение)
         var a = result.Modules.Single(m => m.Name == "A");
-        Assert.Contains("__typedbsl_runtime_server.__typedbsl_invoke(Ф, X)", a.Code);
+        Assert.Contains("__typedbsl_runtime_server.__typedbsl_invoke_1(Ф, X)", a.Code);
     }
 
     [Fact]

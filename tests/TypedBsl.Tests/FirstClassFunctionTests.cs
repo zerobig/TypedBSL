@@ -1,4 +1,4 @@
-using TypedBsl.Compiler;
+﻿using TypedBsl.Compiler;
 using TypedBsl.Compiler.Ast;
 using TypedBsl.Compiler.Codegen;
 using TypedBsl.Compiler.Compilation;
@@ -50,7 +50,7 @@ public class FirstClassFunctionTests
         Assert.Contains("Применить(__typedbsl_make_lambda_0(), 5)", code);
         Assert.Contains("Возврат Удвоить(__a_0);", code);
         // Вызов внутри HoF идёт через диспетчер, а не напрямую.
-        Assert.Contains("Возврат __typedbsl_invoke(Г, X);", code);
+        Assert.Contains("Возврат __typedbsl_invoke_1(Г, X);", code);
     }
 
     [Fact]
@@ -69,7 +69,7 @@ public class FirstClassFunctionTests
 
         Assert.DoesNotContain(diags, d => d.Severity == DiagnosticSeverity.Error);
         Assert.Contains("Ф = __typedbsl_make_lambda_0();", code);
-        Assert.Contains("Возврат __typedbsl_invoke(Ф, 5);", code);
+        Assert.Contains("Возврат __typedbsl_invoke_1(Ф, 5);", code);
     }
 
     [Fact]
@@ -89,7 +89,7 @@ public class FirstClassFunctionTests
 
         Assert.DoesNotContain(diags, d => d.Severity == DiagnosticSeverity.Error);
         Assert.Contains("__typedbsl_make_lambda_0()", code);
-        Assert.Contains("Возврат __typedbsl_invoke(Ф, 5);", code);
+        Assert.Contains("Возврат __typedbsl_invoke_1(Ф, 5);", code);
     }
 
     [Fact]
@@ -147,6 +147,51 @@ public class FirstClassFunctionTests
             d.Severity == DiagnosticSeverity.Error && d.Message.Contains("не поддерживается"));
     }
 
+    [Fact]
+    public void Function_With_Six_Params_As_Value_Is_Supported()
+    {
+        // Потолок «не больше 5 параметров» снят: диспетчер специализирован
+        // по арности вызова (__typedbsl_invoke_<N>).
+        var (code, diags) = Compile("""
+        Функция Сумма6(A: Число, B: Число, C: Число, D: Число, E: Число, F: Число): Число
+            Возврат A + B + C + D + E + F;
+        КонецФункции
+
+        Функция Применить(Ф: (Число, Число, Число, Число, Число, Число) => Число): Число
+            Возврат Ф(1, 2, 3, 4, 5, 6);
+        КонецФункции
+
+        Функция Тест(): Число
+            Возврат Применить(Сумма6);
+        КонецФункции
+        """);
+
+        Assert.DoesNotContain(diags, d => d.Severity == DiagnosticSeverity.Error);
+        // Делегат на 6 аргументов и диспетчер на 6 слотов.
+        Assert.Contains("Возврат Сумма6(__a_0, __a_1, __a_2, __a_3, __a_4, __a_5);", code);
+        Assert.Contains("Возврат __typedbsl_invoke_6(Ф, 1, 2, 3, 4, 5, 6);", code);
+        Assert.Contains("Функция __typedbsl_invoke_6(__lambda, __a_0 = Неопределено", code);
+        Assert.DoesNotContain("Функция __typedbsl_invoke_5", code);
+    }
+
+    [Fact]
+    public void Dispatcher_Is_Specialized_By_Arity()
+    {
+        // Две лямбды разной арности → два диспетчера, у каждого свои слоты.
+        var (code, diags) = Compile("""
+        Функция Тест(): Число
+            Ф = (x) => x * 2;
+            Г = (a, b) => a + b;
+            Возврат Ф(1) + Г(2, 3);
+        КонецФункции
+        """);
+
+        Assert.DoesNotContain(diags, d => d.Severity == DiagnosticSeverity.Error);
+        Assert.Contains("Возврат __typedbsl_invoke_1(Ф, 1) + __typedbsl_invoke_2(Г, 2, 3);", code);
+        Assert.Contains("Функция __typedbsl_invoke_1(__lambda, __a_0 = Неопределено)", code);
+        Assert.Contains("Функция __typedbsl_invoke_2(__lambda, __a_0 = Неопределено, __a_1 = Неопределено)", code);
+    }
+
     // ───────────── R1-a: invoke по семантическому типу ─────────────
 
     [Fact]
@@ -163,7 +208,7 @@ public class FirstClassFunctionTests
         """);
 
         Assert.DoesNotContain(diags, d => d.Severity == DiagnosticSeverity.Error);
-        Assert.Contains("Возврат __typedbsl_invoke(Ф, 5);", code);
+        Assert.Contains("Возврат __typedbsl_invoke_1(Ф, 5);", code);
         Assert.DoesNotContain("Возврат Ф(5);", code);
     }
 
@@ -184,7 +229,7 @@ public class FirstClassFunctionTests
         Assert.DoesNotContain(diags, d => d.Severity == DiagnosticSeverity.Error);
         // Вызов самой функции модуля остаётся вызовом, вызов значения — invoke.
         Assert.Contains("Ф = Значение(5);", code);
-        Assert.Contains("Возврат __typedbsl_invoke(Ф);", code);
+        Assert.Contains("Возврат __typedbsl_invoke_0(Ф);", code);
     }
 
     // ───────────── R1-b: замыкание над функциональным параметром ─────────────
@@ -210,7 +255,7 @@ public class FirstClassFunctionTests
         // Захват функционального параметра эмитится в make-функцию...
         Assert.Contains("__typedbsl_make_lambda_0(Ф)", code);
         // ...и вызов внутри тела замыкания идёт через диспетчер.
-        Assert.Contains("Возврат __typedbsl_invoke(__cap_0, __a_0) + 1;", code);
+        Assert.Contains("Возврат __typedbsl_invoke_1(__cap_0, __a_0) + 1;", code);
     }
 
     [Fact]
@@ -231,8 +276,8 @@ public class FirstClassFunctionTests
         // Замыкание захватывает оба функциональных параметра.
         Assert.Contains("Возврат __typedbsl_make_lambda_0(F, G);", code);
         // Тело замыкания вызывает оба захвата через диспетчер.
-        Assert.Contains("__typedbsl_invoke(__cap_0, __typedbsl_invoke(__cap_1, __a_0))", code);
-        Assert.Contains("Возврат __typedbsl_invoke(Р, 5);", code);
+        Assert.Contains("__typedbsl_invoke_1(__cap_0, __typedbsl_invoke_1(__cap_1, __a_0))", code);
+        Assert.Contains("Возврат __typedbsl_invoke_1(Р, 5);", code);
     }
 
     [Fact]
@@ -254,7 +299,7 @@ public class FirstClassFunctionTests
 
         Assert.DoesNotContain(diags, d => d.Severity == DiagnosticSeverity.Error);
         // Захват функционального параметра в специализации вызывается через invoke.
-        Assert.Contains("Возврат __typedbsl_invoke(__cap_0_0, X);", code);
+        Assert.Contains("Возврат __typedbsl_invoke_1(__cap_0_0, X);", code);
         // Дважды экранирует Ф (захват в лямбду) → аргумент идёт значением.
         Assert.Contains("Возврат Дважды(__typedbsl_make_lambda_", code);
     }
@@ -278,6 +323,6 @@ public class FirstClassFunctionTests
 
         Assert.DoesNotContain(diags, d => d.Severity == DiagnosticSeverity.Error);
         Assert.Contains("Возврат Применить(М, 5);", code);
-        Assert.Contains("Возврат __typedbsl_invoke(Г, X);", code);
+        Assert.Contains("Возврат __typedbsl_invoke_1(Г, X);", code);
     }
 }

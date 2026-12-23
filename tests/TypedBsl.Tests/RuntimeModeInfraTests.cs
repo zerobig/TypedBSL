@@ -90,7 +90,7 @@ public class RuntimeModeInfraTests
         Assert.True(r.Success, string.Join("; ", r.Diagnostics));
 
         var code = N(r.Code);
-        Assert.Contains("__typedbsl_runtime_server.__typedbsl_invoke(Ф, X)", code);
+        Assert.Contains("__typedbsl_runtime_server.__typedbsl_invoke_1(Ф, X)", code);
     }
 
     [Fact]
@@ -127,7 +127,7 @@ public class RuntimeModeInfraTests
 
         var code = N(r.Code);
         Assert.Contains("__typedbsl_map_rt_0", code);
-        Assert.Contains("__typedbsl_runtime_server.__typedbsl_invoke(__f, __el)", code);
+        Assert.Contains("__typedbsl_runtime_server.__typedbsl_invoke_1(__f, __el)", code);
     }
 
     [Fact]
@@ -149,7 +149,7 @@ public class RuntimeModeInfraTests
         // Без префикса, локальный диспетчер
         Assert.Contains("__typedbsl_make_lambda_0", code);
         Assert.Contains("__typedbsl_lambda_0", code);
-        Assert.Contains("Функция __typedbsl_invoke_client", code);
+        Assert.Contains("Функция __typedbsl_invoke_1_client", code);
     }
 
     [Fact]

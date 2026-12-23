@@ -215,7 +215,7 @@ public class RecordMethodTests
         КонецПроцедуры
         """);
         Assert.True(r.Success, string.Join("; ", r.Diagnostics));
-        Assert.Contains("A = __typedbsl_invoke(H.F, 10);", r.Code);
+        Assert.Contains("A = __typedbsl_invoke_1(H.F, 10);", r.Code);
         Assert.Contains("B = __typedbsl_record_Holder_Double(H);", r.Code);
     }
 
@@ -319,7 +319,7 @@ public class RecordMethodTests
     КонецПроцедуры
     """);
         Assert.True(r.Success, string.Join("; ", r.Diagnostics));
-        Assert.Contains("A = __typedbsl_invoke(H.F, 10);", r.Code);
+        Assert.Contains("A = __typedbsl_invoke_1(H.F, 10);", r.Code);
         Assert.Contains("Функция __typedbsl_invoke", r.Code);
         Assert.Contains("__typedbsl_make_lambda_0", r.Code);
     }

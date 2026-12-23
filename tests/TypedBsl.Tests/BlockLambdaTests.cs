@@ -153,7 +153,7 @@ public class BlockLambdaTests
         Assert.DoesNotContain("__typedbsl_spec_Применить", r.Code);
         // Лямбда материализована, invoke в теле Применить
         Assert.Contains("__typedbsl_make_lambda_0", r.Code);
-        Assert.Contains("Возврат __typedbsl_invoke(Ф, X);", r.Code);
+        Assert.Contains("Возврат __typedbsl_invoke_1(Ф, X);", r.Code);
         Assert.Contains("Применить(__typedbsl_make_lambda_0(), 5)", r.Code);
     }
 

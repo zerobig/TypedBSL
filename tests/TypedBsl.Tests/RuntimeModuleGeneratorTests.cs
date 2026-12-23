@@ -99,7 +99,7 @@ public class RuntimeModuleGeneratorTests
         Assert.Equal(ModuleKind.ServerCommon, runtimes[0].Kind);
 
         var code = N(new BslCodeGenerator().Generate(runtimes[0].Ast, emitDirectives: false).Code);
-        Assert.Contains("Функция __typedbsl_invoke(", code);
+        Assert.Contains("Функция __typedbsl_invoke_1(", code);
         Assert.Contains("__mod = __lambda.Module;", code);
         Assert.Contains("Если __mod = \"A\" Тогда", code);
         Assert.Contains("Если __lambda.Name = \"__typedbsl_lambda_A__0\" Тогда", code);

@@ -32,8 +32,6 @@ public sealed class FunctionReferencePass : ILoweringPass
 
 internal sealed class FunctionReferenceRewriter
 {
-    private const int MaxDispatcherArgs = 5;
-
     private readonly ModuleAst _module;
     private readonly Dictionary<string, FuncDeclAst> _funcs = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<Diagnostic> _diagnostics = new();
@@ -339,15 +337,6 @@ internal sealed class FunctionReferenceRewriter
         {
             _diagnostics.Add(new Diagnostic(id.Span,
                 $"Процедуру '{fn.Name}' нельзя использовать как значение — нужна функция.",
-                DiagnosticSeverity.Error));
-            return id;
-        }
-
-        if (fn.Params.Count > MaxDispatcherArgs)
-        {
-            _diagnostics.Add(new Diagnostic(id.Span,
-                $"Ссылка на функцию '{fn.Name}' с более чем {MaxDispatcherArgs} параметрами " +
-                "не поддерживается (ограничение диспетчера).",
                 DiagnosticSeverity.Error));
             return id;
         }

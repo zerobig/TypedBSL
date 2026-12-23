@@ -97,7 +97,7 @@ public class LetStatementTests
         var code = N(r.Code);
         Assert.Contains("    Перем Ф;", code);
         Assert.Contains("Ф = __typedbsl_make_lambda_0();", code);
-        Assert.Contains("__typedbsl_invoke(Ф, 5)", code);
+        Assert.Contains("__typedbsl_invoke_1(Ф, 5)", code);
     }
 
     [Fact]

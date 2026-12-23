@@ -250,8 +250,8 @@ public class MethodContextCodegenTests
         var code = N(r.Code);
         Assert.Contains("&НаКлиенте\nФункция __typedbsl_make_lambda_0()", code);
         Assert.Contains("&НаКлиенте\nФункция __typedbsl_lambda_0(__a_0)", code);
-        Assert.Contains("&НаКлиенте\nФункция __typedbsl_invoke_client", code);
-        Assert.Contains("Возврат __typedbsl_invoke_client(Ф, X);", code);
+        Assert.Contains("&НаКлиенте\nФункция __typedbsl_invoke_1_client", code);
+        Assert.Contains("Возврат __typedbsl_invoke_1_client(Ф, X);", code);
         Assert.DoesNotContain("&НаСервере\nФункция __typedbsl_invoke", code);
     }
 
@@ -269,9 +269,9 @@ public class MethodContextCodegenTests
         var code = N(r.Code);
         Assert.Contains("&НаСервере\nФункция __typedbsl_make_lambda_0()", code);
         Assert.Contains("&НаСервере\nФункция __typedbsl_lambda_0(__a_0)", code);
-        Assert.Contains("&НаСервере\nФункция __typedbsl_invoke(__lambda", code);
-        Assert.Contains("Возврат __typedbsl_invoke(Ф, X);", code);
-        Assert.DoesNotContain("__typedbsl_invoke_client", code);
+        Assert.Contains("&НаСервере\nФункция __typedbsl_invoke_1(__lambda", code);
+        Assert.Contains("Возврат __typedbsl_invoke_1(Ф, X);", code);
+        Assert.DoesNotContain("__typedbsl_invoke_1_client", code);
     }
 
     [Fact]
@@ -292,10 +292,10 @@ public class MethodContextCodegenTests
     """);
         Assert.True(r.Success, string.Join("; ", r.Diagnostics));
         var code = N(r.Code);
-        Assert.Contains("&НаКлиенте\nФункция __typedbsl_invoke_client", code);
-        Assert.Contains("&НаСервере\nФункция __typedbsl_invoke(__lambda", code);
-        Assert.Contains("__typedbsl_invoke_client(Ф, X)", code);
-        Assert.Contains("__typedbsl_invoke(Ф, X)", code);
+        Assert.Contains("&НаКлиенте\nФункция __typedbsl_invoke_1_client", code);
+        Assert.Contains("&НаСервере\nФункция __typedbsl_invoke_1(__lambda", code);
+        Assert.Contains("__typedbsl_invoke_1_client(Ф, X)", code);
+        Assert.Contains("__typedbsl_invoke_1(Ф, X)", code);
         // Разные лямбды — разные id, разные body-функции
         Assert.Contains("__typedbsl_make_lambda_0()", code);
         Assert.Contains("__typedbsl_make_lambda_1()", code);
@@ -313,8 +313,8 @@ public class MethodContextCodegenTests
     """);
         Assert.True(r.Success, string.Join("; ", r.Diagnostics));
         var code = N(r.Code);
-        Assert.Contains("&НаСервереБезКонтекста\nФункция __typedbsl_invoke_server_nocontext", code);
-        Assert.Contains("__typedbsl_invoke_server_nocontext(Ф, X)", code);
+        Assert.Contains("&НаСервереБезКонтекста\nФункция __typedbsl_invoke_1_server_nocontext", code);
+        Assert.Contains("__typedbsl_invoke_1_server_nocontext(Ф, X)", code);
     }
 
     [Fact]
@@ -334,11 +334,11 @@ public class MethodContextCodegenTests
         Assert.True(r.Success, string.Join("; ", r.Diagnostics));
         var code = N(r.Code);
         // Шаблон Применить теперь зовёт клиентский диспетчер
-        Assert.Contains("Возврат __typedbsl_invoke_client(Ф, X);", code);
-        Assert.Contains("&НаКлиенте\nФункция __typedbsl_invoke_client", code);
+        Assert.Contains("Возврат __typedbsl_invoke_1_client(Ф, X);", code);
+        Assert.Contains("&НаКлиенте\nФункция __typedbsl_invoke_1_client", code);
         // Специализация тоже клиентская (передаётся из шага 2a)
         Assert.Contains("&НаКлиенте\nФункция __typedbsl_spec_Применить_0(X)", code);
         // Никаких серверных invoke
-        Assert.DoesNotContain("__typedbsl_invoke(Ф, X)", code);
+        Assert.DoesNotContain("__typedbsl_invoke_1(Ф, X)", code);
     }
 }

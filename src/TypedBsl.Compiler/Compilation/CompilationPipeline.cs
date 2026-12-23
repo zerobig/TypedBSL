@@ -86,6 +86,9 @@ public sealed class CompilationPipeline
             new DefunctionalizePass(),
             new LambdaMaterializerPass(),
             new RewriteHoFBodiesPass(),
+            // Последним: диспетчеры собираются по арностям, а они известны только
+            // после RewriteHoFBodies (и RecordMethodCallDesugar до него).
+            new DispatcherEmitPass(),
         });
         return passes.ToArray();
     }

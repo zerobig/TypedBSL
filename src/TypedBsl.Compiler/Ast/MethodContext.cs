@@ -18,12 +18,14 @@ public enum MethodContext
 public static class MethodContextExtensions
 {
     /// <summary>
-    /// Имя диспетчера <c>__typedbsl_invoke</c> для этого контекста.
-    /// Server (и Unknown) — базовое имя; остальные — с суффиксом, чтобы
-    /// клиентские и серверные лямбды не смешивались в одном диспетчере.
+    /// Имя диспетчера лямбд этого контекста для вызова с
+    /// <paramref name="argCount"/> аргументами (<c>__typedbsl_invoke_1</c>,
+    /// <c>__typedbsl_invoke_1_client</c>, …). Server (и Unknown) — без суффикса;
+    /// остальные — с суффиксом, чтобы клиентские и серверные лямбды не
+    /// смешивались в одном диспетчере.
     /// </summary>
-    public static string DispatcherName(this MethodContext ctx)
-        => GeneratedNames.Invoke + ctx.Suffix();
+    public static string DispatcherName(this MethodContext ctx, int argCount)
+        => GeneratedNames.InvokeName(argCount) + ctx.Suffix();
 
     /// <summary>
     /// Текст директивы для эмита. <c>null</c> для Server — в модуле формы это

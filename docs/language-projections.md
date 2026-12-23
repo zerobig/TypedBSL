@@ -35,6 +35,14 @@ src/TypedBsl.Cli/bin/Debug/net8.0/TypedBsl.Cli.exe \
 (компилируется в составе `examples/`): там на одном экране R1–R5 и R7; клиентский
 вызов метода Record — в `examples/forms/Форма.tbsl` (`ТестКлиентскийМетодRecord`).
 
+**Главы руководства «до / после» по этим возможностям:**
+[8. Функциональные значения](guide/architecture/08-first-class-functions.md) ·
+[9. Проекции типов](guide/architecture/09-type-projections.md) ·
+[10. Кортежи](guide/architecture/10-tuples.md) ·
+[11. Именованные типы](guide/architecture/11-named-types.md) ·
+[12. Литеральные типы](guide/architecture/12-literal-types.md);
+R5 — в [главе 3](guide/architecture/03-records.md).
+
 ---
 
 ## R1. Функциональные значения как данные

@@ -57,6 +57,16 @@ export default defineConfig({
           ],
         },
         {
+          text: 'Главы ветки experiment/language-projections',
+          items: [
+            { text: '8. Функциональные значения', link: '/guide/architecture/08-first-class-functions' },
+            { text: '9. Проекции типов', link: '/guide/architecture/09-type-projections' },
+            { text: '10. Кортежи', link: '/guide/architecture/10-tuples' },
+            { text: '11. Именованные типы', link: '/guide/architecture/11-named-types' },
+            { text: '12. Литеральные типы', link: '/guide/architecture/12-literal-types' },
+          ],
+        },
+        {
           text: 'Справочно',
           items: [
             { text: 'Playground', link: '/guide/playground' },

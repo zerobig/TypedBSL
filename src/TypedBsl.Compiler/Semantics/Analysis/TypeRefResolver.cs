@@ -139,33 +139,33 @@ public sealed class TypeRefResolver
             && _resolveDefinedType?.Invoke(name) is { } defined)
             return defined;
 
-        // R4: брендированный тип — Бренд<T, "Тег">.
-        if (name.Equals("Бренд", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("Brand", StringComparison.OrdinalIgnoreCase))
+        // R4: именованный тип — ИменованныйТип<T, "Тег">.
+        if (name.Equals("ИменованныйТип", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("NamedType", StringComparison.OrdinalIgnoreCase))
         {
-            var brandArgs = named.TypeArgsOrEmpty;
-            if (brandArgs.Count != 2)
+            var namedArgs = named.TypeArgsOrEmpty;
+            if (namedArgs.Count != 2)
             {
                 _report(named.Span,
-                    "'Бренд' требует базу и тег: Бренд<Число, \"Идентификатор\"> " +
-                    $"(передано аргументов: {brandArgs.Count}).");
+                    "'ИменованныйТип' требует базу и тег: ИменованныйТип<Число, \"Идентификатор\"> " +
+                    $"(передано аргументов: {namedArgs.Count}).");
                 return Type.Unknown;
             }
-            if (brandArgs[1] is not StringLiteralTypeRef tagRef)
+            if (namedArgs[1] is not StringLiteralTypeRef tagRef)
             {
-                _report(brandArgs[1].Span,
-                    "Второй аргумент 'Бренд' — тег строковым литералом " +
+                _report(namedArgs[1].Span,
+                    "Второй аргумент 'ИменованныйТип' — тег строковым литералом " +
                     "(например, \"Идентификатор\"), а не тип.");
                 return Type.Unknown;
             }
             if (string.IsNullOrEmpty(tagRef.Value))
             {
-                _report(brandArgs[1].Span, "Тег 'Бренд' не может быть пустым.");
+                _report(namedArgs[1].Span, "Тег 'ИменованныйТип' не может быть пустым.");
                 return Type.Unknown;
             }
-            var brandBase = Resolve(brandArgs[0], typeVars, typeVarBounds);
-            if (brandBase is UnknownType or TypeVarType) return Type.Unknown;   // динамика
-            return new BrandedType(brandBase, tagRef.Value);
+            var namedBase = Resolve(namedArgs[0], typeVars, typeVarBounds);
+            if (namedBase is UnknownType or TypeVarType) return Type.Unknown;   // динамика
+            return new NamedTagType(namedBase, tagRef.Value);
         }
 
         // R3: Кортеж<A, B, ...> — позиционный тип поверх рантайм-Массива.

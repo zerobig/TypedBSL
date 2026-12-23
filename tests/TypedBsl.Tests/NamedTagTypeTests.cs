@@ -6,12 +6,12 @@ using TypedBsl.Compiler.Semantics;
 using Xunit;
 
 /// <summary>
-/// R4: брендированные типы — <c>Бренд&lt;Число, "Идентификатор"&gt;</c>.
-/// Бренд — номинальный подтип базы; «надеть» бренд можно только вернув значение
-/// из функции с объявленным типом-брендом (точка утверждения). В рантайме бренд
-/// стирается: значение — обычное значение базы.
+/// R4: именованные типы — <c>ИменованныйТип&lt;Число, "Идентификатор"&gt;</c>.
+/// Именованный тип — номинальный подтип базы; значение такого типа можно получить
+/// только вернув его из функции с объявленным именованным типом (точка утверждения).
+/// В рантайме тип стирается: значение — обычное значение базы.
 /// </summary>
-public class BrandedTypeTests
+public class NamedTagTypeTests
 {
     private static IReadOnlyList<Diagnostic> Analyze(string source, bool strict = true)
     {
@@ -26,7 +26,7 @@ public class BrandedTypeTests
         => Analyze(source).Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
 
     private const string Validator = """
-        Функция Идентификатор(Х: Число): Бренд<Число, "Идентификатор">
+        Функция Идентификатор(Х: Число): ИменованныйТип<Число, "Идентификатор">
             Если Х <= 0 Тогда
                 ВызватьИсключение "Идентификатор должен быть положительным";
             КонецЕсли;
@@ -35,14 +35,14 @@ public class BrandedTypeTests
         """;
 
     [Fact]
-    public void Return_From_Brand_Validator_Is_Assertion_Point()
+    public void Return_From_Named_Type_Validator_Is_Assertion_Point()
     {
         var diags = Analyze(Validator);
         Assert.Empty(diags);
     }
 
     [Fact]
-    public void Brand_Value_Is_Compatible_With_Base()
+    public void Named_Type_Value_Is_Compatible_With_Base()
     {
         var diags = Analyze(Validator + """
 
@@ -61,11 +61,11 @@ public class BrandedTypeTests
     }
 
     [Fact]
-    public void Base_Value_Cannot_Be_Passed_As_Brand()
+    public void Base_Value_Cannot_Be_Passed_As_Named_Type()
     {
         var diags = Errors(Validator + """
 
-        Функция ПринятьИд(Ид: Бренд<Число, "Идентификатор">): Число
+        Функция ПринятьИд(Ид: ИменованныйТип<Число, "Идентификатор">): Число
             Возврат Ид;
         КонецФункции
 
@@ -74,15 +74,15 @@ public class BrandedTypeTests
         КонецФункции
         """);
         var diag = Assert.Single(diags);
-        Assert.Contains("Бренд<Number, \"Идентификатор\">", diag.Message);
+        Assert.Contains("ИменованныйТип<Number, \"Идентификатор\">", diag.Message);
     }
 
     [Fact]
-    public void Brands_With_Different_Tags_Are_Incompatible()
+    public void Named_Types_With_Different_Tags_Are_Incompatible()
     {
         var diags = Errors(Validator + """
 
-        Функция Другой(Х: Число): Бренд<Число, "Другой">
+        Функция Другой(Х: Число): ИменованныйТип<Число, "Другой">
             Возврат Х;
         КонецФункции
 
@@ -92,35 +92,35 @@ public class BrandedTypeTests
             Возврат А + Б;
         КонецФункции
         """);
-        // Сложение сходится (оба — Число), но присваивание одного бренда в
+        // Сложение сходится (оба — Число), но присваивание одного именованного типа в
         // переменную другого — нет.
         Assert.DoesNotContain(diags, d => d.Message.Contains("требует операнды"));
 
         var assign = Errors(Validator + """
 
-        Функция Другой(Х: Число): Бренд<Число, "Другой">
+        Функция Другой(Х: Число): ИменованныйТип<Число, "Другой">
             Возврат Х;
         КонецФункции
 
         Функция Тест(): Число
-            А: Бренд<Число, "Другой"> = Идентификатор(5);
+            А: ИменованныйТип<Число, "Другой"> = Идентификатор(5);
             Возврат 1;
         КонецФункции
         """);
-        Assert.Contains(assign, d => d.Message.Contains("Бренд<Number, \"Другой\">"));
+        Assert.Contains(assign, d => d.Message.Contains("ИменованныйТип<Number, \"Другой\">"));
     }
 
     [Fact]
-    public void Same_Brand_Is_Compatible()
+    public void Same_Named_Type_Is_Compatible()
     {
         var diags = Analyze(Validator + """
 
-        Функция ПринятьИд(Ид: Бренд<Число, "Идентификатор">): Число
+        Функция ПринятьИд(Ид: ИменованныйТип<Число, "Идентификатор">): Число
             Возврат Ид;
         КонецФункции
 
         Функция Тест(): Число
-            А: Бренд<Число, "Идентификатор"> = Идентификатор(5);
+            А: ИменованныйТип<Число, "Идентификатор"> = Идентификатор(5);
             Возврат ПринятьИд(А);
         КонецФункции
         """);
@@ -128,10 +128,10 @@ public class BrandedTypeTests
     }
 
     [Fact]
-    public void Brand_Members_Are_Base_Members()
+    public void Named_Type_Members_Are_Base_Members()
     {
         var diags = Analyze("""
-        Функция Тест(Почта: Бренд<Строка, "Email">): Строка
+        Функция Тест(Почта: ИменованныйТип<Строка, "Email">): Строка
             Возврат Почта.ВРег();
         КонецФункции
         """);
@@ -139,21 +139,21 @@ public class BrandedTypeTests
     }
 
     [Fact]
-    public void Brand_Requires_Two_Arguments()
+    public void Named_Type_Requires_Two_Arguments()
     {
         var diags = Errors("""
-        Функция Тест(Х: Бренд<Число>): Число
+        Функция Тест(Х: ИменованныйТип<Число>): Число
             Возврат 1;
         КонецФункции
         """);
-        Assert.Contains(diags, d => d.Message.Contains("'Бренд' требует базу и тег"));
+        Assert.Contains(diags, d => d.Message.Contains("'ИменованныйТип' требует базу и тег"));
     }
 
     [Fact]
-    public void Brand_Tag_Must_Be_String_Literal()
+    public void Named_Type_Tag_Must_Be_String_Literal()
     {
         var diags = Errors("""
-        Функция Тест(Х: Бренд<Число, Число>): Число
+        Функция Тест(Х: ИменованныйТип<Число, Число>): Число
             Возврат 1;
         КонецФункции
         """);
@@ -161,7 +161,7 @@ public class BrandedTypeTests
     }
 
     [Fact]
-    public void Brand_Is_Erased_In_Generated_Code()
+    public void Named_Type_Is_Erased_In_Generated_Code()
     {
         var parse = new BslParserService().Parse(Validator + """
 
@@ -177,6 +177,6 @@ public class BrandedTypeTests
 
         Assert.Contains("Функция Идентификатор(Х)", code);
         Assert.Contains("Возврат Х;", code);
-        Assert.DoesNotContain("Бренд", code);
+        Assert.DoesNotContain("ИменованныйТип", code);
     }
 }

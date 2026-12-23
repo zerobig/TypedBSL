@@ -630,8 +630,8 @@ public sealed partial class SemanticAnalyzer
 
         target = EnrichWithMetadata(target);
 
-        // R4: бренд прозрачен для доступа к членам — работаем с базовым типом.
-        if (target is BrandedType brandTarget)
+        // R4: именованный тип прозрачен для доступа к членам — работаем с базовым типом.
+        if (target is NamedTagType brandTarget)
         {
             target = EnrichWithMetadata(brandTarget.Base);
         }

@@ -106,12 +106,12 @@ public static class TypeConversion
             return new TupleType(args.Select(FromRef).ToList());
         }
 
-        // R4: Бренд<T, "Тег"> (см. BrandedType).
-        if ((name.Equals("Бренд", StringComparison.OrdinalIgnoreCase)
-                || name.Equals("Brand", StringComparison.OrdinalIgnoreCase))
-            && args.Count == 2 && args[1] is StringLiteralTypeRef brandTag)
+        // R4: ИменованныйТип<T, "Тег"> (см. NamedTagType).
+        if ((name.Equals("ИменованныйТип", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("NamedType", StringComparison.OrdinalIgnoreCase))
+            && args.Count == 2 && args[1] is StringLiteralTypeRef namedTag)
         {
-            return new BrandedType(FromRef(args[0]), brandTag.Value);
+            return new NamedTagType(FromRef(args[0]), namedTag.Value);
         }
 
         return MapNamed(name);
@@ -150,13 +150,13 @@ public static class TypeConversion
                 .ToList());
         }
 
-        // R4: Бренд<T, "Тег">.
-        if ((name.Equals("Бренд", StringComparison.OrdinalIgnoreCase)
-                || name.Equals("Brand", StringComparison.OrdinalIgnoreCase))
-            && args.Count == 2 && args[1] is StringLiteralTypeRef brandTag)
+        // R4: ИменованныйТип<T, "Тег">.
+        if ((name.Equals("ИменованныйТип", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("NamedType", StringComparison.OrdinalIgnoreCase))
+            && args.Count == 2 && args[1] is StringLiteralTypeRef namedTag)
         {
-            return new BrandedType(
-                FromRefWithTypeVars(args[0], typeVars, typeVarBounds), brandTag.Value);
+            return new NamedTagType(
+                FromRefWithTypeVars(args[0], typeVars, typeVarBounds), namedTag.Value);
         }
 
         return MapNamed(name);

@@ -36,6 +36,7 @@ public static class TypeText
         PrimitiveType { Kind: PrimitiveKind.Undefined } => "Неопределено",
         PrimitiveType { Kind: PrimitiveKind.Null } => "Null",
         ArrayType a => $"Массив<{Format(a.Element, localModule)}>",
+        TupleType tp => $"Кортеж<{string.Join(", ", tp.Elements.Select(e => Format(e, localModule)))}>",
         MapType m => $"Соответствие<{Format(m.Key, localModule)}, {Format(m.Value, localModule)}>",
         // Схема таблицы — по имени Record'а (как и в ValueTableType.ToString):
         // `ТаблицаЗначений<Данные>`, а не с развёрнутым списком колонок.

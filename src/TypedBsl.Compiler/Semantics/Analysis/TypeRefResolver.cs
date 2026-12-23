@@ -139,6 +139,21 @@ public sealed class TypeRefResolver
             && _resolveDefinedType?.Invoke(name) is { } defined)
             return defined;
 
+        // R3: Кортеж<A, B, ...> — позиционный тип поверх рантайм-Массива.
+        if (name.Equals("Кортеж", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("Tuple", StringComparison.OrdinalIgnoreCase))
+        {
+            if (named.TypeArgsOrEmpty.Count == 0)
+            {
+                _report(named.Span,
+                    "'Кортеж' требует аргументов типа: Кортеж<Число, Строка>.");
+                return Type.Unknown;
+            }
+            return new TupleType(named.TypeArgsOrEmpty
+                .Select(a => Resolve(a, typeVars, typeVarBounds))
+                .ToList());
+        }
+
         // Параметризованный Массив<Inner>
         if (name.Equals("Массив", StringComparison.OrdinalIgnoreCase)
             && named.TypeArgsOrEmpty.Count == 1)

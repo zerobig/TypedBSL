@@ -42,7 +42,7 @@ public sealed partial class SemanticAnalyzer
             NewExprAst n => TypeOfNew(n, scope),
             LambdaExprAst lam => TypeOfLambda(lam, scope, expected as FunctionType),
             WaitExprAst w => TypeOf(w.Operand, scope),
-            ArrayLiteralExprAst arr => TypeOfArrayLiteral(arr, scope),
+            ArrayLiteralExprAst arr => TypeOfArrayLiteral(arr, scope, expected),
             StructLiteralExprAst s => TypeOfStructLiteral(s, scope),
             _ => Type.Unknown,
         };
@@ -829,6 +829,8 @@ public sealed partial class SemanticAnalyzer
     private Type TypeOfIndex(IndexAccessExprAst ix, Scope scope)
     {
         var target = TypeOf(ix.Target, scope);
+        // R3: кортеж — тип элемента по литеральному индексу (`Т[0]`).
+        if (target is TupleType tuple) return TypeOfTupleIndex(tuple, ix, scope);
         if (target is ArrayType at) return at.Element;
         // P2-12b: TS[i] → тип строки.
         if (target is TableType tt) return tt.RowType;
@@ -842,6 +844,29 @@ public sealed partial class SemanticAnalyzer
                 "либо объявите конкретный тип).");
         }
         return Type.Unknown;
+    }
+
+    /// <summary>
+    /// R3: <c>Кортеж&lt;A, B&gt;[0]</c>. Литеральный индекс даёт точный тип
+    /// элемента и проверяется на диапазон; не-литеральный — динамика (в рантайме
+    /// это обычный Массив), кроме случая, когда все элементы одного типа.
+    /// </summary>
+    private Type TypeOfTupleIndex(TupleType tuple, IndexAccessExprAst ix, Scope scope)
+    {
+        if (ix.Index is LiteralExprAst { Kind: LiteralKind.Number } lit
+            && int.TryParse(lit.Value?.ToString(), out var index))
+        {
+            if (index < 0 || index >= tuple.Arity)
+            {
+                TypeErrorOrWarn(ix.Span,
+                    $"Индекс {index} вне диапазона кортежа '{tuple}': элементов {tuple.Arity}.");
+                return Type.Unknown;
+            }
+            return tuple.Elements[index];
+        }
+
+        TypeOf(ix.Index, scope);
+        return tuple.Elements.Distinct().Count() == 1 ? tuple.Elements[0] : Type.Unknown;
     }
 
     // ───────────── Calls ─────────────

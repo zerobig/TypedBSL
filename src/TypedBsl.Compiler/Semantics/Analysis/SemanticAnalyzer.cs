@@ -1179,7 +1179,14 @@ public sealed partial class SemanticAnalyzer
             return null;
         }
 
-        var valueType = TypeOf(a.Value, scope);
+        // R3: присваивание в переменную с типом-кортежем — литерал проверяется
+        // поэлементно (как в аннотации `К: Кортеж<Число, Строка> = [1, "а"]`,
+        // которую LetDesugar разворачивает в `Перем К: …; К = […];`).
+        var tupleTargetType = a.Target is IdentifierExprAst tupleTarget
+            ? (LookupDeclaredVariable(scope, tupleTarget.Name)
+                ?? LookupVariable(scope, tupleTarget.Name))?.Type
+            : null;
+        var valueType = TypeOf(a.Value, scope, tupleTargetType is TupleType ? tupleTargetType : null);
         // P4-25: цель присваивания — ПЕРЕМЕННАЯ; символ-функция модуля в этой
         // роли не участвует (`Р = Р(...)`: слева новая локальная переменная,
         // справа — вызов одноимённой функции).

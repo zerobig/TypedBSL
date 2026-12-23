@@ -88,10 +88,26 @@ public static class TypeCompat
 
         if (target is NamedType tnt && tnt.QualifiedName == "Массив" && value is ArrayType)
             return true;
+        if (target is NamedType tntt && tntt.QualifiedName == "Массив" && value is TupleType)
+            return true;
         if (target is ArrayType && value is NamedType vnt && vnt.QualifiedName == "Массив")
             return true;
         if (target is ArrayType tat && value is ArrayType tav)
             return IsCompatible(tat.Element, tav.Element);
+
+        // R3: кортежи. Кортеж ↔ кортеж — одинаковая длина и поэлементная
+        // совместимость. В рантайме кортеж — Массив, поэтому он совместим с
+        // Массив<E> (все элементы совместимы с E) и с NamedType("Массив").
+        if (target is TupleType ttuple && value is TupleType vtuple)
+        {
+            if (ttuple.Arity != vtuple.Arity) return false;
+            for (var i = 0; i < ttuple.Arity; i++)
+                if (!IsCompatible(ttuple.Elements[i], vtuple.Elements[i]))
+                    return false;
+            return true;
+        }
+        if (target is ArrayType tartuple && value is TupleType vartuple)
+            return vartuple.Elements.All(e => IsCompatible(tartuple.Element, e));
         // MapType ↔ MapType — ковариантность по K и V
         if (target is MapType tmt && value is MapType tmv)
             return IsCompatible(tmt.Key, tmv.Key) && IsCompatible(tmt.Value, tmv.Value);

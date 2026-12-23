@@ -1149,8 +1149,41 @@ public sealed partial class SemanticAnalyzer
 
     // ───────────── Array literal ─────────────
 
-    private Type TypeOfArrayLiteral(ArrayLiteralExprAst arr, Scope scope)
+    private Type TypeOfArrayLiteral(ArrayLiteralExprAst arr, Scope scope, Type? expected = null)
     {
+        // R3: литерал в позиции кортежа — проверяем длину и типы поэлементно.
+        // Значение в рантайме — обычный Массив (литерал → __typedbsl_array_N).
+        if (expected is TupleType tuple)
+        {
+            if (arr.Elements.Any(e => e.IsSpread))
+            {
+                TypeErrorOrWarn(arr.Span,
+                    "Многоточие '...' в литерале кортежа не поддерживается.");
+                foreach (var el in arr.Elements) TypeOf(el.Value, scope);
+                return tuple;
+            }
+
+            if (arr.Elements.Count != tuple.Arity)
+            {
+                TypeErrorOrWarn(arr.Span,
+                    $"Кортеж '{tuple}' ожидает {tuple.Arity} элементов, " +
+                    $"передано {arr.Elements.Count}.");
+                foreach (var el in arr.Elements) TypeOf(el.Value, scope);
+                return tuple;
+            }
+
+            for (int i = 0; i < tuple.Arity; i++)
+            {
+                var el = arr.Elements[i];
+                var actual = TypeOf(el.Value, scope, tuple.Elements[i]);
+                if (!IsCompatible(tuple.Elements[i], actual))
+                    TypeErrorOrWarn(el.Span,
+                        $"Элемент кортежа {i + 1}: ожидается '{tuple.Elements[i]}', " +
+                        $"получено '{actual}'.");
+            }
+            return tuple;
+        }
+
         if (arr.Elements.Count == 0)
             return Type.Array(Type.Unknown);
 
@@ -1162,7 +1195,7 @@ public sealed partial class SemanticAnalyzer
 
         var elementTypes = new List<Type>(arr.Elements.Count);
         foreach (var el in arr.Elements)
-            elementTypes.Add(TypeOf(el.Value, scope));
+            elementTypes.Add(TypeOf(el.Value, scope, expected is ArrayType ea ? ea.Element : null));
 
         var elementType = UnifyArrayElements(elementTypes, arr.Span);
         return Type.Array(elementType);

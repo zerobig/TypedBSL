@@ -37,6 +37,14 @@ public static class TypeUnifier
             case ArrayType ap when actual is ArrayType aa:
                 return TryUnifyInto(subst, ap.Element, aa.Element);
 
+            // R3: кортеж против кортежа — та же длина, поэлементно.
+            case TupleType tp when actual is TupleType ta:
+                if (tp.Arity != ta.Arity) return false;
+                for (int i = 0; i < tp.Arity; i++)
+                    if (!TryUnifyInto(subst, tp.Elements[i], ta.Elements[i]))
+                        return false;
+                return true;
+
             case MapType mp when actual is MapType ma:
                 return TryUnifyInto(subst, mp.Key, ma.Key)
                     && TryUnifyInto(subst, mp.Value, ma.Value);
@@ -85,6 +93,7 @@ public static class TypeUnifier
         {
             TypeVarType tv when subst.TryGetValue(tv.Name, out var r) => r,
             ArrayType at => new ArrayType(Substitute(at.Element, subst)),
+            TupleType tt => new TupleType(tt.Elements.Select(e => Substitute(e, subst)).ToList()),
             MapType mt => new MapType(
                 Substitute(mt.Key, subst),
                 Substitute(mt.Value, subst)),
@@ -114,6 +123,7 @@ public static class TypeUnifier
     {
         TypeVarType => true,
         ArrayType at => HasTypeVars(at.Element),
+        TupleType tt => tt.Elements.Any(HasTypeVars),
         MapType mt => HasTypeVars(mt.Key) || HasTypeVars(mt.Value),
         KeyAndValueType kv => HasTypeVars(kv.Key) || HasTypeVars(kv.Value),
         FunctionType ft => ft.Parameters.Any(HasTypeVars) || HasTypeVars(ft.Return),

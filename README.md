@@ -1,6 +1,7 @@
 # TypedBSL
 
 [![OpenYellow](https://openyellow.openintegrations.dev/data/badges/1486408590.svg)](https://openyellow.org/grid?filter=top&repo=1486408590)
+[![Infostart](https://infostart.ru/bitrix/templates/sandbox_empty/assets/tpl/abo/img/logo.svg)](https://infostart.ru/1c/articles/2886835/)
 
 Транспилятор TypedBSL в стандартный BSL (язык 1С:Предприятие).
 
@@ -11,6 +12,14 @@ generics и современным синтаксисом, компилируе�
 ## Зачем
 
 Начинался просто как исследовательский проект, но походу дела превратился во что-то большее.
+
+## Статья на Инфостарт
+
+[![Инфостарт](https://infostart.ru/bitrix/templates/sandbox_empty/assets/tpl/abo/img/logo.svg)](https://infostart.ru/1c/articles/2886835/)
+
+Обзор мотивации и устройства языка —
+[«TypedBSL: типизация, лямбды и Records для 1С, которые компилируются в обычный BSL»](https://infostart.ru/1c/articles/2886835/).
+Исходник статьи — в [`docs/articles/infostart-typedbsl.md`](docs/articles/infostart-typedbsl.md).
 
 ## Попробовать сейчас
 
@@ -1148,6 +1157,8 @@ Inlay hints с типом неявной переменной (`X = 5` → `X: �
 - [Руководство](docs/guide/README.md) — для 1С-разработчика: архитектурные приёмы
   («до / после»), что ловит компилятор, что получается в BSL.
   Онлайн-версия: <https://zerobig.github.io/TypedBSL/guide/>
+- [Статья на Инфостарт](https://infostart.ru/1c/articles/2886835/) — обзор проекта
+  (исходник: [`docs/articles/infostart-typedbsl.md`](docs/articles/infostart-typedbsl.md))
 - [Backlog](docs/backlog.md) — план развития
 - [Ограничения](docs/limitations.md) — что не поддерживается и почему
 - [Примеры](examples/) — рабочий пример с Records, generics, лямбдами

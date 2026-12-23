@@ -1,0 +1,12 @@
+{
+    "version": 1,
+    "name": "onescript-smoke",
+    "modules": [
+        { "file": "../../examples/common/Модели.tbsl",     "kind": "server-common", "name": "Модели" },
+        { "file": "../../examples/common/Коллекции.tbsl",  "kind": "server-common", "name": "Коллекции" },
+        { "file": "../../examples/common/Сотрудники.tbsl", "kind": "server-common", "name": "Сотрудники" },
+        { "file": "../../examples/common/Схемы.tbsl",      "kind": "server-common", "name": "Схемы" },
+        { "file": "../../examples/common/Отчёты.tbsl",     "kind": "server-common", "name": "Отчёты" },
+        { "file": "Проверки.tbsl",                         "kind": "server-common", "name": "Проверки" }
+    ]
+}

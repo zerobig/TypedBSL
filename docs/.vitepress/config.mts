@@ -71,7 +71,6 @@ export default defineConfig({
           items: [
             { text: 'Playground', link: '/guide/playground' },
             { text: 'Ограничения', link: '/limitations' },
-            { text: 'Язык для библиотек схем', link: '/language-projections' },
             { text: 'Backlog', link: '/backlog' },
             { text: 'Демо', link: '/demo/README' },
             { text: 'Release notes', link: '/release-notes/README' },

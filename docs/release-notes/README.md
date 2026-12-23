@@ -64,7 +64,9 @@ Notes по версиям — файлы `vX.Y.Z-beta.md` в этой папке
 4. Тег `vX.Y.Z-beta` → push (или `workflow_dispatch` с полем `tag`).
 5. Проверить артефакты релиза: CLI — 3 архива (win-x64 `.zip`, linux-x64
    `.tar.gz`, osx-arm64 `.tar.gz`), VSIX — 4 (`win32-x64`, `linux-x64`,
-   `darwin-x64`, `darwin-arm64`); релиз помечен `prerelease`.
+   `darwin-x64`, `darwin-arm64`); релиз сразу помечен «Latest» (`make_latest`
+   в workflow; пометки pre-release у релиза нет — GitHub не позволяет
+   pre-release быть последним).
 6. Открыть релиз: тело = notes, ссылки рабочие.
 
 ## Текущие версии

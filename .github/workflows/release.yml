@@ -190,5 +190,11 @@ jobs:
           files: ./artifacts/*
           generate_release_notes: false
           body_path: ${{ steps.notes.outputs.path }}
-          prerelease: ${{ contains(env.RELEASE_TAG, 'beta') || contains(env.RELEASE_TAG, 'alpha') }}
+          # GitHub не позволяет релизу с пометкой pre-release быть «Latest»:
+          # чтобы свежий выпуск сразу был последним (раньше это приходилось
+          # делать руками в UI), публикуем его без `prerelease` и явно просим
+          # `make_latest`. Пометка `--pre-release` для `.vsix` в VS Code
+          # Marketplace от этого не зависит (см. шаг Package VSIX).
+          prerelease: false
+          make_latest: true
           token: ${{ secrets.GITHUB_TOKEN }}

@@ -459,19 +459,16 @@ public sealed class Defunctionalizer
                 // этого не выводит из ветвлений выше.
                 if (lam is null || fvRefs is null)
                 {
-                    if (arg is IdentifierExprAst passId
-                        && ctx.CurrentFuncFunctionalNames.Contains(passId.Name))
-                    {
-                        hasPassThrough = true;
-                        processedArgs.Add(arg);
-                        continue;
-                    }
-
-                    Error(arg.Span,
-                        $"Аргумент {i + 1} функции '{hof.Name}' ожидает лямбда-литерал. " +
-                        "Передача функционального значения через переменную не поддерживается " +
-                        "в текущей версии.");
-                    return call;
+                    // Не лямбда-литерал и не биндинг специализации: функциональное
+                    // значение как результат выражения — параметр HoF (pass-through),
+                    // поле-функция (`О.Ф`), ссылка на функцию модуля, локальная
+                    // переменная. Значение уже существует в рантайме (материализуется
+                    // в структуру), поэтому специализировать нечего: вызов остаётся
+                    // как есть, а тело HoF-шаблона RewriteHoFBodies перепишет в
+                    // __typedbsl_invoke.
+                    hasPassThrough = true;
+                    processedArgs.Add(ProcessExpr(arg, ctx, prologue));
+                    continue;
                 }
 
                 // Block-лямбда: не специализируем. Pass-through — LambdaMaterializer её
@@ -484,12 +481,15 @@ public sealed class Defunctionalizer
                     continue;
                 }
 
+                // Escape-лямбда в позиции HoF-аргумента: HoF экранирует
+                // функциональный параметр (escape-анализ это увидел), значит
+                // аргумент обязан существовать в рантайме — как и block-лямбда,
+                // идёт pass-through без специализации.
                 if (_classification.ModeOf(lam) == LambdaMode.Escape)
                 {
-                    Error(arg.Span,
-                        $"[internal] Лямбда-аргумент {i + 1} функции '{hof.Name}' " +
-                        "классифицирована как ESCAPE, но находится в позиции HoF-аргумента.");
-                    return call;
+                    hasPassThrough = true;
+                    processedArgs.Add(ProcessExpr(arg, ctx, prologue));
+                    continue;
                 }
 
                 foreach (var fv in fvRefs)
@@ -653,7 +653,11 @@ public sealed class Defunctionalizer
         switch (expr)
         {
             case IdentifierExprAst id:
-                return subst.TryGetValue(id.Name, out var repl) ? repl : id;
+                if (!subst.TryGetValue(id.Name, out var repl)) return id;
+                // R1: подставляемый идентификатор сохраняет span исходного
+                // вхождения — по нему lowering узнаёт семантическую роль
+                // (`__cap_0_0(X)` в специализации: вызов значения → invoke).
+                return repl is IdentifierExprAst replId ? replId with { Span = id.Span } : repl;
             case LiteralExprAst:
                 return expr;
             case MemberAccessExprAst m:

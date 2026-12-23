@@ -77,15 +77,12 @@ public sealed class TypeRefResolver
                 kv => Resolve(kv.Value, typeVars, typeVarBounds),
                 StringComparer.Ordinal));
 
-        // P2-15g: строковый литерал — не тип; допустим только как имя поля в
-        // аргументах БезПолей/ТолькоПоля (там его разбирает DerivedRecords.Resolve).
+        // R7: строковый литерал в позиции типа — литеральный тип: `"pickup"`,
+        // `"pickup" | "delivery"`. Имя поля в аргументах БезПолей/ТолькоПоля и
+        // тег ИменованныйТип разбираются до рекурсии (DerivedRecords /
+        // TypeRefResolver.ResolveNamed), сюда литерал доходит только как тип.
         if (tref is StringLiteralTypeRef literal)
-        {
-            _report(literal.Span,
-                $"Строковый литерал '{literal.Value}' не является типом: он допустим только " +
-                $"как имя поля в {DerivedRecords.WithoutFields}/{DerivedRecords.OnlyFields}.");
-            return Type.Unknown;
-        }
+            return new LiteralType(literal.Value);
 
         if (tref is NamedTypeRef badq
             && badq.Name.Parts.Count > 1
@@ -128,10 +125,60 @@ public sealed class TypeRefResolver
                 arg => Resolve(arg, typeVars, typeVarBounds),
                 _report);
 
+        // R2: проекции типов — Внутри<Обёртка<T>> и ПоляВ<Обёртка, Record>.
+        if (TypeProjections.IsProjection(name))
+            return TypeProjections.Resolve(named,
+                arg => Resolve(arg, typeVars, typeVarBounds),
+                _report);
+
         // P2-14: ОпределяемыйТип.X → union подтипов из метаданных.
         if (name.StartsWith("ОпределяемыйТип.", StringComparison.OrdinalIgnoreCase)
             && _resolveDefinedType?.Invoke(name) is { } defined)
             return defined;
+
+        // R4: именованный тип — ИменованныйТип<T, "Тег">.
+        if (name.Equals("ИменованныйТип", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("NamedType", StringComparison.OrdinalIgnoreCase))
+        {
+            var namedArgs = named.TypeArgsOrEmpty;
+            if (namedArgs.Count != 2)
+            {
+                _report(named.Span,
+                    "'ИменованныйТип' требует базу и тег: ИменованныйТип<Число, \"Идентификатор\"> " +
+                    $"(передано аргументов: {namedArgs.Count}).");
+                return Type.Unknown;
+            }
+            if (namedArgs[1] is not StringLiteralTypeRef tagRef)
+            {
+                _report(namedArgs[1].Span,
+                    "Второй аргумент 'ИменованныйТип' — тег строковым литералом " +
+                    "(например, \"Идентификатор\"), а не тип.");
+                return Type.Unknown;
+            }
+            if (string.IsNullOrEmpty(tagRef.Value))
+            {
+                _report(namedArgs[1].Span, "Тег 'ИменованныйТип' не может быть пустым.");
+                return Type.Unknown;
+            }
+            var namedBase = Resolve(namedArgs[0], typeVars, typeVarBounds);
+            if (namedBase is UnknownType or TypeVarType) return Type.Unknown;   // динамика
+            return new NamedTagType(namedBase, tagRef.Value);
+        }
+
+        // R3: Кортеж<A, B, ...> — позиционный тип поверх рантайм-Массива.
+        if (name.Equals("Кортеж", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("Tuple", StringComparison.OrdinalIgnoreCase))
+        {
+            if (named.TypeArgsOrEmpty.Count == 0)
+            {
+                _report(named.Span,
+                    "'Кортеж' требует аргументов типа: Кортеж<Число, Строка>.");
+                return Type.Unknown;
+            }
+            return new TupleType(named.TypeArgsOrEmpty
+                .Select(a => Resolve(a, typeVars, typeVarBounds))
+                .ToList());
+        }
 
         // Параметризованный Массив<Inner>
         if (name.Equals("Массив", StringComparison.OrdinalIgnoreCase)

@@ -115,9 +115,11 @@ public class RecordContextTests
     // ───────────── Client method calls blocked ─────────────
 
     [Fact]
-    public void Client_Method_Call_Is_Error()
+    public void Client_Method_Call_Uses_Client_Helper()
     {
-        var diags = Analyze("""
+        // R5: метод Record'а вызывается из клиента через клиентский вариант
+        // helper'а (как конструктор — `…_client`), а не ошибкой.
+        var r = RunCode("""
         Record Point(X: Число, Y: Число)
             Функция Sum(): Число
                 Возврат this.X + this.Y;
@@ -130,9 +132,87 @@ public class RecordContextTests
             Возврат P.Sum();
         КонецФункции
         """, ModuleKind.Server);
-        Assert.Contains(diags, d =>
-            d.Severity == DiagnosticSeverity.Error &&
-            d.Message.Contains("Методы Record в клиентском контексте"));
+        Assert.True(r.Success, string.Join("; ", r.Diagnostics));
+        var code = N(r.Code);
+        Assert.Contains("Возврат __typedbsl_record_Point_Sum_client(P);", code);
+        Assert.Contains("&НаКлиенте\nФункция __typedbsl_record_Point_Sum_client(__this)", code);
+    }
+
+    [Fact]
+    public void Client_Method_Chain_Clones_Nested_Helpers()
+    {
+        // Метод, вызывающий другой метод: клиентская копия транзитивно
+        // переводит вложенный вызов на клиентский helper.
+        var r = RunCode("""
+        Record Point(X: Число, Y: Число)
+            Функция Sum(): Число
+                Возврат this.X + this.Y;
+            КонецФункции
+            Функция DoubleSum(): Число
+                Возврат this.Sum() * 2;
+            КонецФункции
+        КонецРекорда
+
+        &НаКлиенте
+        Функция Тест(): Число
+            P = Новый Point(1, 2);
+            Возврат P.DoubleSum();
+        КонецФункции
+        """, ModuleKind.Server);
+        Assert.True(r.Success, string.Join("; ", r.Diagnostics));
+        var code = N(r.Code);
+        Assert.Contains("Функция __typedbsl_record_Point_DoubleSum_client(__this)", code);
+        Assert.Contains("Функция __typedbsl_record_Point_Sum_client(__this)", code);
+        Assert.Contains(
+            "__typedbsl_record_Point_Sum_client(__this) * 2", code);
+    }
+
+    [Fact]
+    public void Both_Contexts_Method_Calls_Two_Helpers()
+    {
+        var r = RunCode("""
+        Record Point(X: Число, Y: Число)
+            Функция Sum(): Число
+                Возврат this.X + this.Y;
+            КонецФункции
+        КонецРекорда
+
+        &НаСервере
+        Функция С(): Число
+            P = Новый Point(1, 2);
+            Возврат P.Sum();
+        КонецФункции
+
+        &НаКлиенте
+        Функция К(): Число
+            P = Новый Point(3, 4);
+            Возврат P.Sum();
+        КонецФункции
+        """, ModuleKind.Server);
+        Assert.True(r.Success, string.Join("; ", r.Diagnostics));
+        var code = N(r.Code);
+        Assert.Contains("Возврат __typedbsl_record_Point_Sum(P);", code);
+        Assert.Contains("Возврат __typedbsl_record_Point_Sum_client(P);", code);
+    }
+
+    [Fact]
+    public void Client_Method_Call_Is_Allowed_In_Client_Only_Module()
+    {
+        // Общий клиентский модуль: только клиентский контекст — клиентский
+        // helper метода эмитится с директивой &НаКлиенте и без ошибок.
+        var diags = Analyze("""
+        Record Point(X: Число, Y: Число)
+            Функция Sum(): Число
+                Возврат this.X + this.Y;
+            КонецФункции
+        КонецРекорда
+
+        Функция Тест(): Число
+            P = Новый Point(1, 2);
+            Возврат P.Sum();
+        КонецФункции
+        """, ModuleKind.Client);
+        Assert.DoesNotContain(diags, d => d.Severity == DiagnosticSeverity.Error);
     }
 
     [Fact]

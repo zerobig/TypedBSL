@@ -34,11 +34,24 @@ public sealed record UnionType : Type
     /// Нормализация: flatten + dedupe + collapse-single.
     /// Если после нормализации остаётся одна альтернатива — возвращает её
     /// напрямую (без UnionType-обёртки).
+    ///
+    /// R7: литерал, покрытый другой альтернативой (<c>Строка | "a"</c>),
+    /// отбрасывается — множество значений от него не меняется.
     /// </summary>
     public static Type Normalize(IReadOnlyList<Type> alternatives)
     {
         var u = new UnionType(alternatives);
-        return u.Alternatives.Count == 1 ? u.Alternatives[0] : u;
+        var alts = u.Alternatives;
+        if (alts.Any(a => a is LiteralType) && alts.Any(a => a is not LiteralType))
+        {
+            var kept = alts
+                .Where(a => a is not LiteralType
+                    || !alts.Any(o => o is not LiteralType && TypeCompat.IsCompatible(o, a)))
+                .ToList();
+            if (kept.Count != alts.Count)
+                return kept.Count == 1 ? kept[0] : new UnionType(kept);
+        }
+        return alts.Count == 1 ? alts[0] : u;
     }
 
     public bool Equals(UnionType? other)

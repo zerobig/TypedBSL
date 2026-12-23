@@ -57,6 +57,80 @@ public class GenericRecordTests
     }
 
     [Fact]
+    public void Generic_Record_Instantiation_Inside_Generic_Function_Works()
+    {
+        // `Новый Схема<T>(...)` в теле generic-функции: аргумент типа — параметр
+        // T, а не «Неизвестный тип 'T'».
+        var diags = Analyze("""
+        Рекорд Схема<T>(Метка: Строка) КонецРекорда
+
+        Функция Обернуть<T>(Х: T): Схема<T>
+            Возврат Новый Схема<T>("метка");
+        КонецФункции
+
+        Функция Тест(): Число
+            С = Обернуть(5);
+            Возврат 1;
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Generic_New_Array_With_Type_Var_Inside_Generic_Function_Works()
+    {
+        var diags = Analyze("""
+        Функция Список<T>(Х: T): Массив<T>
+            Р: Массив<T> = Новый Массив<T>();
+            Р.Добавить(Х);
+            Возврат Р;
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Generic_Record_Parameter_Unifies_Type_Argument()
+    {
+        // `Читать<T>(С: Схема<T>)` при вызове с `Схема<Число>` → T = Число;
+        // возврат типизируется как Число (а не T).
+        var diags = Analyze("""
+        Рекорд Схема<T>(Значение: T) КонецРекорда
+
+        Функция Читать<T>(С: Схема<T>): T
+            Возврат С.Значение;
+        КонецФункции
+
+        Функция Тест(): Число
+            С = Новый Схема<Число>(5);
+            Возврат Читать(С);
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Generic_Record_Self_Instantiation_With_Union_Works()
+    {
+        // `Схема<T | Неопределено>` — самоссылающийся generic-Record: безопасный
+        // паттерн для «обёртка над T, допускающая отсутствие значения».
+        var diags = Analyze("""
+        Рекорд Схема<T>(Метка: Строка) КонецРекорда
+
+        Функция Необязательная<T>(С: Схема<T>): Схема<T | Неопределено>
+            Возврат Новый Схема<T | Неопределено>(С.Метка);
+        КонецФункции
+
+        Функция Тест(): Число
+            С = Новый Схема<Число>("ч");
+            С2 = Необязательная(С);
+            Возврат 1;
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
     public void Generic_Record_Field_Type_Is_Substituted()
     {
         // Поле T подставлено конкретным типом: `P.First = "строка"` — ошибка.
@@ -69,7 +143,8 @@ public class GenericRecordTests
         КонецПроцедуры
         """);
         var diag = Assert.Single(errors);
-        Assert.Contains("Нельзя присвоить 'String' в поле 'First'", diag.Message);
+        // R7: значение — литерал `"строка"`, он и печатается в диагностике.
+        Assert.Contains("Нельзя присвоить '\"строка\"' в поле 'First'", diag.Message);
         Assert.Contains("'Number'", diag.Message);
     }
 

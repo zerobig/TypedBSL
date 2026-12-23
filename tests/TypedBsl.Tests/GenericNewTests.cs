@@ -207,7 +207,8 @@ public class GenericNewTests
         """);
         var diag = Assert.Single(diags);
         Assert.Equal(DiagnosticSeverity.Error, diag.Severity);
-        Assert.Contains("'String'", diag.Message);
+        // R7: фактический тип аргумента — литеральный (`"строка"`), а не Строка.
+        Assert.Contains("\"строка\"", diag.Message);
         Assert.Contains("'Number'", diag.Message);
     }
 
@@ -235,7 +236,8 @@ public class GenericNewTests
         """);
         var diag = Assert.Single(diags);
         Assert.Equal(DiagnosticSeverity.Error, diag.Severity);
-        Assert.Contains("'String'", diag.Message);
+        // R7: фактический тип аргумента — литеральный (`"строка"`), а не Строка.
+        Assert.Contains("\"строка\"", diag.Message);
         Assert.Contains("'Number'", diag.Message);
     }
 

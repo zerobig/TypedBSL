@@ -569,9 +569,12 @@ public sealed class BslCodeGenerator
         var directive = _emitDirectives ? _currentContext.Directive() : null;
         if (directive is not null) h.AppendLine(directive);
 
+        // Диспетчер специализирован по арности: Преобразовать/Фильтр/ДляКаждого
+        // зовут его с одним аргументом, Свернуть — с двумя.
+        var dispatcherArity = kind == IntrinsicKind.Reduce ? 2 : 1;
         var dispatcherName = _dispatcherModuleName is not null
-            ? $"{_dispatcherModuleName}.__typedbsl_invoke"
-            : _currentContext.DispatcherName();
+            ? $"{_dispatcherModuleName}.{GeneratedNames.InvokeName(dispatcherArity)}"
+            : _currentContext.DispatcherName(dispatcherArity);
 
         switch (kind)
         {

@@ -4,6 +4,7 @@ using TypedBsl.Compiler.Compilation;
 using TypedBsl.Compiler.Compilation.Passes;
 using TypedBsl.Compiler.Semantics;
 using TypedBsl.Compiler.Semantics.Analysis;
+using TypedBsl.Compiler.Semantics.Query;
 
 namespace TypedBsl.Compiler.Lowering;
 
@@ -290,10 +291,66 @@ internal sealed class EscapeAnalyzer
     private static HashSet<int> UserHoFInlinePositions(FuncDeclAst func)
     {
         HashSet<int>? result = null;
+        var escaped = EscapedFunctionalParamIndices(func);
         for (int i = 0; i < func.Params.Count; i++)
-            if (func.Params[i].Type is FunctionTypeRef)
+            if (func.Params[i].Type is FunctionTypeRef && !escaped.Contains(i))
                 (result ??= new HashSet<int>()).Add(i);
         return result ?? EmptyPositions;
+    }
+
+    /// <summary>
+    /// Индексы функциональных параметров HoF, значение которых «экранирует»
+    /// (передаётся дальше как значение, возвращается, сохраняется в поле или
+    /// захватывается вложенной лямбдой). Такой аргумент нельзя инлайнить и
+    /// специализировать: он должен существовать в рантайме, значит лямбда на
+    /// этом месте — escape.
+    /// </summary>
+    private static HashSet<int> EscapedFunctionalParamIndices(FuncDeclAst func)
+    {
+        var byName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < func.Params.Count; i++)
+            if (func.Params[i].Type is FunctionTypeRef)
+                byName[func.Params[i].Name] = i;
+
+        var escaped = new HashSet<int>();
+        if (byName.Count == 0) return escaped;
+
+        Walk(func.Body, insideLambda: false);
+        return escaped;
+
+        void Walk(AstNode? node, bool insideLambda)
+        {
+            if (node is null) return;
+
+            if (node is LambdaExprAst lam)
+            {
+                // Всё упомянутое внутри вложенной лямбды — захват, то есть
+                // значение должно пережить текущий кадр.
+                if (lam.BlockBody is not null) Walk(lam.BlockBody, insideLambda: true);
+                else Walk(lam.Body, insideLambda: true);
+                return;
+            }
+
+            if (node is CallExprAst c
+                && c.Target is IdentifierExprAst targetId
+                && byName.TryGetValue(targetId.Name, out var callIdx))
+            {
+                // Прямой вызов `Ф(...)` — не экранирование (но внутри
+                // вложенной лямбды это уже захват).
+                if (insideLambda) escaped.Add(callIdx);
+                foreach (var a in c.Arguments) Walk(a, insideLambda);
+                return;
+            }
+
+            if (node is IdentifierExprAst id && byName.TryGetValue(id.Name, out var useIdx))
+            {
+                escaped.Add(useIdx);
+                return;
+            }
+
+            foreach (var child in AstQuery.ChildrenOf(node))
+                Walk(child, insideLambda);
+        }
     }
 
     private void Mark(LambdaExprAst lam, LambdaMode mode)

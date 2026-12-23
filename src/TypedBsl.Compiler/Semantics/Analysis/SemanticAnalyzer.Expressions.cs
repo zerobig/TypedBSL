@@ -30,7 +30,7 @@ public sealed partial class SemanticAnalyzer
     private Type TypeOfCore(ExprAst expr, Scope scope, Type? expected = null)
         => expr switch
         {
-            LiteralExprAst lit => LiteralType(lit),
+            LiteralExprAst lit => TypeOfLiteral(lit),
             IdentifierExprAst id => ResolveIdentifierType(id, scope),
             MemberAccessExprAst m => TypeOfMemberAccess(m, scope),
             IndexAccessExprAst ix => TypeOfIndex(ix, scope),
@@ -42,16 +42,20 @@ public sealed partial class SemanticAnalyzer
             NewExprAst n => TypeOfNew(n, scope),
             LambdaExprAst lam => TypeOfLambda(lam, scope, expected as FunctionType),
             WaitExprAst w => TypeOf(w.Operand, scope),
-            ArrayLiteralExprAst arr => TypeOfArrayLiteral(arr, scope),
-            StructLiteralExprAst s => TypeOfStructLiteral(s, scope),
+            ArrayLiteralExprAst arr => TypeOfArrayLiteral(arr, scope, expected),
+            StructLiteralExprAst s => TypeOfStructLiteral(s, scope, expected),
             _ => Type.Unknown,
         };
 
-    private static Type LiteralType(LiteralExprAst lit)
+    private static Type TypeOfLiteral(LiteralExprAst lit)
         => lit.Kind switch
         {
             LiteralKind.Number => Type.Number,
-            LiteralKind.String => Type.String,
+            // R7: строковый литерал — литеральный тип (`"pickup"`): совместим со
+            // Строкой и с одноимённым литеральным типом. Расширение до Строки —
+            // на границах вывода типов (LiteralType.Widen). Многострочные строки
+            // и конкатенации соседних литералов остаются Строкой.
+            LiteralKind.String => (Type?)LiteralType.FromLiteralSource(lit.Value) ?? Type.String,
             LiteralKind.Boolean => Type.Boolean,
             LiteralKind.Date => Type.Date,
             LiteralKind.Undefined => Type.Undefined,
@@ -171,7 +175,9 @@ public sealed partial class SemanticAnalyzer
         };
         if (elementArg is null) return;
 
-        var elementType = TypeOf(elementArg, scope);
+        // R7: `Arr.Добавить("abc")` — элемент получает Строку, а не литеральный
+        // тип: в нетипизированный массив кладут значения, а не литералы.
+        var elementType = LiteralType.Widen(TypeOf(elementArg, scope));
         if (elementType is UnknownType) return;
 
         _arrayElementHints[id.Name] = _arrayElementHints.TryGetValue(id.Name, out var existing)
@@ -630,6 +636,16 @@ public sealed partial class SemanticAnalyzer
 
         target = EnrichWithMetadata(target);
 
+        // R4: именованный тип прозрачен для доступа к членам — работаем с базовым типом.
+        if (target is NamedTagType brandTarget)
+        {
+            target = EnrichWithMetadata(brandTarget.Base);
+        }
+
+        // R7: литеральный тип прозрачен для доступа к членам — база (Строка).
+        if (target is LiteralType literalTarget)
+            target = EnrichWithMetadata(literalTarget.Base);
+
         if (target is TypeVarType tv)
         {
             if (tv.Bound is null)
@@ -829,6 +845,8 @@ public sealed partial class SemanticAnalyzer
     private Type TypeOfIndex(IndexAccessExprAst ix, Scope scope)
     {
         var target = TypeOf(ix.Target, scope);
+        // R3: кортеж — тип элемента по литеральному индексу (`Т[0]`).
+        if (target is TupleType tuple) return TypeOfTupleIndex(tuple, ix, scope);
         if (target is ArrayType at) return at.Element;
         // P2-12b: TS[i] → тип строки.
         if (target is TableType tt) return tt.RowType;
@@ -842,6 +860,29 @@ public sealed partial class SemanticAnalyzer
                 "либо объявите конкретный тип).");
         }
         return Type.Unknown;
+    }
+
+    /// <summary>
+    /// R3: <c>Кортеж&lt;A, B&gt;[0]</c>. Литеральный индекс даёт точный тип
+    /// элемента и проверяется на диапазон; не-литеральный — динамика (в рантайме
+    /// это обычный Массив), кроме случая, когда все элементы одного типа.
+    /// </summary>
+    private Type TypeOfTupleIndex(TupleType tuple, IndexAccessExprAst ix, Scope scope)
+    {
+        if (ix.Index is LiteralExprAst { Kind: LiteralKind.Number } lit
+            && int.TryParse(lit.Value?.ToString(), out var index))
+        {
+            if (index < 0 || index >= tuple.Arity)
+            {
+                TypeErrorOrWarn(ix.Span,
+                    $"Индекс {index} вне диапазона кортежа '{tuple}': элементов {tuple.Arity}.");
+                return Type.Unknown;
+            }
+            return tuple.Elements[index];
+        }
+
+        TypeOf(ix.Index, scope);
+        return tuple.Elements.Distinct().Count() == 1 ? tuple.Elements[0] : Type.Unknown;
     }
 
     // ───────────── Calls ─────────────
@@ -1184,6 +1225,14 @@ public sealed partial class SemanticAnalyzer
         }
 
         var targetType = TypeOf(c.Target, scope);
+        // R1: `Ф(5)` где Ф — значение функционального типа: запоминаем span, чтобы
+        // lowering переписал вызов в __typedbsl_invoke (в т.ч. когда тип выведен,
+        // а не аннотирован: `Ф = А[0]`, `Ф = Фабрика(5)`). Имя функции модуля
+        // (`Значение(5)`) — символ вида Function: это обычный вызов.
+        if (c.Target is IdentifierExprAst valueCallee
+            && targetType is FunctionType
+            && scope.Lookup(valueCallee.Name)?.Kind is SymbolKind.Variable or SymbolKind.Parameter)
+            _functionalCallTargets.Add(valueCallee.Span);
         if (targetType is not FunctionType targetFn)
         {
             foreach (var arg in c.Arguments)

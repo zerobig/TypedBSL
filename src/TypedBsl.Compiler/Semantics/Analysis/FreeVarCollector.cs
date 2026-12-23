@@ -1,4 +1,6 @@
 ﻿using TypedBsl.Compiler.Ast;
+using TypedBsl.Compiler.Codegen;
+using TypedBsl.Compiler.Semantics.Platform;
 
 namespace TypedBsl.Compiler.Semantics.Analysis;
 
@@ -70,6 +72,20 @@ public static class FreeVarCollector
             if (!globalsToSkip.Contains(name))
                 result.Add(name);
         return result;
+    }
+
+    /// <summary>
+    /// Имя в позиции <c>c.Target</c> — заведомо вызываемая сущность (платформенная
+    /// функция, глобал, интринсик или helper компилятора), а не переменная.
+    /// Функции модуля здесь не проверяются: их отсеивает <c>globalsToSkip</c>.
+    /// </summary>
+    private static bool IsKnownCallable(string name)
+    {
+        if (name.StartsWith(GeneratedNames.Prefix, StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (IntrinsicRegistry.TryGet(name, out _)) return true;
+        if (PlatformFunctionRegistry.TryGet(name, out _)) return true;
+        return PlatformTypeRegistry.IsKnownGlobalName(name);
     }
 
     // ───────────── statements ─────────────
@@ -234,10 +250,26 @@ public static class FreeVarCollector
                 break;
 
             case CallExprAst c:
-                // Target в CallExprAst — имя функции (платформенной или
-                // user-defined), не переменная. Не захватываем.
-                if (c.Target is not IdentifierExprAst)
+                // Target в CallExprAst — обычно имя функции (платформенной или
+                // функции модуля), но может быть и переменной/параметром
+                // функционального типа: `Ф(x)` внутри `x => Ф(x) + 1`. Тогда это
+                // захват (без него в теле body-функции остаётся висячее имя).
+                // Имена платформенных функций/глобалов, интринсиков и
+                // сгенерированных helper'ов — не переменные; имя функции модуля
+                // отсеивается позже через globalsToSkip.
+                if (c.Target is IdentifierExprAst targetId)
+                {
+                    if (!bound.Contains(targetId.Name)
+                        && !IsKnownCallable(targetId.Name)
+                        && seen.Add(targetId.Name))
+                    {
+                        result.Add(targetId.Name);
+                    }
+                }
+                else
+                {
                     WalkExpr(c.Target, bound, result, seen);
+                }
                 foreach (var a in c.Arguments)
                     if (a is not null) WalkExpr(a, bound, result, seen);
                 break;

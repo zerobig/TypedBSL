@@ -57,10 +57,21 @@ export default defineConfig({
           ],
         },
         {
+          text: 'Язык для библиотек схем (R1–R7)',
+          items: [
+            { text: '8. Функциональные значения', link: '/guide/architecture/08-first-class-functions' },
+            { text: '9. Проекции типов', link: '/guide/architecture/09-type-projections' },
+            { text: '10. Кортежи', link: '/guide/architecture/10-tuples' },
+            { text: '11. Именованные типы', link: '/guide/architecture/11-named-types' },
+            { text: '12. Литеральные типы', link: '/guide/architecture/12-literal-types' },
+          ],
+        },
+        {
           text: 'Справочно',
           items: [
             { text: 'Playground', link: '/guide/playground' },
             { text: 'Ограничения', link: '/limitations' },
+            { text: 'Язык для библиотек схем', link: '/language-projections' },
             { text: 'Backlog', link: '/backlog' },
             { text: 'Демо', link: '/demo/README' },
             { text: 'Release notes', link: '/release-notes/README' },
@@ -82,6 +93,7 @@ export default defineConfig({
           text: 'Release notes',
           items: [
             { text: 'Обзор', link: '/release-notes/README' },
+            { text: 'v0.7.0-beta (черновик)', link: '/release-notes/v0.7.0-beta' },
             { text: 'v0.6.0-beta', link: '/release-notes/v0.6.0-beta' },
             { text: 'v0.5.0-beta', link: '/release-notes/v0.5.0-beta' },
             { text: 'v0.4.0-beta', link: '/release-notes/v0.4.0-beta' },

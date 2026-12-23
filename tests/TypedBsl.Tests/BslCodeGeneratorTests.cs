@@ -265,14 +265,17 @@ public class BslCodeGeneratorTests
     }
 
     [Fact]
-    public void Too_Many_Lambda_Params_Reports_Error()
+    public void Lambda_With_Six_Params_Is_Supported()
     {
+        // Раньше был потолок 5 параметров (у диспетчера 5 слотов); теперь
+        // диспетчер специализирован по арности — лимита нет.
         var r = Generate("""
     Перем Ф: (Число, Число, Число, Число, Число, Число) => Число;
     Ф = (a, b, c, d, e, f) => a;
     """);
-        Assert.False(r.Success);
-        Assert.Contains(r.Diagnostics, d => d.Message.Contains("более чем 5 параметрами"));
+        Assert.True(r.Success, string.Join("; ", r.Diagnostics));
+        Assert.Contains("Функция __typedbsl_lambda_0(__a_0, __a_1, __a_2, __a_3, __a_4, __a_5)", r.Code);
+        Assert.Contains("Функция __typedbsl_invoke_6(", r.Code);
     }
 
     [Fact]
@@ -331,7 +334,7 @@ public class BslCodeGeneratorTests
     КонецФункции
     """);
         Assert.True(r.Success, string.Join("; ", r.Diagnostics));
-        Assert.Contains("Возврат __typedbsl_invoke(Ф, X);", r.Code);
+        Assert.Contains("Возврат __typedbsl_invoke_1(Ф, X);", r.Code);
         Assert.Contains("Функция __typedbsl_invoke", r.Code);
     }
 
@@ -360,8 +363,8 @@ public class BslCodeGeneratorTests
     Р = Ф(5);
     """);
         Assert.True(r.Success, string.Join("; ", r.Diagnostics));
-        // Вызов Ф(5) → __typedbsl_invoke(Ф, 5)
-        Assert.Contains("Р = __typedbsl_invoke(Ф, 5);", r.Code);
+        // Вызов Ф(5) → __typedbsl_invoke_1(Ф, 5)
+        Assert.Contains("Р = __typedbsl_invoke_1(Ф, 5);", r.Code);
         // Материализация лямбды
         Assert.Contains("Ф = __typedbsl_make_lambda_0()", r.Code);
     }
@@ -375,19 +378,20 @@ public class BslCodeGeneratorTests
     КонецФункции
     """);
         Assert.True(r.Success, string.Join("; ", r.Diagnostics));
-        Assert.Contains("Возврат __typedbsl_invoke(Ф, A, B);", r.Code);
+        Assert.Contains("Возврат __typedbsl_invoke_2(Ф, A, B);", r.Code);
     }
 
     [Fact]
-    public void Too_Many_Args_To_Functional_Param_Reports_Error()
+    public void Six_Args_To_Functional_Param_Are_Supported()
     {
+        // См. Lambda_With_Six_Params_Is_Supported: лимит в 5 аргументов снят.
         var r = Generate("""
     Функция Тест(Ф: (Число, Число, Число, Число, Число, Число) => Число, A: Число): Число
         Возврат Ф(A, A, A, A, A, A);
     КонецФункции
     """);
-        Assert.False(r.Success);
-        Assert.Contains(r.Diagnostics, d => d.Message.Contains("более чем 5 аргументами"));
+        Assert.True(r.Success, string.Join("; ", r.Diagnostics));
+        Assert.Contains("Возврат __typedbsl_invoke_6(Ф, A, A, A, A, A, A);", r.Code);
     }
 
     [Fact]
@@ -403,7 +407,7 @@ public class BslCodeGeneratorTests
         // HoF-шаблон остаётся, тело переписано через __typedbsl_invoke
         AssertContainsAll(r.Code,
             "Функция Применить(Ф, X)",
-            "Возврат __typedbsl_invoke(Ф, X);");
+            "Возврат __typedbsl_invoke_1(Ф, X);");
         // Специализация тоже присутствует
         Assert.Contains("__typedbsl_spec_Применить_0(5)", r.Code);
     }
@@ -440,7 +444,7 @@ public class BslCodeGeneratorTests
     """);
         Assert.True(r.Success, string.Join("; ", r.Diagnostics));
         // В теле Применить — invoke вместо прямого Ф(X)
-        Assert.Contains("Возврат __typedbsl_invoke(Ф, X);", r.Code);
+        Assert.Contains("Возврат __typedbsl_invoke_1(Ф, X);", r.Code);
         // В Test — прямой вызов Применить с F (pass-through), никакой специализации
         Assert.Contains("Применить(F, 5)", r.Code);
         Assert.DoesNotContain("__typedbsl_spec_Применить", r.Code);
@@ -470,7 +474,7 @@ public class BslCodeGeneratorTests
         // Лямбда материализована
         Assert.Contains("Ф = __typedbsl_make_lambda_0();", r.Code);
         // Вызов Ф(X) переписан в диспетчер
-        Assert.Contains("Возврат __typedbsl_invoke(Ф, X);", r.Code);
+        Assert.Contains("Возврат __typedbsl_invoke_1(Ф, X);", r.Code);
         // Никакого вызова несуществующей функции Ф
         Assert.DoesNotContain("Возврат Ф(X);", r.Code);
     }
@@ -901,7 +905,7 @@ public class BslCodeGeneratorTests
     """);
         Assert.True(r.Success, string.Join("; ", r.Diagnostics));
         Assert.Contains("__typedbsl_map_rt_0", r.Code);
-        Assert.Contains("__res.Добавить(__typedbsl_invoke(__f, __el));", r.Code);
+        Assert.Contains("__res.Добавить(__typedbsl_invoke_1(__f, __el));", r.Code);
         // Inline-версии нет
         Assert.DoesNotContain("__typedbsl_map_0", r.Code);
     }
@@ -917,7 +921,7 @@ public class BslCodeGeneratorTests
     """);
         Assert.True(r.Success, string.Join("; ", r.Diagnostics));
         Assert.Contains("__typedbsl_filter_rt_0", r.Code);
-        Assert.Contains("Если __typedbsl_invoke(__f, __el) Тогда", r.Code);
+        Assert.Contains("Если __typedbsl_invoke_1(__f, __el) Тогда", r.Code);
     }
 
     [Fact]
@@ -931,7 +935,7 @@ public class BslCodeGeneratorTests
     """);
         Assert.True(r.Success, string.Join("; ", r.Diagnostics));
         Assert.Contains("__typedbsl_reduce_rt_0", r.Code);
-        Assert.Contains("__acc = __typedbsl_invoke(__f, __acc, __el);", r.Code);
+        Assert.Contains("__acc = __typedbsl_invoke_2(__f, __acc, __el);", r.Code);
     }
 
     [Fact]

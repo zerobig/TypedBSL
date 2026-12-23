@@ -17,14 +17,17 @@ public sealed class RewriteHoFBodiesPass : ILoweringPass
                 "RewriteHoFBodiesPass requires LambdaClassification. " +
                 "Ensure EscapeAnalysisPass runs before.");
 
-        var rewriter = new HoFBodyRewriter(classification, context.DispatcherModuleName);
+        var rewriter = new HoFBodyRewriter(
+            classification, context.DispatcherModuleName, context.Get<SemanticAnalyzer>());
         return rewriter.Run(module);
     }
 }
 
 /// <summary>
 /// Переписывает вызовы функциональных значений в телах функций и top-level:
-///   Ф(X)  →  __typedbsl_invoke(Ф, X)
+///   Ф(X)  →  __typedbsl_invoke_1(Ф, X)
+/// Диспетчер выбирается по арности вызова (<see cref="GeneratedNames.InvokeName"/>),
+/// поэтому ограничения «не больше 5 аргументов» нет.
 ///
 /// «Функциональное значение» — параметр/локальная/модульная переменная
 /// функционального типа, ЛИБО локальная переменная, которой в теле была
@@ -35,17 +38,21 @@ public sealed class RewriteHoFBodiesPass : ILoweringPass
 internal sealed class HoFBodyRewriter
 {
     private const string InvokeMethodName = GeneratedNames.Invoke;
-    private const int MaxInvokeArgs = 5;
 
     private readonly LambdaClassification _classification;
     private readonly string? _dispatcherModuleName;
+    private readonly SemanticAnalyzer? _analyzer;
     private readonly List<Diagnostic> _diagnostics = new();
-    private string _currentInvokeTarget = InvokeMethodName;
+    private MethodContext _currentInvokeContext = MethodContext.Server;
 
-    public HoFBodyRewriter(LambdaClassification classification, string? dispatcherModuleName)
+    public HoFBodyRewriter(
+        LambdaClassification classification,
+        string? dispatcherModuleName,
+        SemanticAnalyzer? analyzer = null)
     {
         _classification = classification;
         _dispatcherModuleName = dispatcherModuleName;
+        _analyzer = analyzer;
     }
 
     public PassResult Run(ModuleAst module)
@@ -62,10 +69,10 @@ internal sealed class HoFBodyRewriter
         foreach (var n in _classification.EscapeAssignedLocals(module.Span))
             topLevelFunctional.Add(n);
 
-        var saved = _currentInvokeTarget;
-        _currentInvokeTarget = ResolveInvokeTarget(module.DefaultContext);
+        var saved = _currentInvokeContext;
+        _currentInvokeContext = module.DefaultContext;
         var newTopLevel = RewriteBlock(module.TopLevelStatements, topLevelFunctional);
-        _currentInvokeTarget = saved;
+        _currentInvokeContext = saved;
 
         return new PassResult(module with
         {
@@ -85,28 +92,22 @@ internal sealed class HoFBodyRewriter
         foreach (var n in _classification.EscapeAssignedLocals(f.Span))
             functional.Add(n);
 
-        if (functional.Count == 0) return f;
+        // R1: без семантики (analyzer == null) при пустом наборе имён идти некуда;
+        // с семантикой обходим тело всегда — вызов значения мог получить тип
+        // выведением (`Ф = А[0]; Ф(5)`), а не аннотацией.
+        if (functional.Count == 0 && _analyzer is null) return f;
 
-        var saved = _currentInvokeTarget;
-        _currentInvokeTarget = ResolveInvokeTarget(f.Context);
+        var saved = _currentInvokeContext;
+        _currentInvokeContext = f.Context;
         try
         {
             return f with { Body = RewriteBlock(f.Body, functional) };
         }
         finally
         {
-            _currentInvokeTarget = saved;
+            _currentInvokeContext = saved;
         }
     }
-
-    /// <summary>
-    /// В runtime-режиме — <c>{Module}__typedbsl_invoke</c> (без context-суффикса,
-    /// runtime-модуль один на контекст). Иначе — per-context диспетчер.
-    /// </summary>
-    private string ResolveInvokeTarget(MethodContext ctx)
-        => _dispatcherModuleName is not null
-            ? InvokeMethodName   // реальное использование через MakeInvokeTarget
-            : ctx.DispatcherName();
 
     // ───────────── statements ─────────────
 
@@ -274,22 +275,20 @@ internal sealed class HoFBodyRewriter
             };
         }
 
-        if (c.Target is IdentifierExprAst targetId && functional.Contains(targetId.Name))
+        // R1: цель вызова — либо имя из «функциональных» имён функции (аннотация
+        // `FunctionTypeRef`, escape-присваивание, синтетический захват __cap_N),
+        // либо идентификатор, который семантика разрешила как значение
+        // функционального типа. Второе закрывает выведенные типы:
+        // `Ф = А[0]; Ф(5)`, `В = Обернуть(...); В(5)`, `Ф = Фабрика<T>(5); Ф()`.
+        if (c.Target is IdentifierExprAst targetId
+            && (functional.Contains(targetId.Name)
+                || (_analyzer?.IsFunctionalCallTarget(targetId.Span) ?? false)))
         {
-            if (c.Arguments.Count > MaxInvokeArgs)
-            {
-                _diagnostics.Add(new Diagnostic(c.Span,
-                    $"Вызов функционального значения '{targetId.Name}' с более чем " +
-                    $"{MaxInvokeArgs} аргументами не поддерживается (ограничение диспетчера).",
-                    DiagnosticSeverity.Error));
-                return c;
-            }
-
             var newArgs = new List<ExprAst?> { targetId };
             foreach (var a in c.Arguments)
                 newArgs.Add(a is null ? null : RewriteExpr(a, functional));
 
-            return new CallExprAst(c.Span, MakeInvokeTarget(c.Span), newArgs);
+            return new CallExprAst(c.Span, MakeInvokeTarget(c.Span, c.Arguments.Count), newArgs);
         }
 
         return c with
@@ -301,10 +300,11 @@ internal sealed class HoFBodyRewriter
         };
     }
 
-    private ExprAst MakeInvokeTarget(SourceSpan span)
+    private ExprAst MakeInvokeTarget(SourceSpan span, int argCount)
         => _dispatcherModuleName is not null
             ? new MemberAccessExprAst(span,
                 new IdentifierExprAst(span, _dispatcherModuleName),
-                InvokeMethodName)
-            : (ExprAst)new IdentifierExprAst(span, _currentInvokeTarget);
+                GeneratedNames.InvokeName(argCount))
+            : (ExprAst)new IdentifierExprAst(span,
+                _currentInvokeContext.DispatcherName(argCount));
 }

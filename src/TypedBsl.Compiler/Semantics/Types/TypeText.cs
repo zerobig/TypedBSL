@@ -36,6 +36,10 @@ public static class TypeText
         PrimitiveType { Kind: PrimitiveKind.Undefined } => "Неопределено",
         PrimitiveType { Kind: PrimitiveKind.Null } => "Null",
         ArrayType a => $"Массив<{Format(a.Element, localModule)}>",
+        TupleType tp => $"Кортеж<{string.Join(", ", tp.Elements.Select(e => Format(e, localModule)))}>",
+        NamedTagType bp => $"ИменованныйТип<{Format(bp.Base, localModule)}, \"{bp.Tag}\">",
+        // R7: литеральный тип печатается как сам литерал: `"pickup"`.
+        LiteralType lit => $"\"{lit.Value}\"",
         MapType m => $"Соответствие<{Format(m.Key, localModule)}, {Format(m.Value, localModule)}>",
         // Схема таблицы — по имени Record'а (как и в ValueTableType.ToString):
         // `ТаблицаЗначений<Данные>`, а не с развёрнутым списком колонок.
@@ -64,7 +68,10 @@ public static class TypeText
         // P2-10: инстанс generic-Record'а печатается аргументами (`Pair<Число>`).
         if (r.TypeArgs is { Count: > 0 } typeArgs)
             return $"{name}<{string.Join(", ", typeArgs.Select(a => Format(a, localModule)))}>";
-        if (DerivedRecords.IsDerivedName(r.Name)) return name;
+        // Производные Record'ы и проекции (`ПоляВ<…>`) целиком описаны именем —
+        // поля не дублируем.
+        if (DerivedRecords.IsDerivedName(r.Name) || TypeProjections.IsProjectionName(r.Name))
+            return name;
 
         // P1-3b: самоссылающийся Record (`Record Узел(Следующий: Узел)`) в
         // fixpoint'е полей собирается послойно (см. SemanticAnalyzer, фаза C):
@@ -101,7 +108,7 @@ public static class TypeText
         var prefix = localModule + ".";
         if (name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
             return name[prefix.Length..];
-        if (DerivedRecords.IsDerivedName(name))
+        if (DerivedRecords.IsDerivedName(name) || TypeProjections.IsProjectionName(name))
             return name.Replace(prefix, string.Empty, StringComparison.OrdinalIgnoreCase);
         return name;
     }

@@ -16,6 +16,25 @@ public sealed partial class SemanticAnalyzer
     // expected, который давал (?) => ? для лямбд и Unknown для param'ов).
     private readonly Dictionary<SourceSpan, Type> _typeTable = new();
 
+    // P2-10 (generic в теле функции): typeVars/bounds той функции, тело которой
+    // анализируется сейчас. Нужны там, где ссылка на тип встречается в выражении,
+    // а не в аннотации: `Новый Схема<T>(...)`, `Новый Массив<T>()` (TypeOfNew,
+    // ResolveGenericNewType) — иначе `T` резолвится в «Неизвестный тип 'T'».
+    private IReadOnlySet<string>? _currentTypeVars;
+    private IReadOnlyDictionary<string, Type>? _currentTypeVarBounds;
+
+    // R1: span'ы идентификаторов в позиции `c.Target`, которые семантика
+    // разрешила как ЗНАЧЕНИЕ функционального типа (параметр/локальная/поле),
+    // а не как имя функции модуля/платформы. По ним lowering (`RewriteHoFBodies`)
+    // отличает `Ф(5)` (→ __typedbsl_invoke) от обычного вызова функции.
+    private readonly HashSet<SourceSpan> _functionalCallTargets = new();
+
+    /// <summary>
+    /// R1: идентификатор в позиции цели вызова — значение функционального типа
+    /// (`Ф(5)`, где `Ф` — параметр/переменная), а не имя функции.
+    /// </summary>
+    public bool IsFunctionalCallTarget(SourceSpan span) => _functionalCallTargets.Contains(span);
+
     // P5-23: (Span, Scope) для каждого stmt/block, заполняется в CheckBlock/CheckStmt.
     // Заменяет WalkToPosition + AccumulateImplicitDecls. Сортируется в конце Analyze;
     // GetScopeAtPosition = binary search + backward scan (O(log N + D), D — глубина).
@@ -231,6 +250,7 @@ public sealed partial class SemanticAnalyzer
     private void ClearCheckState()
     {
         _typeTable.Clear();
+        _functionalCallTargets.Clear();
         _scopeList.Clear();
         _scopeListSorted = null;
         _recordMethodCalls.Clear();
@@ -690,11 +710,17 @@ public sealed partial class SemanticAnalyzer
 
         var wasFunctionBody = _isFunctionBody;
         var wasReturnValueAllowed = _returnValueAllowed;
+        var wasTypeVars = _currentTypeVars;
+        var wasTypeVarBounds = _currentTypeVarBounds;
         _isFunctionBody = f.IsFunction;
         _returnValueAllowed = f.IsFunction;
+        _currentTypeVars = typeVars.Count > 0 ? typeVars : null;
+        _currentTypeVarBounds = typeVarBounds;
         CheckBlock(f.Body, scope, returnType);
         _isFunctionBody = wasFunctionBody;
         _returnValueAllowed = wasReturnValueAllowed;
+        _currentTypeVars = wasTypeVars;
+        _currentTypeVarBounds = wasTypeVarBounds;
         if (!inferenceOnly)
         {
             SaveTableSnapshot(scope);
@@ -1153,7 +1179,16 @@ public sealed partial class SemanticAnalyzer
             return null;
         }
 
-        var valueType = TypeOf(a.Value, scope);
+        // R3: присваивание в переменную с типом-кортежем — литерал проверяется
+        // поэлементно (как в аннотации `К: Кортеж<Число, Строка> = [1, "а"]`,
+        // которую LetDesugar разворачивает в `Перем К: …; К = […];`).
+        // R7: то же для `Массив<"a" | "b">` — литералы элементов не расширяются.
+        var targetDeclaredType = a.Target is IdentifierExprAst targetVar
+            ? (LookupDeclaredVariable(scope, targetVar.Name)
+                ?? LookupVariable(scope, targetVar.Name))?.Type
+            : null;
+        var valueType = TypeOf(a.Value, scope,
+            targetDeclaredType is TupleType or ArrayType ? targetDeclaredType : null);
         // P4-25: цель присваивания — ПЕРЕМЕННАЯ; символ-функция модуля в этой
         // роли не участвует (`Р = Р(...)`: слева новая локальная переменная,
         // справа — вызов одноимённой функции).
@@ -1162,16 +1197,20 @@ public sealed partial class SemanticAnalyzer
 
         if (a.Target is IdentifierExprAst id && targetSymbol is null)
         {
+            // R7: `А = "pickup"` — переменная получает базу (Строка), а не
+            // литеральный тип: иначе следующее `А = "другое"` не прошло бы.
+            // Литеральный тип у переменной — только через аннотацию.
+            var declaredValue = LiteralType.Widen(valueType);
             // Одноимённая функция модуля не мешает объявить локальную переменную:
             // она её затеняет. А на верхнем уровне модуля затенять нечем —
             // переменная модуля и метод делят одно пространство имён.
-            if (!scope.TryDeclare(id.Name, valueType, SymbolKind.Variable))
+            if (!scope.TryDeclare(id.Name, declaredValue, SymbolKind.Variable))
             {
                 Error(id.Span,
                     $"Имя переменной '{id.Name}' совпадает с именем функции модуля.");
                 return null;
             }
-            _typeTable[id.Span] = valueType;  // hover на `Запрос` в `Запрос = Новый Запрос`
+            _typeTable[id.Span] = declaredValue;  // hover на `Запрос` в `Запрос = Новый Запрос`
             if (valueType is NamedType { QualifiedName: "Массив" })
                 RecordArrayVariableSpan(id.Name, id.Span);
             RecordTableHints(id.Name, a.Value, scope);
@@ -1203,11 +1242,17 @@ public sealed partial class SemanticAnalyzer
         // потеряли бы объявленный тип и проверки ниже стали бы permissive.
         if (a.Target is not IdentifierExprAst assignedName || valueType is UnknownType)
             return null;
-        if (scope.Lookup(assignedName.Name)?.Type is { } current && SameType(current, valueType))
+        // R7: сужение по присваиванию сохраняет литерал, только если переменная
+        // объявлена литеральным типом (`Вид: "pickup" | "delivery"`); для обычной
+        // Строки `Вид = "pickup"` сужает до Строки (как в TS).
+        var narrowedValue = LiteralType.IsLiteralish(targetType)
+            ? valueType
+            : LiteralType.Widen(valueType);
+        if (scope.Lookup(assignedName.Name)?.Type is { } current && SameType(current, narrowedValue))
             return null;
         return new Dictionary<string, Type>(StringComparer.OrdinalIgnoreCase)
         {
-            [assignedName.Name] = valueType,
+            [assignedName.Name] = narrowedValue,
         };
     }
 
@@ -1348,7 +1393,11 @@ public sealed partial class SemanticAnalyzer
         var actual = TypeOf(value, scope, returnType);
         if (_inferredReturnTypes is not null)
             _inferredReturnTypes.Add(actual);
-        if (!IsCompatible(returnType, actual))
+        // R4: `Возврат` из функции с объявленным именованным типом — точка утверждения:
+        // значение базы (или именованного типа с тем же тегом) допустимо. Другого
+        // способа назвать значение в языке нет (ас-выражений и typeof в позиции типа нет).
+        if (!IsCompatible(returnType, actual)
+            && !(returnType is NamedTagType brandRet && IsCompatible(brandRet.Base, actual)))
             TypeErrorOrWarn(value.Span,
                 $"Тип возвращаемого значения '{actual}' несовместим с объявленным '{returnType}'.");
     }

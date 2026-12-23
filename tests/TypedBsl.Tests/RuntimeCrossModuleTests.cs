@@ -210,7 +210,7 @@ public class RuntimeCrossModuleTests
 
         Assert.True(r.Success, string.Join("; ", r.Diagnostics));
         Assert.Contains(
-            "Возврат __typedbsl_runtime_server.__typedbsl_invoke(H.Ф, 5);", r.Code);
+            "Возврат __typedbsl_runtime_server.__typedbsl_invoke_1(H.Ф, 5);", r.Code);
     }
 
     [Fact]
@@ -238,7 +238,7 @@ public class RuntimeCrossModuleTests
             "B", ModuleKind.ServerCommon, ctx, dispatcherModuleName: null);
 
         Assert.True(r.Success, string.Join("; ", r.Diagnostics));
-        Assert.Contains("Возврат __typedbsl_invoke(H.Ф, 5);", r.Code);
+        Assert.Contains("Возврат __typedbsl_invoke_1(H.Ф, 5);", r.Code);
     }
 
     // ───────────── helpers ─────────────

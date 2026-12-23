@@ -18,8 +18,12 @@ public sealed class LambdaMaterializerPass : ILoweringPass
             ?? throw new InvalidOperationException(
                 "LambdaMaterializerPass requires LambdaClassification. " +
                 "Ensure EscapeAnalysisPass runs before.");
-        return new LambdaMaterializer(module, classification, context.DispatcherModuleName)
-            .Run();
+        var materializer = new LambdaMaterializer(module, classification, context.DispatcherModuleName);
+        var result = materializer.Run();
+        // Таблица лямбд нужна DispatcherEmitPass (генерирует диспетчеры позже —
+        // после RewriteHoFBodies, когда известны все арности вызовов).
+        context.Set(new MaterializedLambdaTable(materializer.Entries));
+        return result;
     }
 }
 
@@ -29,7 +33,7 @@ public sealed class LambdaMaterializerPass : ILoweringPass
 /// Single-file / модуль формы (dispatcherModuleName == null):
 ///   __typedbsl_make_lambda_N(...) → Структура("Name, Cap0, ...", ...)
 ///   __typedbsl_lambda_N(caps, args) → тело
-///   диспетчеры генерируются локально, per-context.
+///   диспетчеры генерирует DispatcherEmitPass (после RewriteHoFBodies).
 ///
 /// Runtime-режим для общих модулей (dispatcherModuleName != null):
 ///   __typedbsl_make_lambda_<Module>__N(...) Экспорт → 
@@ -39,9 +43,6 @@ public sealed class LambdaMaterializerPass : ILoweringPass
 /// </summary>
 internal sealed class LambdaMaterializer
 {
-    private const int MaxLambdaParams = 5;
-    private const int DispatcherArgSlots = 5;
-
     private static readonly IReadOnlyDictionary<string, string> EmptyMapping
         = new Dictionary<string, string>();
 
@@ -107,20 +108,9 @@ internal sealed class LambdaMaterializer
             newDecls.Add(m.MakeFunc);
         }
 
-        // Диспетчеры генерируются только в single-file / form режиме.
-        // В runtime-режиме — собирает RuntimeModuleGenerator.
-        if (!_runtimeMode)
-        {
-            var dispatcherContexts = new HashSet<MethodContext>();
-            foreach (var m in _materialized) dispatcherContexts.Add(m.Context);
-            foreach (var f in _module.Declarations)
-                if (IsHof(f)) dispatcherContexts.Add(f.Context);
-            foreach (var (ctx, _) in RuntimeIntrinsicDetector.Find(_module))
-                dispatcherContexts.Add(ctx);
-
-            foreach (var ctx in dispatcherContexts)
-                newDecls.Add(GenerateDispatcher(ctx));
-        }
+        // Диспетчеры здесь не генерируются: их собирает DispatcherEmitPass
+        // (single-file / модуль формы) или RuntimeModuleGenerator (проект) —
+        // после RewriteHoFBodies, когда известны все арности вызовов.
 
         var lowered = _module with
         {
@@ -130,7 +120,18 @@ internal sealed class LambdaMaterializer
         return new PassResult(lowered, _diagnostics.ToArray());
     }
 
-    private static bool IsHof(FuncDeclAst f) => f.Params.Any(p => p.Type is FunctionTypeRef);
+    /// <summary>
+    /// Таблица материализованных лямбд для <see cref="DispatcherEmitPass"/>.
+    /// </summary>
+    public IReadOnlyList<MaterializedLambdaTable.Entry> Entries
+        => _materialized
+            .Select(m => new MaterializedLambdaTable.Entry(
+                m.BodyName,
+                m.Context,
+                m.SyntheticCaptureNames.Count,
+                m.SyntheticParamNames.Count,
+                m.IsProcedure))
+            .ToList();
 
     // ───────────── function / block / statement transform ─────────────
 
@@ -287,14 +288,6 @@ internal sealed class LambdaMaterializer
     {
         if (_classification.ModeOf(lam) == LambdaMode.Escape)
         {
-            if (lam.Params.Count > MaxLambdaParams)
-            {
-                _diagnostics.Add(new Diagnostic(lam.Span,
-                    $"Лямбда с более чем {MaxLambdaParams} параметрами не поддерживается " +
-                    "(ограничение диспетчера).", DiagnosticSeverity.Error));
-                return lam;
-            }
-
             var mat = GetOrMaterialize(lam);
             var args = new List<ExprAst>(mat.OriginalCaptureNames.Count);
             foreach (var origCap in mat.OriginalCaptureNames)
@@ -539,85 +532,6 @@ internal sealed class LambdaMaterializer
             default:
                 return stmt;
         }
-    }
-
-    // ───────────── dispatcher (только для non-runtime режима) ─────────────
-
-    private FuncDeclAst GenerateDispatcher(MethodContext ctx)
-    {
-        var span = _module.Span;
-        var lambdaVar = new IdentifierExprAst(span, GeneratedNames.LambdaVariable);
-        var stmts = new List<StmtAst>();
-
-        foreach (var m in _materialized.Where(x => x.Context == ctx))
-        {
-            var nameCheck = new BinaryExprAst(
-                span,
-                new MemberAccessExprAst(span, lambdaVar, "Name"),
-                BinaryOp.Eq,
-                StringLit(span, m.BodyName));
-
-            var callArgs = new List<ExprAst?>();
-            for (int i = 0; i < m.SyntheticCaptureNames.Count; i++)
-                callArgs.Add(new MemberAccessExprAst(span, lambdaVar, $"Cap{i}"));
-            for (int i = 0; i < m.SyntheticParamNames.Count; i++)
-                callArgs.Add(new IdentifierExprAst(span, m.SyntheticParamNames[i]));
-
-            var call = new CallExprAst(span,
-                new IdentifierExprAst(span, m.BodyName), callArgs);
-
-            if (m.IsProcedure)
-            {
-                // Void-лямбда: вызываем процедуру, возвращаем Неопределено.
-                // Иначе в BSL `Возврат __typedbsl_lambda_0(__a_0);` даст ошибку
-                // «обращение к процедуре как к функции» на этапе выполнения 1С.
-                var callStmt = new CallStmtAst(span, call);
-                var retUndef = new ReturnStmtAst(span,
-                    new LiteralExprAst(span, null, LiteralKind.Undefined));
-
-                stmts.Add(new IfStmtAst(
-                    span, nameCheck,
-                    new BlockStmtAst(span, new[] { (StmtAst)callStmt, (StmtAst)retUndef }),
-                    Array.Empty<(ExprAst, BlockStmtAst)>(),
-                    ElseBody: null));
-            }
-            else
-            {
-                var ret = new ReturnStmtAst(span, call);
-                stmts.Add(new IfStmtAst(
-                    span, nameCheck,
-                    new BlockStmtAst(span, new[] { (StmtAst)ret }),
-                    Array.Empty<(ExprAst, BlockStmtAst)>(),
-                    ElseBody: null));
-            }
-        }
-
-        var errorMessage = new CallExprAst(
-            span,
-            new IdentifierExprAst(span, "СтрШаблон"),
-            new List<ExprAst?>
-            {
-                StringLit(span, "Неизвестная лямбда: %1"),
-                new MemberAccessExprAst(span, lambdaVar, "Name"),
-            });
-        stmts.Add(new RaiseStmtAst(span, errorMessage));
-
-        var dispatcherParams = new List<ParamAst>
-        {
-            new(span, GeneratedNames.LambdaVariable, null, null, ByVal: false),
-        };
-        for (int i = 0; i < DispatcherArgSlots; i++)
-            dispatcherParams.Add(new ParamAst(span, $"{GeneratedNames.ArgParamPrefix}{i}", null,
-                new LiteralExprAst(span, null, LiteralKind.Undefined), ByVal: false));
-
-        return new FuncDeclAst(
-            span,
-            ctx.DispatcherName(),
-            dispatcherParams,
-            Array.Empty<VarDeclAst>(), ReturnType: null,
-            Body: new BlockStmtAst(span, stmts),
-            IsFunction: true, IsExport: false, IsAsync: false,
-            CompilerDirectives: Array.Empty<string>(), Context: ctx);
     }
 
     // ───────────── helpers ─────────────

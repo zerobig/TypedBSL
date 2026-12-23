@@ -72,7 +72,7 @@ public class ForEachTests
         var code = N(r.Code);
         Assert.Contains("__typedbsl_foreach_rt_0", code);
         Assert.Contains("Процедура __typedbsl_foreach_rt_0(__arr, __f)", code);
-        Assert.Contains("__typedbsl_invoke(__f, __el)", code);
+        Assert.Contains("__typedbsl_invoke_1(__f, __el)", code);
         // Лямбда материализована
         Assert.Contains("__typedbsl_make_lambda_0", code);
     }

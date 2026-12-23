@@ -152,8 +152,12 @@ public sealed class ProjectSymbolTable
             foreach (var r in m.Ast.RecordsOrEmpty)
             {
                 var qualified = $"{m.Name}.{r.Name}";
+                // R2: generic-схема через границу модуля сохраняет параметры типа —
+                // иначе `A.Схема<Число>` и `ПоляВ<A.Необязательно, A.Адрес>` в
+                // другом модуле получают «Record не имеет параметров типа».
                 recordsByQualified[qualified] = new RecordType(
-                    qualified, Array.Empty<RecordField>(), null);
+                    qualified, Array.Empty<RecordField>(), null,
+                    TypeParams: r.GenericParams);
             }
         }
 

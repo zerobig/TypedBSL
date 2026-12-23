@@ -51,6 +51,12 @@ public static class TypeMembers
             new MemberInfo("Значение", kv.Value, MemberKind.Field),
         },
         ArrayType at => PlatformMembersOf("Массив", at),
+        // R3: кортеж в рантайме — Массив: методы/свойства те же.
+        TupleType => PlatformMembersOf("Массив"),
+        // R4: именованный тип прозрачен — члены базового типа.
+        NamedTagType bp => MembersOf(bp.Base, localModule),
+        // R7: литеральный тип прозрачен — члены базы (Строка).
+        LiteralType lit => MembersOf(lit.Base, localModule),
         MapType mt => PlatformMembersOf("Соответствие", mt),
         // P2-15a: ТаблицаЗначений<Record> — те же методы/свойства, что у
         // платформенной ТаблицаЗначений (строка-схема известна из типа и в

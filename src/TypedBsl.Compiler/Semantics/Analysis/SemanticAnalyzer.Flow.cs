@@ -78,7 +78,7 @@ public sealed partial class SemanticAnalyzer
         {
             var varSide = bin.Left;
             var constSide = bin.Right;
-            if (IsUndefinedOrNullLiteral(varSide) && !IsUndefinedOrNullLiteral(constSide))
+            if (varSide is LiteralExprAst && constSide is not LiteralExprAst)
                 (varSide, constSide) = (constSide, varSide);  // инверсия сторон
 
             // Сторона переменной: X либо X.Поле (narrowing поля).
@@ -94,6 +94,21 @@ public sealed partial class SemanticAnalyzer
                 fieldName = ma.Member;
             }
             if (varName is null) return null;
+
+            // R7: X = "литерал" / X <> "литерал" — сужение до литерального типа
+            // (в отрицательной ветке — комплемент: union без этого литерала).
+            // Так `Если Вид = "pickup" Тогда` даёт в ветке Вид: "pickup", а
+            // `Иначе` — оставшиеся альтернативы.
+            if (constSide is LiteralExprAst litSide
+                && TypeOfLiteral(litSide) is LiteralType litGuard)
+            {
+                var litOriginal = scope.Lookup(varName);
+                if (litOriginal is null) return null;
+                var litKey = fieldName is null ? varName : $"{varName}.{fieldName}";
+                var litNegated = negated ^ (bin.Op == BinaryOp.Neq);
+                return (litKey, litGuard, litNegated, litOriginal.Kind);
+            }
+
             if (!IsUndefinedOrNullLiteral(constSide)) return null;
 
             var original = scope.Lookup(varName);
@@ -564,6 +579,8 @@ public sealed partial class SemanticAnalyzer
     private static bool IsDefinitelyNotIterable(Type t) => t switch
     {
         PrimitiveType or RecordType or FunctionType => true,
+        // R7: литеральный тип — подтип строки, тоже не итерируется.
+        LiteralType => true,
         PlatformType pt => IsNonIterablePlatformRef(pt.Name),
         _ => false,
     };
@@ -623,8 +640,11 @@ public sealed partial class SemanticAnalyzer
         // P3-13: ветки разных типов → union (`?(cond, 5, "hi")` → `Число | Строка`),
         // а не `Unknown`: иначе narrowing по результату не работает и ошибка
         // «нельзя присвоить» не ловится. Как в `Выбор` (`InferCaseReturn`).
-        if (SameType(thenType, elseType)) return thenType;
-        return UnionType.Normalize(new[] { thenType, elseType });
+        // R7: литералы ветвей расширяются до базы (`?(*, "a", "b")` → Строка) —
+        // иначе переменная получила бы тип "a" | "b" и следующее присваивание
+        // другой строки не прошло бы (как в TS: `let x = c ? "a" : "b"` → string).
+        if (SameType(thenType, elseType)) return LiteralType.Widen(thenType);
+        return LiteralType.Widen(UnionType.Normalize(new[] { thenType, elseType }));
     }
 
     // ───────────── Case (pattern matching) ─────────────
@@ -717,7 +737,7 @@ public sealed partial class SemanticAnalyzer
             }
             else if (pattern is LiteralCasePatternAst lp)
             {
-                var litType = LiteralType(lp.Value);
+                var litType = TypeOfLiteral(lp.Value);
                 if (!IsCasePatternCompatible(selectorType, litType))
                 {
                     Error(lp.Span, $"Литерал несовместим с типом селектора '{selectorType}'");
@@ -736,6 +756,28 @@ public sealed partial class SemanticAnalyzer
                     return null;
                 }
                 if (covers) coveredLiterals.Add(litKey);
+
+                // R7: литеральный паттерн (`Когда "pickup"`) покрывает одноимённую
+                // альтернативу union-селектора (`"pickup" | "delivery"`) — тогда
+                // Выбор по литеральному union полон без `Иначе`, а `Иначе` сужается
+                // до непокрытых альтернатив.
+                if (selectorType is UnionType litUnion)
+                {
+                    if (covers)
+                    {
+                        foreach (var alt in litUnion.Alternatives)
+                            if (SameType(alt, litType))
+                                coveredAlts.Add(alt);
+                    }
+                }
+                else if (covers && litType is LiteralType && SameType(selectorType, litType))
+                {
+                    coveredNonUnion = true;
+                }
+
+                // Сужение селектора в теле ветки: `Когда "pickup" =>` видит
+                // селектор как "pickup" (как type-паттерн — см. блок ниже).
+                matchedTypes.Add(litType);
             }
             else
             {
@@ -895,8 +937,9 @@ public sealed partial class SemanticAnalyzer
     {
         if (bodyTypes.Count == 0) return Type.Unknown;
         if (bodyTypes.Any(t => t is UnknownType)) return Type.Unknown;
-        if (bodyTypes.Count == 1) return bodyTypes[0];
-        return UnionType.Normalize(bodyTypes);
+        // R7: литералы ветвей расширяются до базы — как в тернарнике.
+        if (bodyTypes.Count == 1) return LiteralType.Widen(bodyTypes[0]);
+        return LiteralType.Widen(UnionType.Normalize(bodyTypes));
     }
 
     private Type TypeOfNew(NewExprAst n, Scope scope)
@@ -928,7 +971,11 @@ public sealed partial class SemanticAnalyzer
                     return rt;
                 }
 
-                var instantiated = ResolveRecordRef(rt, recRef, a => ResolveTypeRef(a, scope))
+                // P2-10: `Новый Схема<T>(...)` в теле generic-функции — аргументы
+                // типа резолвим с typeVars текущей функции (как локальные аннотации
+                // в BuildFunctionScope), иначе `T` → «Неизвестный тип 'T'».
+                var instantiated = ResolveRecordRef(rt, recRef,
+                        a => ResolveTypeRef(a, scope, _currentTypeVars, _currentTypeVarBounds))
                     as RecordType;
                 if (instantiated?.TypeArgs is null)
                 {
@@ -1023,7 +1070,9 @@ public sealed partial class SemanticAnalyzer
             return new NamedType(name);
         }
 
-        return ResolveTypeRef(new NamedTypeRef(n.TypeNameSpan ?? n.Span, n.TypeName!, n.TypeArgs), scope);
+        return ResolveTypeRef(
+            new NamedTypeRef(n.TypeNameSpan ?? n.Span, n.TypeName!, n.TypeArgs),
+            scope, _currentTypeVars, _currentTypeVarBounds);
     }
 
     /// <summary>
@@ -1138,13 +1187,46 @@ public sealed partial class SemanticAnalyzer
                 $"Тело лямбды возвращает '{bodyType}', а ожидается '{returnExpected}'.");
         }
 
-        return new FunctionType(paramTypes, bodyType);
+        return new FunctionType(paramTypes, LiteralType.Widen(bodyType));
     }
 
     // ───────────── Array literal ─────────────
 
-    private Type TypeOfArrayLiteral(ArrayLiteralExprAst arr, Scope scope)
+    private Type TypeOfArrayLiteral(ArrayLiteralExprAst arr, Scope scope, Type? expected = null)
     {
+        // R3: литерал в позиции кортежа — проверяем длину и типы поэлементно.
+        // Значение в рантайме — обычный Массив (литерал → __typedbsl_array_N).
+        if (expected is TupleType tuple)
+        {
+            if (arr.Elements.Any(e => e.IsSpread))
+            {
+                TypeErrorOrWarn(arr.Span,
+                    "Многоточие '...' в литерале кортежа не поддерживается.");
+                foreach (var el in arr.Elements) TypeOf(el.Value, scope);
+                return tuple;
+            }
+
+            if (arr.Elements.Count != tuple.Arity)
+            {
+                TypeErrorOrWarn(arr.Span,
+                    $"Кортеж '{tuple}' ожидает {tuple.Arity} элементов, " +
+                    $"передано {arr.Elements.Count}.");
+                foreach (var el in arr.Elements) TypeOf(el.Value, scope);
+                return tuple;
+            }
+
+            for (int i = 0; i < tuple.Arity; i++)
+            {
+                var el = arr.Elements[i];
+                var actual = TypeOf(el.Value, scope, tuple.Elements[i]);
+                if (!IsCompatible(tuple.Elements[i], actual))
+                    TypeErrorOrWarn(el.Span,
+                        $"Элемент кортежа {i + 1}: ожидается '{tuple.Elements[i]}', " +
+                        $"получено '{actual}'.");
+            }
+            return tuple;
+        }
+
         if (arr.Elements.Count == 0)
             return Type.Array(Type.Unknown);
 
@@ -1154,9 +1236,25 @@ public sealed partial class SemanticAnalyzer
             return Type.Array(Type.Unknown);
         }
 
+        // R7: контекст `Массив<"a" | "b">` — литералы элементов не расширяем,
+        // иначе `["a", "b"]` дал бы Массив<Строка> и не подошёл бы ожиданию.
+        if (expected is ArrayType literalArray && LiteralType.IsLiteralish(literalArray.Element))
+        {
+            for (var i = 0; i < arr.Elements.Count; i++)
+            {
+                var el = arr.Elements[i];
+                var actual = TypeOf(el.Value, scope, literalArray.Element);
+                if (!IsCompatible(literalArray.Element, actual))
+                    TypeErrorOrWarn(el.Span,
+                        $"Элемент массива {i + 1}: ожидается '{literalArray.Element}', " +
+                        $"получено '{actual}'.");
+            }
+            return literalArray;
+        }
+
         var elementTypes = new List<Type>(arr.Elements.Count);
         foreach (var el in arr.Elements)
-            elementTypes.Add(TypeOf(el.Value, scope));
+            elementTypes.Add(TypeOf(el.Value, scope, expected is ArrayType ea ? ea.Element : null));
 
         var elementType = UnifyArrayElements(elementTypes, arr.Span);
         return Type.Array(elementType);
@@ -1164,6 +1262,9 @@ public sealed partial class SemanticAnalyzer
 
     private Type UnifyArrayElements(IReadOnlyList<Type> types, SourceSpan span)
     {
+        // R7: элементы-литералы расширяются до базы: `["a", "b"]` → Массив<Строка>
+        // (как в TS: `let a = ["a", "b"]` → string[]).
+        types = types.Select(LiteralType.Widen).ToList();
         var known = types.Where(t => t is not UnknownType).ToList();
         if (known.Count == 0) return Type.Unknown;
 
@@ -1195,7 +1296,7 @@ public sealed partial class SemanticAnalyzer
 
     // ───────────── Struct literal ─────────────
 
-    private Type TypeOfStructLiteral(StructLiteralExprAst s, Scope scope)
+    private Type TypeOfStructLiteral(StructLiteralExprAst s, Scope scope, Type? expected = null)
     {
         var fields = new Dictionary<string, Type>(StringComparer.Ordinal);
         var named = new List<(NamedStructFieldAst Node, string Key, Type Value)>();
@@ -1209,7 +1310,18 @@ public sealed partial class SemanticAnalyzer
             {
                 case NamedStructFieldAst nf:
                     var key = nf.Key.Trim('"');
-                    var value = TypeOf(nf.Value, scope);
+                    // R7: поле-литерал расширяется до базы ({Вид: "pickup"} →
+                    // {Вид: Строка}) — структура не фиксирует значение, как и в TS.
+                    // Но если контекст ждёт литеральный тип поля
+                    // ({Вид: "pickup" | "delivery"}), литерал сверяется с ним и
+                    // поле получает тип контекста — как у массива.
+                    var expectedField = expected is StructType es
+                        && es.Fields.TryGetValue(key, out var et)
+                        && LiteralType.IsLiteralish(et) ? et : null;
+                    var rawField = TypeOf(nf.Value, scope, expectedField);
+                    var value = expectedField is not null
+                        ? (IsCompatible(expectedField, rawField) ? expectedField : rawField)
+                        : LiteralType.Widen(rawField);
                     fields[key] = value;
                     named.Add((nf, key, value));
                     break;

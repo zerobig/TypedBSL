@@ -37,6 +37,19 @@ public static class TypeUnifier
             case ArrayType ap when actual is ArrayType aa:
                 return TryUnifyInto(subst, ap.Element, aa.Element);
 
+            // R4: именованный тип против именованного типа — тот же тег, базы унифицируются.
+            case NamedTagType bp when actual is NamedTagType ba:
+                return bp.Tag.Equals(ba.Tag, StringComparison.Ordinal)
+                    && TryUnifyInto(subst, bp.Base, ba.Base);
+
+            // R3: кортеж против кортежа — та же длина, поэлементно.
+            case TupleType tp when actual is TupleType ta:
+                if (tp.Arity != ta.Arity) return false;
+                for (int i = 0; i < tp.Arity; i++)
+                    if (!TryUnifyInto(subst, tp.Elements[i], ta.Elements[i]))
+                        return false;
+                return true;
+
             case MapType mp when actual is MapType ma:
                 return TryUnifyInto(subst, mp.Key, ma.Key)
                     && TryUnifyInto(subst, mp.Value, ma.Value);
@@ -47,6 +60,22 @@ public static class TypeUnifier
                     if (!TryUnifyInto(subst, fp.Parameters[i], fa.Parameters[i]))
                         return false;
                 return TryUnifyInto(subst, fp.Return, fa.Return);
+
+            // P2-10: инстанс generic-Record'а в позиции параметра:
+            // `Читать<T>(С: Схема<T>)` при вызове `Читать(Схема<Число>)` → T = Число.
+            // Схема (TypeArgs == null) совместима с любым инстансом (как в
+            // TypeCompat) — связывать нечего.
+            case RecordType rp when actual is RecordType ra:
+                if (!rp.Name.Equals(ra.Name, StringComparison.OrdinalIgnoreCase))
+                    return false;
+                if (rp.TypeArgs is null || ra.TypeArgs is null)
+                    return true;
+                if (rp.TypeArgs.Count != ra.TypeArgs.Count)
+                    return false;
+                for (int i = 0; i < rp.TypeArgs.Count; i++)
+                    if (!TryUnifyInto(subst, rp.TypeArgs[i], ra.TypeArgs[i]))
+                        return false;
+                return true;
 
             case StructType sp when actual is StructType sa:
                 foreach (var (k, pt) in sp.Fields)
@@ -69,6 +98,8 @@ public static class TypeUnifier
         {
             TypeVarType tv when subst.TryGetValue(tv.Name, out var r) => r,
             ArrayType at => new ArrayType(Substitute(at.Element, subst)),
+            TupleType tt => new TupleType(tt.Elements.Select(e => Substitute(e, subst)).ToList()),
+            NamedTagType bt => new NamedTagType(Substitute(bt.Base, subst), bt.Tag),
             MapType mt => new MapType(
                 Substitute(mt.Key, subst),
                 Substitute(mt.Value, subst)),
@@ -98,6 +129,8 @@ public static class TypeUnifier
     {
         TypeVarType => true,
         ArrayType at => HasTypeVars(at.Element),
+        TupleType tt => tt.Elements.Any(HasTypeVars),
+        NamedTagType bt => HasTypeVars(bt.Base),
         MapType mt => HasTypeVars(mt.Key) || HasTypeVars(mt.Value),
         KeyAndValueType kv => HasTypeVars(kv.Key) || HasTypeVars(kv.Value),
         FunctionType ft => ft.Parameters.Any(HasTypeVars) || HasTypeVars(ft.Return),

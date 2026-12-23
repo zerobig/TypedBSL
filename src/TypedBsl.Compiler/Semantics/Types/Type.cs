@@ -57,6 +57,8 @@ public static class TypeConversion
                     StringComparer.Ordinal)),
             UnionTypeRef u => UnionType.Normalize(
                 u.Alternatives.Select(FromRef).ToArray()),
+            // R7: строковый литерал в позиции типа — литеральный тип ("pickup").
+            StringLiteralTypeRef s => new LiteralType(s.Value),
             _ => Type.Unknown,
         };
 
@@ -84,6 +86,8 @@ public static class TypeConversion
                     StringComparer.Ordinal)),
             UnionTypeRef u => UnionType.Normalize(
                 u.Alternatives.Select(a => FromRefWithTypeVars(a, typeVars, typeVarBounds)).ToArray()),
+            // R7: строковый литерал в позиции типа — литеральный тип.
+            StringLiteralTypeRef s => new LiteralType(s.Value),
             _ => Type.Unknown,
         };
 
@@ -97,6 +101,22 @@ public static class TypeConversion
 
         if (name == "Соответствие" && args.Count == 2)
             return new MapType(FromRef(args[0]), FromRef(args[1]));
+
+        // R3: Кортеж<A, B, ...> — позиционный тип (см. TupleType).
+        if ((name.Equals("Кортеж", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("Tuple", StringComparison.OrdinalIgnoreCase))
+            && args.Count > 0)
+        {
+            return new TupleType(args.Select(FromRef).ToList());
+        }
+
+        // R4: ИменованныйТип<T, "Тег"> (см. NamedTagType).
+        if ((name.Equals("ИменованныйТип", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("NamedType", StringComparison.OrdinalIgnoreCase))
+            && args.Count == 2 && args[1] is StringLiteralTypeRef namedTag)
+        {
+            return new NamedTagType(FromRef(args[0]), namedTag.Value);
+        }
 
         return MapNamed(name);
     }
@@ -123,6 +143,25 @@ public static class TypeConversion
             return new MapType(
                 FromRefWithTypeVars(args[0], typeVars, typeVarBounds),
                 FromRefWithTypeVars(args[1], typeVars, typeVarBounds));
+
+        // R3: Кортеж<A, B, ...>.
+        if ((name.Equals("Кортеж", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("Tuple", StringComparison.OrdinalIgnoreCase))
+            && args.Count > 0)
+        {
+            return new TupleType(args
+                .Select(a => FromRefWithTypeVars(a, typeVars, typeVarBounds))
+                .ToList());
+        }
+
+        // R4: ИменованныйТип<T, "Тег">.
+        if ((name.Equals("ИменованныйТип", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("NamedType", StringComparison.OrdinalIgnoreCase))
+            && args.Count == 2 && args[1] is StringLiteralTypeRef namedTag)
+        {
+            return new NamedTagType(
+                FromRefWithTypeVars(args[0], typeVars, typeVarBounds), namedTag.Value);
+        }
 
         return MapNamed(name);
     }

@@ -33,6 +33,16 @@ public static class TypeCompat
             value = vnResolved;
         if (target == value) return true;
 
+        // R4: именованный тип — номинальный подтип базы. Значение именованного типа
+        // сходится с базой (и с именованным типом того же тега — record-equality выше),
+        // но не с другим тегом. База → именованный тип несовместима: значение
+        // именованного типа можно получить только вернув его из функции с объявленным
+        // именованным типом (точка утверждения).
+        if (value is NamedTagType branched)
+            return IsCompatible(target, branched.Base);
+        if (target is NamedTagType)
+            return false;
+
         // ОбъектМетаданных: любой вид совместим с общим типом
         // (`ОбъектМетаданных.Справочник` ⊑ `ОбъектМетаданных`). Обратное неверно:
         // сужение — только через `ТипЗнч(X) = Тип("ОбъектМетаданных.Справочник")`
@@ -75,6 +85,17 @@ public static class TypeCompat
         // кроме самого себя (record-равенство сработало выше) и Unknown.
         if (target is TypeVarType || value is TypeVarType) return false;
 
+        // R7: литеральный тип совместим со своей базой (значение "pickup"
+        // передаётся туда, где ждут Строку), но не наоборот: Строка в
+        // литеральный тип не идёт. Равные литералы отсеяны record-equality выше,
+        // разные — сюда и получают false.
+        if (target is LiteralType || value is LiteralType)
+        {
+            if (value is LiteralType litValue && target is not LiteralType)
+                return IsCompatible(target, litValue.Base);
+            return false;
+        }
+
         // P2-12b: TableType — номинальное равенство по Name (TS конкретного
         // объекта). Не совместим с NamedType("ТаблицаЗначений") — это другой
         // концепт (см. limitations.md).
@@ -88,10 +109,26 @@ public static class TypeCompat
 
         if (target is NamedType tnt && tnt.QualifiedName == "Массив" && value is ArrayType)
             return true;
+        if (target is NamedType tntt && tntt.QualifiedName == "Массив" && value is TupleType)
+            return true;
         if (target is ArrayType && value is NamedType vnt && vnt.QualifiedName == "Массив")
             return true;
         if (target is ArrayType tat && value is ArrayType tav)
             return IsCompatible(tat.Element, tav.Element);
+
+        // R3: кортежи. Кортеж ↔ кортеж — одинаковая длина и поэлементная
+        // совместимость. В рантайме кортеж — Массив, поэтому он совместим с
+        // Массив<E> (все элементы совместимы с E) и с NamedType("Массив").
+        if (target is TupleType ttuple && value is TupleType vtuple)
+        {
+            if (ttuple.Arity != vtuple.Arity) return false;
+            for (var i = 0; i < ttuple.Arity; i++)
+                if (!IsCompatible(ttuple.Elements[i], vtuple.Elements[i]))
+                    return false;
+            return true;
+        }
+        if (target is ArrayType tartuple && value is TupleType vartuple)
+            return vartuple.Elements.All(e => IsCompatible(tartuple.Element, e));
         // MapType ↔ MapType — ковариантность по K и V
         if (target is MapType tmt && value is MapType tmv)
             return IsCompatible(tmt.Key, tmv.Key) && IsCompatible(tmt.Value, tmv.Value);

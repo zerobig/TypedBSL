@@ -313,11 +313,12 @@ public class OneScriptTestCommandTests
     }
 
     [Fact]
-    public void Repo_Onescript_Launcher_Registers_Every_Suite_Module()
+    public void Repo_Onescript_Launcher_Finds_Suites_By_Convention()
     {
-        // Наборы — модули .tbsl, а лаунчер перечисляет их вручную: забытый
-        // вызов Зарегистрировать() даёт «зелёный» прогон без единого кейса
-        // (страховка `Итог.Всего = 0` в smoke.os ловит это только под oscript).
+        // Лаунчер общий (tools/onescript/smoke.os) и ничего не знает про
+        // проект: он берёт из lib модули «Тесты<...>.os» (кроме раннера
+        // «Тесты.os») и зовёт их Зарегистрировать(). Значит набор обязан
+        // называться «Тесты*», а манифест — подключать именно общий лаунчер.
         var dir = Path.Combine(RepoRoot(), "examples", "tests");
         var manifest = ProjectManifest.Load(Path.Combine(dir, "typedbsl.json"));
 
@@ -326,9 +327,16 @@ public class OneScriptTestCommandTests
             .Where(n => n is not null && n.StartsWith("Тесты", StringComparison.Ordinal))
             .ToList();
         Assert.NotEmpty(suites);
+        Assert.DoesNotContain("Тесты", suites);
 
-        var launcher = File.ReadAllText(Path.Combine(dir, "smoke.os"));
-        Assert.All(suites, name => Assert.Contains($"{name}.Зарегистрировать();", launcher));
+        var launcherPath = Path.GetFullPath(Path.Combine(dir, Assert.Single(manifest.Tests!)));
+        Assert.Equal(
+            Path.Combine(RepoRoot(), "tools", "onescript", "smoke.os"), launcherPath);
+
+        var launcher = File.ReadAllText(launcherPath);
+        Assert.Contains("\"Тесты*.os\"", launcher);
+        Assert.Contains("Имя = \"Тесты\"", launcher);
+        Assert.All(suites, name => Assert.DoesNotContain(name + ".Зарегистрировать", launcher));
     }
 
     [Fact]

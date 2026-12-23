@@ -4,13 +4,18 @@
 
 .DESCRIPTION
     Собирает TypedBsl.Cli и запускает `typedbsl test`: компилятор компилирует
-    проект из examples/tests/typedbsl.json (код берётся из examples/src),
-    раскладывает сгенерированные модули как библиотеку OneScript
-    (./lib/<Модуль>.os) и прогоняет сценарии из поля tests манифеста (smoke.os).
-    Код выхода сценария становится кодом выхода скрипта: 0 — все проверки
-    прошли, 1 — есть провалы, 2 — ошибка запуска.
+    проект из манифеста (по умолчанию examples/tests/typedbsl.json — тесты
+    примеров из examples/src), раскладывает сгенерированные модули как
+    библиотеку OneScript (./lib/<Модуль>.os) и прогоняет сценарии из поля tests
+    манифеста (общий лаунчер tools/onescript/smoke.os). Код выхода сценария
+    становится кодом выхода скрипта: 0 — все проверки прошли, 1 — есть провалы,
+    2 — ошибка запуска.
 
     Требования: .NET SDK (сборка CLI) и OneScript 2.x (oscript в PATH).
+
+.PARAMETER Project
+    Каталог проекта или файл typedbsl.json. По умолчанию — examples/tests
+    (тесты примеров из examples/src).
 
 .PARAMETER Configuration
     Конфигурация сборки CLI: Debug (по умолчанию) или Release.
@@ -22,10 +27,15 @@
     Не удалять временный каталог прогона (его путь печатается в конце).
 
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File examples\tests\run.ps1
+    powershell -ExecutionPolicy Bypass -File tools\onescript\run.ps1
+
+.EXAMPLE
+    powershell -ExecutionPolicy Bypass -File tools\onescript\run.ps1 -Project examples\tests\typedbsl.json -SkipBuild
 #>
 [CmdletBinding()]
 param(
+    [string]$Project = '',
+
     [ValidateSet('Debug', 'Release')]
     [string]$Configuration = 'Debug',
 
@@ -41,7 +51,14 @@ $scriptDir = $PSScriptRoot
 $repoRoot = (Resolve-Path -LiteralPath (Join-Path $scriptDir '..\..')).Path
 $cliProject = Join-Path $repoRoot 'src\TypedBsl.Cli\TypedBsl.Cli.csproj'
 $cliDll = Join-Path $repoRoot ('src\TypedBsl.Cli\bin\' + $Configuration + '\net8.0\TypedBsl.Cli.dll')
-$manifest = Join-Path $scriptDir 'typedbsl.json'
+
+# Проект по умолчанию — тесты примеров; свой проект задаётся через -Project.
+$projectArg = if ([string]::IsNullOrWhiteSpace($Project)) {
+    Join-Path $repoRoot 'examples\tests'
+}
+else {
+    $Project
+}
 
 function Write-Fail {
     param([Parameter(Mandatory = $true)][string]$Message)
@@ -95,7 +112,7 @@ if (-not (Test-Path -LiteralPath $cliDll)) {
 # команда `typedbsl test` — см. src/TypedBsl.Cli/TestCommand.cs.
 
 Write-Host 'Прогон тестов OneScript...'
-$testArgs = @($cliDll, 'test', '--project', $manifest)
+$testArgs = @($cliDll, 'test', '--project', $projectArg)
 if ($Keep) { $testArgs += '--keep' }
 
 $run = Invoke-Native -FilePath 'dotnet' -Arguments $testArgs

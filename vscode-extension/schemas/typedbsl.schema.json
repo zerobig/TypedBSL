@@ -45,7 +45,7 @@
         "minLength": 1,
         "markdownDescription": "Путь к сценарию `.os` относительно каталога `typedbsl.json`. Файл должен существовать и иметь расширение `.os`; имена файлов сценариев должны различаться — в рабочем каталоге прогона они лежат плоско, рядом с `lib`."
       },
-      "examples": [["smoke.os", "tests/smoke.os"]]
+      "examples": [["smoke.os", "tests/smoke.os", "../../tools/onescript/smoke.os"]]
     }
   },
   "definitions": {

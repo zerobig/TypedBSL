@@ -19,6 +19,6 @@
         { "file": "ТестыКонструкции.tbsl",                 "kind": "server-common", "name": "ТестыКонструкции" }
     ],
     "tests": [
-        "smoke.os"
+        "../../tools/onescript/smoke.os"
     ]
 }

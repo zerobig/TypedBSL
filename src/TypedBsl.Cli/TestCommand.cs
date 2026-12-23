@@ -12,7 +12,7 @@ namespace TypedBsl.Cli;
 /// <c>--project</c>, раскладывает сгенерированные модули как библиотеку OneScript
 /// (<c>lib/&lt;Модуль&gt;.os</c>) и прогоняет сценарии из поля <c>tests</c>
 /// манифеста. Код выхода сценария — вердикт: <c>0</c> — прошёл, иначе провал.
-/// Подробности и границы — <c>examples/tests/README.md</c>.
+/// Подробности и границы — <c>tools/onescript/README.md</c>.
 /// </summary>
 public static class TestCommand
 {

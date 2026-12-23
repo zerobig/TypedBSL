@@ -16,6 +16,13 @@ public sealed partial class SemanticAnalyzer
     // expected, который давал (?) => ? для лямбд и Unknown для param'ов).
     private readonly Dictionary<SourceSpan, Type> _typeTable = new();
 
+    // P2-10 (generic в теле функции): typeVars/bounds той функции, тело которой
+    // анализируется сейчас. Нужны там, где ссылка на тип встречается в выражении,
+    // а не в аннотации: `Новый Схема<T>(...)`, `Новый Массив<T>()` (TypeOfNew,
+    // ResolveGenericNewType) — иначе `T` резолвится в «Неизвестный тип 'T'».
+    private IReadOnlySet<string>? _currentTypeVars;
+    private IReadOnlyDictionary<string, Type>? _currentTypeVarBounds;
+
     // R1: span'ы идентификаторов в позиции `c.Target`, которые семантика
     // разрешила как ЗНАЧЕНИЕ функционального типа (параметр/локальная/поле),
     // а не как имя функции модуля/платформы. По ним lowering (`RewriteHoFBodies`)
@@ -703,11 +710,17 @@ public sealed partial class SemanticAnalyzer
 
         var wasFunctionBody = _isFunctionBody;
         var wasReturnValueAllowed = _returnValueAllowed;
+        var wasTypeVars = _currentTypeVars;
+        var wasTypeVarBounds = _currentTypeVarBounds;
         _isFunctionBody = f.IsFunction;
         _returnValueAllowed = f.IsFunction;
+        _currentTypeVars = typeVars.Count > 0 ? typeVars : null;
+        _currentTypeVarBounds = typeVarBounds;
         CheckBlock(f.Body, scope, returnType);
         _isFunctionBody = wasFunctionBody;
         _returnValueAllowed = wasReturnValueAllowed;
+        _currentTypeVars = wasTypeVars;
+        _currentTypeVarBounds = wasTypeVarBounds;
         if (!inferenceOnly)
         {
             SaveTableSnapshot(scope);

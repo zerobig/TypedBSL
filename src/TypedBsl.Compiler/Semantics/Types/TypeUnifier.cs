@@ -48,6 +48,22 @@ public static class TypeUnifier
                         return false;
                 return TryUnifyInto(subst, fp.Return, fa.Return);
 
+            // P2-10: инстанс generic-Record'а в позиции параметра:
+            // `Читать<T>(С: Схема<T>)` при вызове `Читать(Схема<Число>)` → T = Число.
+            // Схема (TypeArgs == null) совместима с любым инстансом (как в
+            // TypeCompat) — связывать нечего.
+            case RecordType rp when actual is RecordType ra:
+                if (!rp.Name.Equals(ra.Name, StringComparison.OrdinalIgnoreCase))
+                    return false;
+                if (rp.TypeArgs is null || ra.TypeArgs is null)
+                    return true;
+                if (rp.TypeArgs.Count != ra.TypeArgs.Count)
+                    return false;
+                for (int i = 0; i < rp.TypeArgs.Count; i++)
+                    if (!TryUnifyInto(subst, rp.TypeArgs[i], ra.TypeArgs[i]))
+                        return false;
+                return true;
+
             case StructType sp when actual is StructType sa:
                 foreach (var (k, pt) in sp.Fields)
                 {

@@ -928,7 +928,11 @@ public sealed partial class SemanticAnalyzer
                     return rt;
                 }
 
-                var instantiated = ResolveRecordRef(rt, recRef, a => ResolveTypeRef(a, scope))
+                // P2-10: `Новый Схема<T>(...)` в теле generic-функции — аргументы
+                // типа резолвим с typeVars текущей функции (как локальные аннотации
+                // в BuildFunctionScope), иначе `T` → «Неизвестный тип 'T'».
+                var instantiated = ResolveRecordRef(rt, recRef,
+                        a => ResolveTypeRef(a, scope, _currentTypeVars, _currentTypeVarBounds))
                     as RecordType;
                 if (instantiated?.TypeArgs is null)
                 {
@@ -1023,7 +1027,9 @@ public sealed partial class SemanticAnalyzer
             return new NamedType(name);
         }
 
-        return ResolveTypeRef(new NamedTypeRef(n.TypeNameSpan ?? n.Span, n.TypeName!, n.TypeArgs), scope);
+        return ResolveTypeRef(
+            new NamedTypeRef(n.TypeNameSpan ?? n.Span, n.TypeName!, n.TypeArgs),
+            scope, _currentTypeVars, _currentTypeVarBounds);
     }
 
     /// <summary>

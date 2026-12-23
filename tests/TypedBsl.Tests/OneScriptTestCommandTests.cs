@@ -312,6 +312,25 @@ public class OneScriptTestCommandTests
         Assert.NotEmpty(scripts);
     }
 
+    [Fact]
+    public void Repo_Onescript_Launcher_Registers_Every_Suite_Module()
+    {
+        // Наборы — модули .tbsl, а лаунчер перечисляет их вручную: забытый
+        // вызов Зарегистрировать() даёт «зелёный» прогон без единого кейса
+        // (страховка `Итог.Всего = 0` в smoke.os ловит это только под oscript).
+        var dir = Path.Combine(RepoRoot(), "tools", "onescript");
+        var manifest = ProjectManifest.Load(Path.Combine(dir, "typedbsl.json"));
+
+        var suites = manifest.Modules
+            .Select(m => m.Name)
+            .Where(n => n is not null && n.StartsWith("Тесты", StringComparison.Ordinal))
+            .ToList();
+        Assert.NotEmpty(suites);
+
+        var launcher = File.ReadAllText(Path.Combine(dir, "smoke.os"));
+        Assert.All(suites, name => Assert.Contains($"{name}.Зарегистрировать();", launcher));
+    }
+
     // ───────────── P5-33: тестовый фреймворк TypedBsl.Testing ─────────────
 
     [Fact]

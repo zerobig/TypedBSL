@@ -7,7 +7,13 @@
         { "file": "../../examples/common/Сотрудники.tbsl", "kind": "server-common", "name": "Сотрудники" },
         { "file": "../../examples/common/Схемы.tbsl",      "kind": "server-common", "name": "Схемы" },
         { "file": "../../examples/common/Отчёты.tbsl",     "kind": "server-common", "name": "Отчёты" },
-        { "file": "Проверки.tbsl",                         "kind": "server-common", "name": "Проверки" }
+        { "file": "Проверки.tbsl",                         "kind": "server-common", "name": "Проверки" },
+        { "file": "ТестыСреда.tbsl",                       "kind": "server-common", "name": "ТестыСреда" },
+        { "file": "ТестыМодели.tbsl",                      "kind": "server-common", "name": "ТестыМодели" },
+        { "file": "ТестыКоллекции.tbsl",                   "kind": "server-common", "name": "ТестыКоллекции" },
+        { "file": "ТестыСотрудники.tbsl",                  "kind": "server-common", "name": "ТестыСотрудники" },
+        { "file": "ТестыСхемы.tbsl",                       "kind": "server-common", "name": "ТестыСхемы" },
+        { "file": "ТестыФункциональныеЗначения.tbsl",      "kind": "server-common", "name": "ТестыФункциональныеЗначения" }
     ],
     "tests": [
         "smoke.os"

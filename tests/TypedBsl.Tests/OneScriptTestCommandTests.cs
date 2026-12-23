@@ -41,12 +41,12 @@ public class OneScriptTestCommandTests
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null)
         {
-            if (File.Exists(Path.Combine(dir.FullName, "tools", "onescript", "typedbsl.json")))
+            if (File.Exists(Path.Combine(dir.FullName, "examples", "tests", "typedbsl.json")))
                 return dir.FullName;
             dir = dir.Parent;
         }
         throw new InvalidOperationException(
-            $"Корень репозитория не найден (искали tools/onescript/typedbsl.json) от '{AppContext.BaseDirectory}'.");
+            $"Корень репозитория не найден (искали examples/tests/typedbsl.json) от '{AppContext.BaseDirectory}'.");
     }
 
     private static ParsedArgs Parsed(string manifestPath, params string[] extra)
@@ -301,7 +301,7 @@ public class OneScriptTestCommandTests
     [Fact]
     public void Repo_Onescript_Manifest_Has_Runnable_Tests()
     {
-        var manifestPath = Path.Combine(RepoRoot(), "tools", "onescript", "typedbsl.json");
+        var manifestPath = Path.Combine(RepoRoot(), "examples", "tests", "typedbsl.json");
         var manifest = ProjectManifest.Load(manifestPath);
 
         Assert.NotNull(manifest.Tests);
@@ -318,7 +318,7 @@ public class OneScriptTestCommandTests
         // Наборы — модули .tbsl, а лаунчер перечисляет их вручную: забытый
         // вызов Зарегистрировать() даёт «зелёный» прогон без единого кейса
         // (страховка `Итог.Всего = 0` в smoke.os ловит это только под oscript).
-        var dir = Path.Combine(RepoRoot(), "tools", "onescript");
+        var dir = Path.Combine(RepoRoot(), "examples", "tests");
         var manifest = ProjectManifest.Load(Path.Combine(dir, "typedbsl.json"));
 
         var suites = manifest.Modules
@@ -329,6 +329,34 @@ public class OneScriptTestCommandTests
 
         var launcher = File.ReadAllText(Path.Combine(dir, "smoke.os"));
         Assert.All(suites, name => Assert.Contains($"{name}.Зарегистрировать();", launcher));
+    }
+
+    [Fact]
+    public void Repo_Onescript_Manifests_List_Every_Source_Module()
+    {
+        // Модуль, забытый в манифесте, — файл, который в прогон не попадает:
+        // ни его кейсы, ни его фикстуры не компилируются и не исполняются.
+        foreach (var project in new[]
+        {
+            Path.Combine(RepoRoot(), "examples", "src"),
+            Path.Combine(RepoRoot(), "examples", "tests"),
+        })
+        {
+            var manifestPath = Path.Combine(project, "typedbsl.json");
+            var manifest = ProjectManifest.Load(manifestPath);
+            var listed = manifest.Modules
+                .Select(m => Path.GetFullPath(Path.Combine(project, m.File)))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            var sources = Directory
+                .EnumerateFiles(project, "*.tbsl", SearchOption.AllDirectories)
+                .Where(f => !f.EndsWith(".d.tbsl", StringComparison.OrdinalIgnoreCase))
+                .Select(Path.GetFullPath)
+                .ToList();
+
+            Assert.NotEmpty(sources);
+            Assert.All(sources, f => Assert.Contains(f, listed));
+        }
     }
 
     // ───────────── P5-33: тестовый фреймворк TypedBsl.Testing ─────────────

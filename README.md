@@ -1149,7 +1149,7 @@ typedbsl test --project typedbsl.json
 модули в `lib/<Модуль>.os` временного каталога, запускает сценарии через
 `oscript` и возвращает `0`, если все прошли (подробности и границы —
 [глава 13 руководства](docs/guide/architecture/13-testing.md), рабочий пример —
-[`tools/onescript`](tools/onescript/README.md)).
+[`examples/tests`](examples/tests/README.md)).
 
 ## Развёртывание в 1С
 
@@ -1324,6 +1324,8 @@ Inlay hints с типом неявной переменной (`X = 5` → `X: �
 - [Backlog](docs/backlog.md) — план развития
 - [Ограничения](docs/limitations.md) — что не поддерживается и почему
 - [Примеры](examples/) — рабочий пример с Records, generics, лямбдами
+  (`examples/src` — код и его проект `typedbsl.json`, `examples/tests` — прогон
+  примеров в OneScript: наборы кейсов, фикстуры, `run.ps1`)
 - [Демо](docs/demo/README.md) — сценарии GIF и как их переснять (`npm run demo:record`)
 - [Release notes](docs/release-notes/) — изменения по версиям
 

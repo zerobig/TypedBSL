@@ -4,10 +4,11 @@
 
 .DESCRIPTION
     Собирает TypedBsl.Cli и запускает `typedbsl test`: компилятор компилирует
-    проект из tools/onescript/typedbsl.json, раскладывает сгенерированные модули
-    как библиотеку OneScript (./lib/<Модуль>.os) и прогоняет сценарии из поля
-    tests манифеста (smoke.os). Код выхода сценария становится кодом выхода
-    скрипта: 0 — все проверки прошли, 1 — есть провалы, 2 — ошибка запуска.
+    проект из examples/tests/typedbsl.json (код берётся из examples/src),
+    раскладывает сгенерированные модули как библиотеку OneScript
+    (./lib/<Модуль>.os) и прогоняет сценарии из поля tests манифеста (smoke.os).
+    Код выхода сценария становится кодом выхода скрипта: 0 — все проверки
+    прошли, 1 — есть провалы, 2 — ошибка запуска.
 
     Требования: .NET SDK (сборка CLI) и OneScript 2.x (oscript в PATH).
 
@@ -21,7 +22,7 @@
     Не удалять временный каталог прогона (его путь печатается в конце).
 
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File tools\onescript\run.ps1
+    powershell -ExecutionPolicy Bypass -File examples\tests\run.ps1
 #>
 [CmdletBinding()]
 param(

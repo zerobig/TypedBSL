@@ -174,7 +174,7 @@ public class ProjectManifestSchemaTests
         var kinds = Strings(moduleSchema["properties"]!.AsObject()["kind"]!.AsObject()["enum"]);
 
         var example = JsonNode.Parse(
-            File.ReadAllText(Path.Combine(RepoRoot(), "examples", "typedbsl.json")))!.AsObject();
+            File.ReadAllText(Path.Combine(RepoRoot(), "examples", "src", "typedbsl.json")))!.AsObject();
 
         foreach (var (name, value) in example)
         {

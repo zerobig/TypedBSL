@@ -128,6 +128,12 @@ public sealed class TypeRefResolver
                 arg => Resolve(arg, typeVars, typeVarBounds),
                 _report);
 
+        // R2: проекции типов — Внутри<Обёртка<T>> и ПоляВ<Обёртка, Record>.
+        if (TypeProjections.IsProjection(name))
+            return TypeProjections.Resolve(named,
+                arg => Resolve(arg, typeVars, typeVarBounds),
+                _report);
+
         // P2-14: ОпределяемыйТип.X → union подтипов из метаданных.
         if (name.StartsWith("ОпределяемыйТип.", StringComparison.OrdinalIgnoreCase)
             && _resolveDefinedType?.Invoke(name) is { } defined)

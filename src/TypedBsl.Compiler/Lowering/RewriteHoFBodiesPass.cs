@@ -17,7 +17,8 @@ public sealed class RewriteHoFBodiesPass : ILoweringPass
                 "RewriteHoFBodiesPass requires LambdaClassification. " +
                 "Ensure EscapeAnalysisPass runs before.");
 
-        var rewriter = new HoFBodyRewriter(classification, context.DispatcherModuleName);
+        var rewriter = new HoFBodyRewriter(
+            classification, context.DispatcherModuleName, context.Get<SemanticAnalyzer>());
         return rewriter.Run(module);
     }
 }
@@ -39,13 +40,18 @@ internal sealed class HoFBodyRewriter
 
     private readonly LambdaClassification _classification;
     private readonly string? _dispatcherModuleName;
+    private readonly SemanticAnalyzer? _analyzer;
     private readonly List<Diagnostic> _diagnostics = new();
     private string _currentInvokeTarget = InvokeMethodName;
 
-    public HoFBodyRewriter(LambdaClassification classification, string? dispatcherModuleName)
+    public HoFBodyRewriter(
+        LambdaClassification classification,
+        string? dispatcherModuleName,
+        SemanticAnalyzer? analyzer = null)
     {
         _classification = classification;
         _dispatcherModuleName = dispatcherModuleName;
+        _analyzer = analyzer;
     }
 
     public PassResult Run(ModuleAst module)
@@ -85,7 +91,10 @@ internal sealed class HoFBodyRewriter
         foreach (var n in _classification.EscapeAssignedLocals(f.Span))
             functional.Add(n);
 
-        if (functional.Count == 0) return f;
+        // R1: без семантики (analyzer == null) при пустом наборе имён идти некуда;
+        // с семантикой обходим тело всегда — вызов значения мог получить тип
+        // выведением (`Ф = А[0]; Ф(5)`), а не аннотацией.
+        if (functional.Count == 0 && _analyzer is null) return f;
 
         var saved = _currentInvokeTarget;
         _currentInvokeTarget = ResolveInvokeTarget(f.Context);
@@ -274,7 +283,14 @@ internal sealed class HoFBodyRewriter
             };
         }
 
-        if (c.Target is IdentifierExprAst targetId && functional.Contains(targetId.Name))
+        // R1: цель вызова — либо имя из «функциональных» имён функции (аннотация
+        // `FunctionTypeRef`, escape-присваивание, синтетический захват __cap_N),
+        // либо идентификатор, который семантика разрешила как значение
+        // функционального типа. Второе закрывает выведенные типы:
+        // `Ф = А[0]; Ф(5)`, `В = Обернуть(...); В(5)`, `Ф = Фабрика<T>(5); Ф()`.
+        if (c.Target is IdentifierExprAst targetId
+            && (functional.Contains(targetId.Name)
+                || (_analyzer?.IsFunctionalCallTarget(targetId.Span) ?? false)))
         {
             if (c.Arguments.Count > MaxInvokeArgs)
             {

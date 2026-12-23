@@ -41,6 +41,11 @@ public sealed class SemanticAnalyzePass : IAstPass
         // исходник — есть только в PassContext; без него фильтр — no-op.
         var diagnostics = LintSuppressions.Apply(analyzer.Analyze(module), context.SourceText);
 
+        // R1: lowering-проходам нужен доступ к семантике — `RewriteHoFBodies`
+        // по span'ам целей вызова отличает вызов функционального значения от
+        // вызова функции (`IsFunctionalCallTarget`).
+        context.Set(analyzer);
+
         if (analyzer.RecordMethodCalls.Count > 0)
             context.Set(new List<RecordMethodCallInfo>(analyzer.RecordMethodCalls));
 

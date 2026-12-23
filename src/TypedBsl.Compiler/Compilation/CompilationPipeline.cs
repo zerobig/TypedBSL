@@ -82,6 +82,7 @@ public sealed class CompilationPipeline
             new EscapeAnalysisPass(),
             new InlineArrayDesugarPass(),
             new InlineStructDesugarPass(),
+            new FunctionReferencePass(),
             new DefunctionalizePass(),
             new LambdaMaterializerPass(),
             new RewriteHoFBodiesPass(),

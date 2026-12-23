@@ -16,6 +16,18 @@ public sealed partial class SemanticAnalyzer
     // expected, который давал (?) => ? для лямбд и Unknown для param'ов).
     private readonly Dictionary<SourceSpan, Type> _typeTable = new();
 
+    // R1: span'ы идентификаторов в позиции `c.Target`, которые семантика
+    // разрешила как ЗНАЧЕНИЕ функционального типа (параметр/локальная/поле),
+    // а не как имя функции модуля/платформы. По ним lowering (`RewriteHoFBodies`)
+    // отличает `Ф(5)` (→ __typedbsl_invoke) от обычного вызова функции.
+    private readonly HashSet<SourceSpan> _functionalCallTargets = new();
+
+    /// <summary>
+    /// R1: идентификатор в позиции цели вызова — значение функционального типа
+    /// (`Ф(5)`, где `Ф` — параметр/переменная), а не имя функции.
+    /// </summary>
+    public bool IsFunctionalCallTarget(SourceSpan span) => _functionalCallTargets.Contains(span);
+
     // P5-23: (Span, Scope) для каждого stmt/block, заполняется в CheckBlock/CheckStmt.
     // Заменяет WalkToPosition + AccumulateImplicitDecls. Сортируется в конце Analyze;
     // GetScopeAtPosition = binary search + backward scan (O(log N + D), D — глубина).
@@ -231,6 +243,7 @@ public sealed partial class SemanticAnalyzer
     private void ClearCheckState()
     {
         _typeTable.Clear();
+        _functionalCallTargets.Clear();
         _scopeList.Clear();
         _scopeListSorted = null;
         _recordMethodCalls.Clear();

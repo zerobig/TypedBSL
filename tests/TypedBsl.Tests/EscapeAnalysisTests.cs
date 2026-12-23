@@ -49,7 +49,7 @@ public class EscapeAnalysisTests
     }
 
     [Fact]
-    public void Both_Lambdas_In_Two_Func_Params_HoF_Are_Inline()
+    public void Lambdas_Passed_To_HoF_Closing_Over_Params_Are_Escape()
     {
         var c = Classify("""
         Функция Compose(F: (Число) => Число, G: (Число) => Число): (Число) => Число
@@ -57,10 +57,12 @@ public class EscapeAnalysisTests
         КонецФункции
         Р = Compose(x => x + 1, x => x * 2);
         """);
-        // 3 лямбды: 2 inline-аргумента Compose + 1 escape в return тела Compose.
+        // R1: тело Compose захватывает функциональные параметры F и G в лямбду,
+        // то есть значения экранируются. Инлайнить их нельзя — все 3 лямбды escape
+        // (2 аргумента Compose + 1 в возврате).
         Assert.Equal(3, c.Modes.Count);
-        Assert.Equal(2, c.Modes.Values.Count(m => m == LambdaMode.Inline));
-        Assert.Equal(1, c.Modes.Values.Count(m => m == LambdaMode.Escape));
+        Assert.Equal(0, c.Modes.Values.Count(m => m == LambdaMode.Inline));
+        Assert.Equal(3, c.Modes.Values.Count(m => m == LambdaMode.Escape));
     }
 
     // ───────────── ESCAPE ─────────────

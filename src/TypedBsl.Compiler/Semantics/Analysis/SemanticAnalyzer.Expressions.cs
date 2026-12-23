@@ -1184,6 +1184,14 @@ public sealed partial class SemanticAnalyzer
         }
 
         var targetType = TypeOf(c.Target, scope);
+        // R1: `Ф(5)` где Ф — значение функционального типа: запоминаем span, чтобы
+        // lowering переписал вызов в __typedbsl_invoke (в т.ч. когда тип выведен,
+        // а не аннотирован: `Ф = А[0]`, `Ф = Фабрика(5)`). Имя функции модуля
+        // (`Значение(5)`) — символ вида Function: это обычный вызов.
+        if (c.Target is IdentifierExprAst valueCallee
+            && targetType is FunctionType
+            && scope.Lookup(valueCallee.Name)?.Kind is SymbolKind.Variable or SymbolKind.Parameter)
+            _functionalCallTargets.Add(valueCallee.Span);
         if (targetType is not FunctionType targetFn)
         {
             foreach (var arg in c.Arguments)

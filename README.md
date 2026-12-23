@@ -1,7 +1,6 @@
 # TypedBSL
 
 [![OpenYellow](https://openyellow.openintegrations.dev/data/badges/1486408590.svg)](https://openyellow.org/grid?filter=top&repo=1486408590)
-[![Infostart](https://infostart.ru/bitrix/templates/sandbox_empty/assets/tpl/abo/img/logo.svg)](https://infostart.ru/1c/articles/2886835/)
 
 Транспилятор TypedBSL в стандартный BSL (язык 1С:Предприятие).
 

@@ -311,4 +311,177 @@ public class OneScriptTestCommandTests
         Assert.Empty(errors);
         Assert.NotEmpty(scripts);
     }
+
+    // ───────────── P5-33: тестовый фреймворк TypedBsl.Testing ─────────────
+
+    [Fact]
+    public void Framework_Ships_Assertions_And_Runner()
+    {
+        // Исходники фреймворка вшиты в сборку CLI: версия фреймворка всегда
+        // совпадает с версией кодогенерации, отдельного пакета нет.
+        Assert.Equal(new[] { "Утверждения", "Тесты" }, TestingFramework.Modules.Select(m => m.Name));
+        Assert.All(TestingFramework.Modules, m => Assert.Contains("Экспорт", m.SourceText));
+        Assert.All(TestingFramework.SourceModules(), m => Assert.Equal(ModuleKind.ServerCommon, m.Kind));
+    }
+
+    [Fact]
+    public void Execute_With_Framework_Module_Name_Clash_Fails()
+    {
+        // lib — плоский каталог: модуль проекта «Тесты» затёр бы раннер фреймворка.
+        using var p = new TempProject("""
+        { "version": 1, "modules": [
+            { "file": "A.tbsl", "name": "Тесты" }
+        ], "tests": ["smoke.os"] }
+        """);
+        p.Write("A.tbsl", ModuleSource);
+        p.Write("smoke.os", "Сообщить(\"не дойдёт\");");
+
+        var stderr = new StringWriter();
+        var exit = TestCommand.Execute(Parsed(p.ManifestPath), new StringWriter(), stderr);
+
+        Assert.Equal(2, exit);
+        Assert.Contains("занято тестовым фреймворком", stderr.ToString());
+    }
+
+    [Fact]
+    public void Execute_Lint_Skips_Framework_Modules()
+    {
+        if (TestCommand.FindOscript() is null) return;
+
+        using var p = new TempProject("""
+        { "version": 1, "name": "proj", "modules": [
+            { "file": "A.tbsl", "name": "A", "kind": "server-common" },
+            { "file": "ТестыA.tbsl", "name": "ТестыA", "kind": "server-common" }
+        ], "tests": ["smoke.os"] }
+        """);
+        p.Write("A.tbsl", FrameworkModuleSource);
+        p.Write("ТестыA.tbsl", """
+        // typedbsl --module-type=server-common --module-name=ТестыA
+
+        Процедура Зарегистрировать() Экспорт
+            Тесты.Набор("A");
+            Тесты.Кейс("Удвоить: удваивает", () => {
+                Утверждения.Равно(4, A.Удвоить(2));
+            });
+        КонецПроцедуры
+        """);
+        p.Write("smoke.os", """
+        #Использовать "./lib"
+        ТестыA.Зарегистрировать();
+        Тесты.Запустить();
+        """);
+
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        var exit = TestCommand.Execute(Parsed(p.ManifestPath, "--lint"), stdout, stderr);
+
+        Assert.Equal(0, exit);
+        var warnings = stderr.ToString();
+        // Линтер спрашивает bsldoc с модулей проекта, но не с кода фреймворка:
+        // его замечания пользователю не адресованы (SourceModule.Lint = false).
+        Assert.Contains("std453", warnings);
+        Assert.DoesNotContain("'Равно'", warnings);
+        Assert.DoesNotContain("'Кейс'", warnings);
+        Assert.Contains("Кейсов: 1, провалов: 0", stdout.ToString());
+    }
+
+    /// <summary>Модуль под тестом для кейсов фреймворка: функция + падающая функция.</summary>
+    private const string FrameworkModuleSource = """
+        Функция Удвоить(X: Число): Число Экспорт
+            Возврат X * 2;
+        КонецФункции
+
+        Функция Падает(): Число Экспорт
+            ВызватьИсключение "бум";
+        КонецФункции
+        """;
+
+    [Fact]
+    public void Execute_Runs_Framework_Cases()
+    {
+        if (TestCommand.FindOscript() is null) return;
+
+        using var p = new TempProject("""
+        { "version": 1, "name": "proj", "modules": [
+            { "file": "A.tbsl", "name": "A", "kind": "server-common" },
+            { "file": "ТестыA.tbsl", "name": "ТестыA", "kind": "server-common" }
+        ], "tests": ["smoke.os"] }
+        """);
+        p.Write("A.tbsl", FrameworkModuleSource);
+        p.Write("ТестыA.tbsl", """
+        // typedbsl --module-type=server-common --module-name=ТестыA
+
+        Процедура Зарегистрировать() Экспорт
+            Тесты.Набор("A");
+            Тесты.Кейс("Удвоить: удваивает", () => {
+                Утверждения.Равно(4, A.Удвоить(2));
+            });
+            Тесты.Кейс("Падает: текст исключения", () => {
+                Утверждения.ЕстьИсключение(() => A.Падает(), "бум");
+            });
+        КонецПроцедуры
+        """);
+        p.Write("smoke.os", """
+        #Использовать "./lib"
+        ТестыA.Зарегистрировать();
+        Итог = Тесты.Запустить();
+        Если Итог.Провалов > 0 Тогда
+            ЗавершитьРаботу(1);
+        КонецЕсли;
+        """);
+
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        var exit = TestCommand.Execute(Parsed(p.ManifestPath), stdout, stderr);
+
+        Assert.Equal(0, exit);
+        Assert.Empty(stderr.ToString());
+        var output = stdout.ToString();
+        Assert.Contains("ok   Удвоить: удваивает", output);
+        Assert.Contains("ok   Падает: текст исключения", output);
+        Assert.Contains("Кейсов: 2, провалов: 0", output);
+        Assert.Contains("smoke.os: пройден", output);
+    }
+
+    [Fact]
+    public void Execute_Reports_Failed_Framework_Case()
+    {
+        if (TestCommand.FindOscript() is null) return;
+
+        using var p = new TempProject("""
+        { "version": 1, "name": "proj", "modules": [
+            { "file": "A.tbsl", "name": "A", "kind": "server-common" },
+            { "file": "ТестыA.tbsl", "name": "ТестыA", "kind": "server-common" }
+        ], "tests": ["smoke.os"] }
+        """);
+        p.Write("A.tbsl", FrameworkModuleSource);
+        p.Write("ТестыA.tbsl", """
+        // typedbsl --module-type=server-common --module-name=ТестыA
+
+        Процедура Зарегистрировать() Экспорт
+            Тесты.Набор("A");
+            Тесты.Кейс("Намеренный провал", () => {
+                Утверждения.Равно(1, 2, "сообщение кейса");
+            });
+        КонецПроцедуры
+        """);
+        p.Write("smoke.os", """
+        #Использовать "./lib"
+        ТестыA.Зарегистрировать();
+        Итог = Тесты.Запустить();
+        Если Итог.Провалов > 0 Тогда
+            ЗавершитьРаботу(1);
+        КонецЕсли;
+        """);
+
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        var exit = TestCommand.Execute(Parsed(p.ManifestPath), stdout, stderr);
+
+        Assert.Equal(1, exit);
+        var output = stdout.ToString();
+        Assert.Contains("FAIL Намеренный провал", output);
+        Assert.Contains("сообщение кейса: ожидается 1, получено 2", output);
+        Assert.Contains("smoke.os: провален", output);
+    }
 }

@@ -35,18 +35,22 @@ internal static class DispatcherAstBuilder
         bool IsProcedure,
         string? ModuleName = null);
 
+    /// <param name="runtimeStyle">Диспетчер — функция runtime-модуля проекта
+    /// (таблица лямбд с модулями-владельцами): стиль «через <c>__mod</c>» нужен
+    /// и тогда, когда лямбд в таблице ещё нет.</param>
     public static FuncDeclAst Build(
         SourceSpan span,
         string dispatcherName,
         MethodContext ctx,
         int arity,
         IReadOnlyList<Lambda> lambdas,
-        bool isExport)
+        bool isExport,
+        bool runtimeStyle = false)
     {
         var lambdaVar = new IdentifierExprAst(span, GeneratedNames.LambdaVariable);
         var stmts = new List<StmtAst>();
 
-        var runtimeStyle = lambdas.Any(l => l.ModuleName is not null);
+        runtimeStyle = runtimeStyle || lambdas.Any(l => l.ModuleName is not null);
         IdentifierExprAst? modVar = null;
         // Guard на входе: ожидается функциональное значение — Структура с полем
         // Name (её собирает materializer). Из обычного BSL функцию значением не

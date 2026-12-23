@@ -4,6 +4,13 @@
     <ProjectReference Include="..\TypedBsl.Compiler\TypedBsl.Compiler.csproj" />
   </ItemGroup>
 
+  <!-- Тестовый фреймворк TypedBsl.Testing: исходники на TypedBSL вшиваются в CLI,
+       чтобы `typedbsl test` компилировал их тем же конвейером, что и проект. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\TypedBsl.Testing\Утверждения.tbsl" LogicalName="TypedBsl.Testing.Утверждения.tbsl" />
+    <EmbeddedResource Include="..\TypedBsl.Testing\Тесты.tbsl" LogicalName="TypedBsl.Testing.Тесты.tbsl" />
+  </ItemGroup>
+
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>

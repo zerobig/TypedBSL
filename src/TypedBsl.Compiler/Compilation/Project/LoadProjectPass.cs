@@ -205,7 +205,54 @@ public sealed class LoadProjectPass : IProjectPass
                 Target: entry.Target));
         }
 
+        AddSourceModules(context, diagnostics);
+
         return new ProjectPassResult(diagnostics);
+    }
+
+    /// <summary>
+    /// Модули, переданные текстом (а не файлом манифеста): для остальной
+    /// компиляции они — обычные модули проекта, но имени файла на диске у них
+    /// нет. Их разбор «чистый» — без control comment и атрибутов файла: имя и
+    /// вид задаёт тот, кто модуль передал.
+    /// </summary>
+    private static void AddSourceModules(ProjectContext context, List<Diagnostic> diagnostics)
+    {
+        foreach (var extra in context.SourceModules)
+        {
+            if (string.IsNullOrEmpty(extra.Name))
+            {
+                diagnostics.Add(Error("Модуль без имени: у модуля, переданного текстом, должно быть имя."));
+                continue;
+            }
+
+            if (context.ByName.TryGetValue(extra.Name, out var existing))
+            {
+                diagnostics.Add(Error(
+                    $"Имя модуля '{extra.Name}' уже занято ({existing.FilePath}): " +
+                    "переданный текстом модуль должен иметь своё имя."));
+                continue;
+            }
+
+            var parse = new BslParserService().Parse(extra.SourceText);
+            if (!parse.Success)
+            {
+                foreach (var err in parse.Errors)
+                    diagnostics.Add(Error($"Ошибка разбора в {extra.Name}: {err}"));
+                continue;
+            }
+
+            context.AddModule(new ModuleInfo(
+                Name: extra.Name,
+                FilePath: extra.Name + ".tbsl",
+                Kind: extra.Kind,
+                Ast: new AstBuilder().Build(parse.Tree) with { ModuleName = extra.Name },
+                ConfigPath: null,
+                SourceText: extra.SourceText,
+                External: false,
+                Target: null,
+                Lint: extra.Lint));
+        }
     }
 
     private static Diagnostic Error(string message)

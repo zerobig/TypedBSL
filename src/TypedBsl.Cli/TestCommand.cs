@@ -94,6 +94,18 @@ public static class TestCommand
             return 2;
         }
 
+        // Имена модулей фреймворка заняты: `lib` — плоский каталог, и модуль проекта
+        // с тем же именем затёр бы модуль фреймворка (а BSL зовёт модули по имени).
+        foreach (var entry in manifest.Modules)
+        {
+            if (!TestingFramework.IsFrameworkModule(entry.Name)) continue;
+            stderr.WriteLine(
+                $"Ошибка: имя модуля '{entry.Name}' занято тестовым фреймворком TypedBsl.Testing. " +
+                "Переименуйте модуль в typedbsl.json (модули фреймворка: " +
+                $"{string.Join(", ", TestingFramework.Modules.Select(m => m.Name))}).");
+            return 2;
+        }
+
         var manifestDir = Path.GetDirectoryName(manifestPath)!;
         var (scripts, scriptErrors) = OneScriptTestLayout.PlanScripts(manifest.Tests, manifestDir);
         if (scriptErrors.Count > 0)
@@ -112,9 +124,13 @@ public static class TestCommand
         }
 
         // Компиляция — тем же конвейером, что и --project: тесты проверяют ровно
-        // тот BSL, который попадёт в конфигурацию 1С.
+        // тот BSL, который попадёт в конфигурацию 1С. Тестовый фреймворк
+        // (Утверждения, Тесты) компилируется вместе с проектом: функциональные
+        // значения создаются в модулях проекта, а вызываются из раннера, поэтому
+        // диспетчер лямбд у них должен быть один — проекта.
         var result = new ProjectPipeline().Run(
-            manifestPath, isStrict: args.Strict, lint: args.Lint, timings: timings);
+            manifestPath, isStrict: args.Strict, lint: args.Lint, timings: timings,
+            sourceModules: TestingFramework.SourceModules());
 
         foreach (var d in result.Diagnostics)
             stderr.WriteLine(

@@ -59,10 +59,18 @@ public sealed class ProjectContext
     public string? MetadataDirectory { get; private set; }
     public void SetMetadataDirectory(string directory) => MetadataDirectory = directory;
 
-    public ProjectContext(bool isStrict, string manifestDirectory)
+    /// <summary>
+    /// Модули, переданные компилятору текстом (см. <see cref="SourceModule"/>):
+    /// их подключает <see cref="LoadProjectPass"/> после модулей манифеста.
+    /// </summary>
+    public IReadOnlyList<SourceModule> SourceModules { get; }
+
+    public ProjectContext(bool isStrict, string manifestDirectory,
+        IReadOnlyList<SourceModule>? sourceModules = null)
     {
         IsStrict = isStrict;
         ManifestDirectory = manifestDirectory;
+        SourceModules = sourceModules ?? Array.Empty<SourceModule>();
     }
 
     public void AddModule(ModuleInfo info)

@@ -1,6 +1,6 @@
 # 8. Функциональные значения
 
-Актуально на: **v0.6.0-beta**, ветка `experiment/language-projections` (R1 / P8-1).
+Актуально на: **v0.7.0-beta** (R1 / P8-1).
 
 ## Задача
 
@@ -196,5 +196,5 @@
 
 - [Глава 1. Конвейеры коллекций](01-collections.md) — лямбды inline и блочные
 - [Глава 6. Ограничения на практике](06-limitations.md)
-- [Ветка `experiment/language-projections`](../../language-projections.md) — R1
+- [Язык для библиотек схем](../../language-projections.md) — R1
 - [docs/limitations.md](../../limitations.md) — раздел «Функциональные значения (R1)»

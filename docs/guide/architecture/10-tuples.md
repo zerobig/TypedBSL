@@ -1,6 +1,6 @@
 # 10. Кортежи
 
-Актуально на: **v0.6.0-beta**, ветка `experiment/language-projections` (R3 / P8-3).
+Актуально на: **v0.7.0-beta** (R3 / P8-3).
 
 ## Задача
 
@@ -134,5 +134,5 @@ Record ОшибкаПроверки(Путь: Строка, Код: Строка
 
 - [Глава 1. Конвейеры коллекций](01-collections.md) — `Массив<T>`
 - [Глава 4. Generics](04-generics.md) — стирание типов в BSL
-- [Ветка `experiment/language-projections`](../../language-projections.md) — R3
+- [Язык для библиотек схем](../../language-projections.md) — R3
 - [docs/limitations.md](../../limitations.md) — раздел «Кортежи (R3)»

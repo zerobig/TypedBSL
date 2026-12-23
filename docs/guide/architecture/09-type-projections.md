@@ -1,6 +1,6 @@
 # 9. Проекции типов
 
-Актуально на: **v0.6.0-beta**, ветка `experiment/language-projections` (R2 / P8-2).
+Актуально на: **v0.7.0-beta** (R2 / P8-2).
 
 ## Задача
 
@@ -166,5 +166,5 @@ Record Анкета(Имя: Строка, Возраст: Число) Конец
 
 - [Глава 4. Generics](04-generics.md)
 - [Глава 3. Records и типизированные таблицы](03-records.md)
-- [Ветка `experiment/language-projections`](../../language-projections.md) — R2
+- [Язык для библиотек схем](../../language-projections.md) — R2
 - [docs/limitations.md](../../limitations.md) — раздел «Проекции типов (R2)»

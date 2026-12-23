@@ -1,6 +1,6 @@
 # 12. Литеральные типы
 
-Актуально на: **v0.6.0-beta**, ветка `experiment/language-projections` (R7 / P8-7).
+Актуально на: **v0.7.0-beta** (R7 / P8-7).
 
 ## Задача
 
@@ -157,5 +157,5 @@
 
 - [Глава 2. Union-типы и `Выбор`](02-unions.md)
 - [Глава 11. Именованные типы](11-named-types.md)
-- [Ветка `experiment/language-projections`](../../language-projections.md) — R7
+- [Язык для библиотек схем](../../language-projections.md) — R7
 - [docs/limitations.md](../../limitations.md) — раздел «Литеральные типы (R7)»

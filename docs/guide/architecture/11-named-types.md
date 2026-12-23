@@ -1,6 +1,6 @@
 # 11. Именованные типы
 
-Актуально на: **v0.6.0-beta**, ветка `experiment/language-projections` (R4 / P8-4).
+Актуально на: **v0.7.0-beta** (R4 / P8-4).
 
 ## Задача
 
@@ -142,5 +142,5 @@
 
 - [Глава 2. Union-типы и `Выбор`](02-unions.md) — сужение типа
 - [Глава 12. Литеральные типы](12-literal-types.md) — закрытые наборы значений
-- [Ветка `experiment/language-projections`](../../language-projections.md) — R4
+- [Язык для библиотек схем](../../language-projections.md) — R4
 - [docs/limitations.md](../../limitations.md) — раздел «Именованные типы (R4)»

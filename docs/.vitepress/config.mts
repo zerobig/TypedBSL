@@ -57,7 +57,7 @@ export default defineConfig({
           ],
         },
         {
-          text: 'Главы ветки experiment/language-projections',
+          text: 'Язык для библиотек схем (R1–R7)',
           items: [
             { text: '8. Функциональные значения', link: '/guide/architecture/08-first-class-functions' },
             { text: '9. Проекции типов', link: '/guide/architecture/09-type-projections' },
@@ -71,7 +71,7 @@ export default defineConfig({
           items: [
             { text: 'Playground', link: '/guide/playground' },
             { text: 'Ограничения', link: '/limitations' },
-            { text: 'Ветка: язык для библиотек схем', link: '/language-projections' },
+            { text: 'Язык для библиотек схем', link: '/language-projections' },
             { text: 'Backlog', link: '/backlog' },
             { text: 'Демо', link: '/demo/README' },
             { text: 'Release notes', link: '/release-notes/README' },
@@ -93,6 +93,7 @@ export default defineConfig({
           text: 'Release notes',
           items: [
             { text: 'Обзор', link: '/release-notes/README' },
+            { text: 'v0.7.0-beta (черновик)', link: '/release-notes/v0.7.0-beta' },
             { text: 'v0.6.0-beta', link: '/release-notes/v0.6.0-beta' },
             { text: 'v0.5.0-beta', link: '/release-notes/v0.5.0-beta' },
             { text: 'v0.4.0-beta', link: '/release-notes/v0.4.0-beta' },

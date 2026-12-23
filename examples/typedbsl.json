@@ -2,6 +2,7 @@
     "version": 1,
     "modules": [
         { "file": "common/Модели.tbsl",     "kind": "server-common", "name": "Модели" },
+        { "file": "common/Схемы.tbsl",      "kind": "server-common", "name": "Схемы" },
         { "file": "common/Коллекции.tbsl",  "kind": "server-common", "name": "Коллекции" },
         { "file": "common/Сотрудники.tbsl", "kind": "server-common", "name": "Сотрудники" },
         { "file": "common/Отчёты.tbsl",     "kind": "server-common", "name": "Отчёты" },

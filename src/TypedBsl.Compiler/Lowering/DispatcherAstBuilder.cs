@@ -68,7 +68,10 @@ internal static class DispatcherAstBuilder
                 new IdentifierExprAst(span, "СтрШаблон"),
                 new List<ExprAst?>
                 {
-                    StringLit(span, "Неизвестная лямбда: %1.%2"),
+                    StringLit(span,
+                        "Неизвестная лямбда: %1.%2. Она из другого TypedBSL-проекта " +
+                        "(у каждого проекта свой runtime-модуль-диспетчер) " +
+                        "или runtime-модуль устарел."),
                     modVar!,
                     new MemberAccessExprAst(span, lambdaVar, "Name"),
                 })

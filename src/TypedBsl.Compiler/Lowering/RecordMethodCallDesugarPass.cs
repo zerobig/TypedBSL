@@ -17,7 +17,7 @@ namespace TypedBsl.Compiler.Lowering;
 ///
 /// P2-5: вызов диспетчера лямбд адресуется по режиму сборки. В runtime-режиме
 /// общих модулей (DispatcherModuleName != null) —
-/// <c>__typedbsl_runtime_server.__typedbsl_invoke_&lt;N&gt;</c>: своего диспетчера у
+/// <c>__typedbsl_runtime_server_&lt;проект&gt;.__typedbsl_invoke_&lt;N&gt;</c>: своего диспетчера у
 /// модуля нет. В single-file / модуле формы — локальный диспетчер контекста
 /// (<c>__typedbsl_invoke_1</c>, <c>__typedbsl_invoke_1_client</c>, ...), где N —
 /// число аргументов вызова.

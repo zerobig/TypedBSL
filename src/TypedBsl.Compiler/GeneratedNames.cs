@@ -24,11 +24,58 @@ public static class GeneratedNames
     /// <summary>Префикс имён runtime-модулей: <c>__typedbsl_runtime_server</c> и т.д.</summary>
     public const string RuntimeModulePrefix = "__typedbsl_runtime_";
 
-    /// <summary>Имя серверного runtime-модуля-диспетчера.</summary>
+    /// <summary>Имя серверного runtime-модуля-диспетчера (базовое, без суффикса проекта).</summary>
     public const string ServerRuntimeModuleName = "__typedbsl_runtime_server";
 
-    /// <summary>Имя клиентского runtime-модуля-диспетчера.</summary>
+    /// <summary>Имя клиентского runtime-модуля-диспетчера (базовое, без суффикса проекта).</summary>
     public const string ClientRuntimeModuleName = "__typedbsl_runtime_client";
+
+    /// <summary>
+    /// Серверный runtime-модуль проекта: <c>__typedbsl_runtime_server_&lt;суффикс&gt;</c>
+    /// (<paramref name="projectSuffix"/> — см. <see cref="ProjectSuffix"/>).
+    /// Без суффикса — базовое имя.
+    ///
+    /// Суффикс нужен для слияния: проекты, скомпилированные отдельно (библиотека
+    /// и её потребитель), попадают в одну конфигурацию 1С, где имя общего модуля
+    /// одно на всех. С суффиксом у каждого проекта свой диспетчер, и файлы не
+    /// перезаписывают друг друга. Лямбда из чужого проекта адресату не видна —
+    /// это осознанная граница (см. правило <c>bsl-api-function-value</c>).
+    /// </summary>
+    public static string ServerRuntimeModule(string? projectSuffix)
+        => WithSuffix(ServerRuntimeModuleName, projectSuffix);
+
+    /// <summary>Клиентский runtime-модуль проекта (<c>__typedbsl_runtime_client_&lt;суффикс&gt;</c>).</summary>
+    public static string ClientRuntimeModule(string? projectSuffix)
+        => WithSuffix(ClientRuntimeModuleName, projectSuffix);
+
+    private static string WithSuffix(string baseName, string? projectSuffix)
+        => string.IsNullOrEmpty(projectSuffix) ? baseName : $"{baseName}_{projectSuffix}";
+
+    /// <summary>
+    /// Суффикс проекта для имён runtime-модулей: имя проекта (поле <c>name</c>
+    /// манифеста, а без него — имя каталога проекта) приводится к виду
+    /// идентификатора 1С. Буквы и цифры (включая кириллицу) и <c>_</c>
+    /// сохраняются, остальные символы схлопываются в одно <c>_</c>, по краям
+    /// подчёркивания срезаются. Пустая строка — пригодных символов нет.
+    /// </summary>
+    public static string ProjectSuffix(string? projectName)
+    {
+        if (string.IsNullOrWhiteSpace(projectName)) return "";
+        var sb = new System.Text.StringBuilder(projectName.Length);
+        foreach (var ch in projectName.Trim())
+        {
+            if (char.IsLetterOrDigit(ch) || ch == '_')
+            {
+                sb.Append(ch);
+            }
+            else if (sb.Length > 0 && sb[^1] != '_')
+            {
+                sb.Append('_');
+            }
+        }
+        while (sb.Length > 0 && sb[^1] == '_') sb.Length--;
+        return sb.ToString();
+    }
 
     // ── диспетчер лямбд ────────────────────────────────────────────────────
 

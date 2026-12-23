@@ -85,7 +85,7 @@ public sealed class ProjectPipeline
         // ─── Phase 3: runtime-модули ───
 
         var runtimes = Measure("Runtime-модули",
-            () => RuntimeModuleGenerator.Generate(ctx.Modules, finalAsts));
+            () => RuntimeModuleGenerator.Generate(ctx.Modules, finalAsts, ctx.RuntimeModuleSuffix));
 
         // ─── Phase 4: codegen ───
 
@@ -112,7 +112,7 @@ public sealed class ProjectPipeline
         {
             if (m.External) continue;
 
-            var dispatcher = DispatcherFor(m.Kind);
+            var dispatcher = DispatcherFor(m.Kind, ctx);
             var cg = Measure("Кодогенерация", () => new BslCodeGenerator().Generate(
                 finalAsts[m.Name],
                 emitDirectives: m.Kind.EmitsDirectives(),
@@ -135,10 +135,15 @@ public sealed class ProjectPipeline
 
     // ───────────── per-module ─────────────
 
-    private static string? DispatcherFor(ModuleKind kind) => kind switch
+    /// <summary>
+    /// Runtime-модуль-диспетчер этого проекта (с суффиксом проекта, см.
+    /// <see cref="ProjectContext.ServerRuntimeModule"/>). <c>null</c> — у модуля
+    /// локальный диспетчер (single-file-режим и модули форм).
+    /// </summary>
+    private static string? DispatcherFor(ModuleKind kind, ProjectContext project) => kind switch
     {
-        ModuleKind.ServerCommon => GeneratedNames.ServerRuntimeModuleName,
-        ModuleKind.ClientCommon => GeneratedNames.ClientRuntimeModuleName,
+        ModuleKind.ServerCommon => project.ServerRuntimeModule,
+        ModuleKind.ClientCommon => project.ClientRuntimeModule,
         _ => null,
     };
 
@@ -150,7 +155,7 @@ public sealed class ProjectPipeline
             module.Kind,
             sourceText: module.SourceText,
             project: project,
-            dispatcherModuleName: DispatcherFor(module.Kind));
+            dispatcherModuleName: DispatcherFor(module.Kind, project));
 
         // P4-16: тот же список, что и в однофайловом режиме. Отличия только в
         // окружении (ProjectContext приходит через PassContext), а control

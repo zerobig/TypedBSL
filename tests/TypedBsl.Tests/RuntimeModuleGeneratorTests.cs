@@ -104,7 +104,7 @@ public class RuntimeModuleGeneratorTests
         Assert.Contains("Если __mod = \"A\" Тогда", code);
         Assert.Contains("Если __lambda.Name = \"__typedbsl_lambda_A__0\" Тогда", code);
         Assert.Contains("Возврат A.__typedbsl_lambda_A__0(__a_0);", code);
-        Assert.Contains("СтрШаблон(\"Неизвестная лямбда: %1.%2\"", code);
+        Assert.Contains("СтрШаблон(\"Неизвестная лямбда: %1.%2.", code);
         // Нет директив
         Assert.DoesNotContain("&НаСервере", code);
         Assert.DoesNotContain("&НаКлиенте", code);

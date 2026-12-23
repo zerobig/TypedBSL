@@ -30,6 +30,18 @@ public sealed class ProjectManifest
     [JsonPropertyName("metadata")]
     public string? Metadata { get; set; }
 
+    /// <summary>
+    /// Необязательное имя проекта (например, имя библиотеки — <c>zod-1c</c>).
+    /// Из него собирается суффикс имён генерируемых runtime-модулей
+    /// (<c>__typedbsl_runtime_server_&lt;суффикс&gt;</c>, см.
+    /// <see cref="GeneratedNames.ServerRuntimeModule"/>): у каждого проекта свой
+    /// модуль-диспетчер, поэтому отдельно скомпилированные библиотека и её
+    /// потребитель не перезаписывают диспетчеры друг друга в одной конфигурации
+    /// 1С. Если поле не задано, суффиксом становится имя каталога манифеста.
+    /// </summary>
+    [JsonPropertyName("name")]
+    public string? Name { get; set; }
+
     [JsonPropertyName("modules")]
     public List<ModuleEntry> Modules { get; set; } = new();
 

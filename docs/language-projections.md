@@ -80,7 +80,7 @@ R5 — в [главе 3](guide/architecture/03-records.md).
 ```bsl
 Правила = __typedbsl_array_1(Схемы.БольшеНуля);
 ...
-ОшибкиПравила = __typedbsl_runtime_server.__typedbsl_invoke_1(Правило, Значение);
+ОшибкиПравила = __typedbsl_runtime_server_<проект>.__typedbsl_invoke_1(Правило, Значение);
 ```
 
 Работает: `Применить(Удвоить, 5)`, `Ф = Удвоить; Ф(5)`,

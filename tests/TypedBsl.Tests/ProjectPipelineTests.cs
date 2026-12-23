@@ -8,17 +8,35 @@ using TypedBsl.Compiler.Semantics.Analysis;
 
 public class ProjectPipelineTests
 {
+    /// <summary>Имя проекта в тестовых манифестах: суффикс имён runtime-модулей.</summary>
+    private const string ProjectName = "proj";
+
+    /// <summary>Серверный runtime-модуль проекта с суффиксом <see cref="ProjectName"/>.</summary>
+    private const string ServerRuntime = "__typedbsl_runtime_server_proj";
+
+    /// <summary>Клиентский runtime-модуль проекта с суффиксом <see cref="ProjectName"/>.</summary>
+    private const string ClientRuntime = "__typedbsl_runtime_client_proj";
+
     private sealed class TempProject : IDisposable
     {
         public string Root { get; }
         public string ManifestPath { get; }
 
-        public TempProject(string manifest)
+        /// <param name="manifest">JSON манифеста; <c>"name"</c> подставляется сам
+        /// (если <paramref name="projectName"/> не <c>null</c>), чтобы ожидания в
+        /// тестах не зависели от случайного имени временного каталога.</param>
+        /// <param name="projectName">Имя проекта; <c>null</c> — не писать поле
+        /// (тогда суффикс берётся из имени каталога).</param>
+        public TempProject(string manifest, string? projectName = ProjectName)
         {
             Root = Path.Combine(Path.GetTempPath(), "typedbsl-proj-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(Root);
             ManifestPath = Path.Combine(Root, "typedbsl.json");
-            File.WriteAllText(ManifestPath, manifest);
+            var json = projectName is null
+                ? manifest
+                : manifest.Replace("\"modules\"", $"\"name\": \"{projectName}\", \"modules\"",
+                    StringComparison.Ordinal);
+            File.WriteAllText(ManifestPath, json);
         }
 
         public void Write(string rel, string content)
@@ -62,7 +80,7 @@ public class ProjectPipelineTests
     public void CrossModule_Record_FieldFunction_Goes_Through_Runtime_Dispatcher()
     {
         // H.Ф(5) в модуле B: своего диспетчера у модуля нет, вызов уходит
-        // в общий runtime-модуль проекта (__typedbsl_runtime_server).
+        // в общий runtime-модуль проекта (__typedbsl_runtime_server_<проект>).
         using var p = new TempProject("""
         { "version": 1, "modules": [
             { "file": "A.tbsl", "name": "A", "kind": "server-common" },
@@ -86,8 +104,8 @@ public class ProjectPipelineTests
         var result = new ProjectPipeline().Run(p.ManifestPath, isStrict: true);
         Assert.False(result.HasErrors, string.Join("; ", result.Diagnostics));
         var b = result.Modules.First(m => m.Name == "B");
-        Assert.Contains("Возврат __typedbsl_runtime_server.__typedbsl_invoke_1(H.Ф, 5);", b.Code);
-        var runtime = result.Modules.First(m => m.Name == "__typedbsl_runtime_server");
+        Assert.Contains($"Возврат {ServerRuntime}.__typedbsl_invoke_1(H.Ф, 5);", b.Code);
+        var runtime = result.Modules.First(m => m.Name == ServerRuntime);
         Assert.Contains("__typedbsl_lambda_A__0", runtime.Code);
     }
 
@@ -580,7 +598,7 @@ public class ProjectPipelineTests
         Assert.False(result.HasErrors, string.Join("; ", result.Diagnostics));
 
         // Runtime-модуль сгенерирован и знает про B
-        var runtime = result.Modules.Single(m => m.Name == GeneratedNames.ServerRuntimeModuleName);
+        var runtime = result.Modules.Single(m => m.Name == ServerRuntime);
         Assert.Contains("Функция __typedbsl_invoke", runtime.Code);
         Assert.Contains("\"B\"", runtime.Code);
         Assert.Contains("B.__typedbsl_lambda_B__0", runtime.Code);
@@ -593,7 +611,7 @@ public class ProjectPipelineTests
 
         // A: тело HoF зовёт диспетчер (вот где runtime-обращение)
         var a = result.Modules.Single(m => m.Name == "A");
-        Assert.Contains("__typedbsl_runtime_server.__typedbsl_invoke_1(Ф, X)", a.Code);
+        Assert.Contains($"{ServerRuntime}.__typedbsl_invoke_1(Ф, X)", a.Code);
     }
 
     [Fact]
@@ -622,7 +640,7 @@ public class ProjectPipelineTests
         Assert.False(result.HasErrors, string.Join("; ", result.Diagnostics));
 
         var runtimes = result.Modules
-            .Where(m => m.Name == GeneratedNames.ServerRuntimeModuleName)
+            .Where(m => m.Name == ServerRuntime)
             .ToList();
         Assert.Single(runtimes);
         var rt = runtimes[0];
@@ -652,10 +670,8 @@ public class ProjectPipelineTests
         Assert.False(result.HasErrors, string.Join("; ", result.Diagnostics));
 
         // Runtime-модулей нет (форма — локальный диспетчер)
-        Assert.DoesNotContain(result.Modules,
-            m => m.Name == GeneratedNames.ServerRuntimeModuleName);
-        Assert.DoesNotContain(result.Modules,
-            m => m.Name == GeneratedNames.ClientRuntimeModuleName);
+        Assert.DoesNotContain(result.Modules, m => m.Name == ServerRuntime);
+        Assert.DoesNotContain(result.Modules, m => m.Name == ClientRuntime);
 
         // В модуле формы — локальный диспетчер
         var form = result.Modules.Single(m => m.Name == "ФормаЗаказа");

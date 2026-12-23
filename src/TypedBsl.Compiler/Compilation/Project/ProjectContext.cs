@@ -27,6 +27,22 @@ public sealed class ProjectContext
     /// <summary>Директория, где лежит <c>typedbsl.json</c>. Относительные пути в манифесте — от неё.</summary>
     public string ManifestDirectory { get; }
 
+    /// <summary>
+    /// Суффикс проекта для имён runtime-модулей
+    /// (см. <see cref="GeneratedNames.ProjectSuffix"/>). Задаётся
+    /// <see cref="LoadProjectPass"/>: поле <c>name</c> манифеста, а без него —
+    /// имя каталога манифеста. Пустая строка — без суффикса.
+    /// </summary>
+    public string RuntimeModuleSuffix { get; private set; } = "";
+
+    /// <summary>Серверный runtime-модуль этого проекта (с суффиксом проекта).</summary>
+    public string ServerRuntimeModule => GeneratedNames.ServerRuntimeModule(RuntimeModuleSuffix);
+
+    /// <summary>Клиентский runtime-модуль этого проекта (с суффиксом проекта).</summary>
+    public string ClientRuntimeModule => GeneratedNames.ClientRuntimeModule(RuntimeModuleSuffix);
+
+    public void SetRuntimeModuleSuffix(string suffix) => RuntimeModuleSuffix = suffix;
+
     public IReadOnlyList<ModuleInfo> Modules => _modules;
     public IReadOnlyDictionary<string, ModuleInfo> ByName => _byName;
 

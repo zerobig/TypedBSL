@@ -1,5 +1,6 @@
 {
     "version": 1,
+    "name": "examples",
     "modules": [
         { "file": "common/Модели.tbsl",     "kind": "server-common", "name": "Модели" },
         { "file": "common/Схемы.tbsl",      "kind": "server-common", "name": "Схемы" },

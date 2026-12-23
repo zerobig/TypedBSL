@@ -48,6 +48,31 @@ public sealed class LoadProjectPass : IProjectPass
             return new ProjectPassResult(diagnostics);
         }
 
+        // Имя проекта → суффикс имён runtime-модулей. Без суффикса два отдельно
+        // скомпилированных проекта (библиотека и её потребитель) в одной
+        // конфигурации 1С претендуют на один общий модуль-диспетчер.
+        if (!string.IsNullOrWhiteSpace(manifest.Name))
+        {
+            var explicitSuffix = GeneratedNames.ProjectSuffix(manifest.Name);
+            if (explicitSuffix.Length == 0)
+            {
+                diagnostics.Add(Error(
+                    $"Поле 'name' манифеста ('{manifest.Name}') не годится для имени " +
+                    "runtime-модуля: нужны буквы, цифры или '_'."));
+                return new ProjectPassResult(diagnostics);
+            }
+            context.SetRuntimeModuleSuffix(explicitSuffix);
+        }
+        else
+        {
+            // Явного имени нет — берём имя каталога проекта. Если два проекта лежат
+            // в каталогах-тёзках, суффиксы совпадут: в библиотеках имя лучше задать.
+            var directoryName = Path.GetFileName(
+                context.ManifestDirectory.TrimEnd(
+                    Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+            context.SetRuntimeModuleSuffix(GeneratedNames.ProjectSuffix(directoryName));
+        }
+
         if (!string.IsNullOrEmpty(manifest.Metadata))
         {
             // Путь относительный от каталога манифеста: выгрузка конфигурации часто

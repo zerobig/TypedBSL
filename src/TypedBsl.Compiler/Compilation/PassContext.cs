@@ -26,7 +26,9 @@ public sealed class PassContext
     /// Имя модуля-диспетчера. Не null — runtime-режим для текущего модуля:
     /// лямбды материализуются с префиксом имени модуля и Экспортом, диспетчер
     /// не генерируется локально, а живёт в указанном модуле.
-    /// Формат: "__typedbsl_runtime_server" / "__typedbsl_runtime_client".
+    /// Формат: "__typedbsl_runtime_server[&lt;суффикс проекта&gt;]" /
+    /// "__typedbsl_runtime_client[&lt;суффикс проекта&gt;]" (см.
+    /// <see cref="GeneratedNames.ServerRuntimeModule"/>).
     /// null — single-file или модуль формы, лямбды и диспетчер локальные.
     /// </summary>
     public string? DispatcherModuleName { get; }

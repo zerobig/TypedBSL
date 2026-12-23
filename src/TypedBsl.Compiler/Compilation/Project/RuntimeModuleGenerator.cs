@@ -26,12 +26,18 @@ namespace TypedBsl.Compiler.Compilation.Project;
 /// Генерируется только если есть хоть одна лямбда соответствующего контекста;
 /// арности — из лямбд (их число аргументов) и из вызовов диспетчера в готовых
 /// AST модулей (включая runtime-хелперы интринсиков).
+///
+/// Имя модуля — с суффиксом проекта (<paramref name="projectSuffix"/>):
+/// <c>__typedbsl_runtime_server_zod_1c</c>. Так диспетчеры двух отдельно
+/// скомпилированных проектов в одной конфигурации 1С не перезаписывают друг
+/// друга: таблица диспетчера знает лямбды только своего проекта.
 /// </summary>
 public static class RuntimeModuleGenerator
 {
     public static IReadOnlyList<RuntimeModuleAst> Generate(
         IReadOnlyList<ModuleInfo> modules,
-        IReadOnlyDictionary<string, ModuleAst> finalAsts)
+        IReadOnlyDictionary<string, ModuleAst> finalAsts,
+        string? projectSuffix = null)
     {
         var serverLambdas = new List<LambdaSig>();
         var clientLambdas = new List<LambdaSig>();
@@ -61,15 +67,17 @@ public static class RuntimeModuleGenerator
         var result = new List<RuntimeModuleAst>();
         if (serverLambdas.Count > 0)
         {
-            var ast = BuildDispatcherModule(GeneratedNames.ServerRuntimeModuleName, MethodContext.Server,
+            var name = GeneratedNames.ServerRuntimeModule(projectSuffix);
+            var ast = BuildDispatcherModule(name, MethodContext.Server,
                 serverLambdas, serverArities);
-            result.Add(new RuntimeModuleAst(GeneratedNames.ServerRuntimeModuleName, ModuleKind.ServerCommon, ast));
+            result.Add(new RuntimeModuleAst(name, ModuleKind.ServerCommon, ast));
         }
         if (clientLambdas.Count > 0)
         {
-            var ast = BuildDispatcherModule(GeneratedNames.ClientRuntimeModuleName, MethodContext.Client,
+            var name = GeneratedNames.ClientRuntimeModule(projectSuffix);
+            var ast = BuildDispatcherModule(name, MethodContext.Client,
                 clientLambdas, clientArities);
-            result.Add(new RuntimeModuleAst(GeneratedNames.ClientRuntimeModuleName, ModuleKind.ClientCommon, ast));
+            result.Add(new RuntimeModuleAst(name, ModuleKind.ClientCommon, ast));
         }
         return result;
     }

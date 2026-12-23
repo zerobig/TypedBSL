@@ -6,19 +6,14 @@ namespace TypedBsl.Compiler.Compilation.Project;
 
 /// <summary>
 /// Проверка, связанная с runtime-модулями: пользователь не должен объявлять
-/// модуль с именем <c>__typedbsl_runtime_server</c> / <c>__typedbsl_runtime_client</c>.
-/// Компилятор использует эти имена для собственных нужд (runtime-модули
-/// генерируются автоматически).
+/// модуль с именем из зарезервированного префикса <c>__typedbsl_runtime_</c>
+/// (<c>__typedbsl_runtime_server</c>, <c>__typedbsl_runtime_server_&lt;проект&gt;</c>,
+/// <c>__typedbsl_runtime_client…</c>). Компилятор использует эти имена для
+/// собственных нужд (runtime-модули генерируются автоматически).
 /// </summary>
 public sealed class ValidateRuntimePass : IProjectPass
 {
     public string Name => "Validate Runtime";
-
-    private static readonly HashSet<string> ReservedNames = new(StringComparer.OrdinalIgnoreCase)
-    {
-        GeneratedNames.ServerRuntimeModuleName,
-        GeneratedNames.ClientRuntimeModuleName,
-    };
 
     public ProjectPassResult Run(ProjectContext context)
     {
@@ -26,11 +21,12 @@ public sealed class ValidateRuntimePass : IProjectPass
 
         foreach (var m in context.Modules)
         {
-            if (ReservedNames.Contains(m.Name))
+            if (m.Name.StartsWith(GeneratedNames.RuntimeModulePrefix, StringComparison.OrdinalIgnoreCase))
             {
                 diagnostics.Add(new Diagnostic(
                     SourceSpan.None,
-                    $"Имя модуля '{m.Name}' зарезервировано за runtime. " +
+                    $"Имя модуля '{m.Name}' зарезервировано за runtime " +
+                    $"(префикс {GeneratedNames.RuntimeModulePrefix}). " +
                     "Переименуйте модуль в typedbsl.json.",
                     DiagnosticSeverity.Error));
             }

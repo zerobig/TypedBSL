@@ -212,7 +212,7 @@ if (parsed.ProjectPath is not null)
         Console.Error.WriteLine("Напоминание о развёртывании:");
         foreach (var rt in runtimeModules)
         {
-            var flags = rt.Name == GeneratedNames.ServerRuntimeModuleName
+            var flags = rt.Kind == ModuleKind.ServerCommon
                 ? "Сервер = Истина, ВнешнееСоединение = Истина"
                 : "Клиент (управляемое приложение) = Истина, ВнешнееСоединение = Истина";
             Console.Error.WriteLine(
@@ -220,6 +220,9 @@ if (parsed.ProjectPath is not null)
         }
         Console.Error.WriteLine(
             "  • Runtime-модули связываются автоматически — в пользовательские модули ничего добавлять не нужно.");
+        Console.Error.WriteLine(
+            "  • В имени runtime-модуля — суффикс проекта (поле 'name' в typedbsl.json или имя каталога): " +
+            "у библиотеки и её потребителя свои диспетчеры, в одной конфигурации они не конфликтуют.");
     }
 
     return Finish(0);

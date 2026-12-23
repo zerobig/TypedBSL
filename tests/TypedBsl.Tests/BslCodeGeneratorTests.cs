@@ -1,4 +1,5 @@
-﻿using System.Text;
+﻿using System.Globalization;
+using System.Text;
 using TypedBsl.Compiler;
 using TypedBsl.Compiler.Ast;
 using TypedBsl.Compiler.Codegen;
@@ -53,6 +54,27 @@ public class BslCodeGeneratorTests
         Assert.True(r.Success, string.Join("; ", r.Diagnostics));
         AssertContainsAll(r.Code, "Функция F(A)", "Возврат A;", "КонецФункции");
         Assert.DoesNotContain(": Число", r.Code);
+    }
+
+    [Fact]
+    public void Number_Literals_Use_Dot_Regardless_Of_Current_Culture()
+    {
+        // Найдено прогоном сгенерированного BSL в OneScript: ToString() без
+        // культуры печатал 0.05 как «0,05» в ru-RU, и BSL переставал
+        // разбираться (запятая — разделитель аргументов).
+        var culture = Thread.CurrentThread.CurrentCulture;
+        try
+        {
+            Thread.CurrentThread.CurrentCulture = new CultureInfo("ru-RU");
+            var r = Generate("Функция F(): Число Возврат 0.05; КонецФункции");
+            Assert.True(r.Success, string.Join("; ", r.Diagnostics));
+            AssertContainsAll(r.Code, "Возврат 0.05;");
+            Assert.DoesNotContain("0,05", r.Code);
+        }
+        finally
+        {
+            Thread.CurrentThread.CurrentCulture = culture;
+        }
     }
 
     [Fact]

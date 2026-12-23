@@ -92,7 +92,7 @@ v0.7.0-beta (функции-значения, проекции, кортежи, 
 | Протокол замеров M0 (что было сломано до работ) | `docs/experiments/language-features-m0-spike.md` |
 | Пункты P8-1…P8-7 с обоснованием | `docs/backlog.md`, раздел «P8» |
 | Ограничения и обходы | `docs/limitations.md`, разделы R1–R5, R7 |
-| Образец библиотеки схем | `examples/common/Схемы.tbsl`, `examples/forms/Форма.tbsl` |
+| Пример использования | `examples/common/Схемы.tbsl`, `examples/forms/Форма.tbsl` |
 | Тесты R1 | `tests/TypedBsl.Tests/FirstClassFunctionTests.cs` (+ `EscapeAnalysisTests.cs`) |
 | Тесты R2 | `tests/TypedBsl.Tests/TypeProjectionTests.cs` |
 | Тесты R3 | `tests/TypedBsl.Tests/TupleTests.cs` |

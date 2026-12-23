@@ -1,4 +1,4 @@
-# M0-спайк: чего не хватает языку для библиотек схем
+# M0-спайк: чего не хватает языку
 
 Ветка `experiment/language-projections`, база — `main` @ `4bd8cc1`.
 Инструмент: `TypedBsl.Cli <файл>.tbsl --strict` (кодогенерация и `--diagnostics-only`).

@@ -57,7 +57,7 @@ export default defineConfig({
           ],
         },
         {
-          text: 'Язык для библиотек схем (R1–R7)',
+          text: 'Новшества v0.7.0-beta (R1–R7)',
           items: [
             { text: '8. Функциональные значения', link: '/guide/architecture/08-first-class-functions' },
             { text: '9. Проекции типов', link: '/guide/architecture/09-type-projections' },

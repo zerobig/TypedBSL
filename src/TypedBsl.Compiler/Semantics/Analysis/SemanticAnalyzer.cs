@@ -1182,11 +1182,13 @@ public sealed partial class SemanticAnalyzer
         // R3: присваивание в переменную с типом-кортежем — литерал проверяется
         // поэлементно (как в аннотации `К: Кортеж<Число, Строка> = [1, "а"]`,
         // которую LetDesugar разворачивает в `Перем К: …; К = […];`).
-        var tupleTargetType = a.Target is IdentifierExprAst tupleTarget
-            ? (LookupDeclaredVariable(scope, tupleTarget.Name)
-                ?? LookupVariable(scope, tupleTarget.Name))?.Type
+        // R7: то же для `Массив<"a" | "b">` — литералы элементов не расширяются.
+        var targetDeclaredType = a.Target is IdentifierExprAst targetVar
+            ? (LookupDeclaredVariable(scope, targetVar.Name)
+                ?? LookupVariable(scope, targetVar.Name))?.Type
             : null;
-        var valueType = TypeOf(a.Value, scope, tupleTargetType is TupleType ? tupleTargetType : null);
+        var valueType = TypeOf(a.Value, scope,
+            targetDeclaredType is TupleType or ArrayType ? targetDeclaredType : null);
         // P4-25: цель присваивания — ПЕРЕМЕННАЯ; символ-функция модуля в этой
         // роли не участвует (`Р = Р(...)`: слева новая локальная переменная,
         // справа — вызов одноимённой функции).
@@ -1195,16 +1197,20 @@ public sealed partial class SemanticAnalyzer
 
         if (a.Target is IdentifierExprAst id && targetSymbol is null)
         {
+            // R7: `А = "pickup"` — переменная получает базу (Строка), а не
+            // литеральный тип: иначе следующее `А = "другое"` не прошло бы.
+            // Литеральный тип у переменной — только через аннотацию.
+            var declaredValue = LiteralType.Widen(valueType);
             // Одноимённая функция модуля не мешает объявить локальную переменную:
             // она её затеняет. А на верхнем уровне модуля затенять нечем —
             // переменная модуля и метод делят одно пространство имён.
-            if (!scope.TryDeclare(id.Name, valueType, SymbolKind.Variable))
+            if (!scope.TryDeclare(id.Name, declaredValue, SymbolKind.Variable))
             {
                 Error(id.Span,
                     $"Имя переменной '{id.Name}' совпадает с именем функции модуля.");
                 return null;
             }
-            _typeTable[id.Span] = valueType;  // hover на `Запрос` в `Запрос = Новый Запрос`
+            _typeTable[id.Span] = declaredValue;  // hover на `Запрос` в `Запрос = Новый Запрос`
             if (valueType is NamedType { QualifiedName: "Массив" })
                 RecordArrayVariableSpan(id.Name, id.Span);
             RecordTableHints(id.Name, a.Value, scope);
@@ -1236,11 +1242,17 @@ public sealed partial class SemanticAnalyzer
         // потеряли бы объявленный тип и проверки ниже стали бы permissive.
         if (a.Target is not IdentifierExprAst assignedName || valueType is UnknownType)
             return null;
-        if (scope.Lookup(assignedName.Name)?.Type is { } current && SameType(current, valueType))
+        // R7: сужение по присваиванию сохраняет литерал, только если переменная
+        // объявлена литеральным типом (`Вид: "pickup" | "delivery"`); для обычной
+        // Строки `Вид = "pickup"` сужает до Строки (как в TS).
+        var narrowedValue = LiteralType.IsLiteralish(targetType)
+            ? valueType
+            : LiteralType.Widen(valueType);
+        if (scope.Lookup(assignedName.Name)?.Type is { } current && SameType(current, narrowedValue))
             return null;
         return new Dictionary<string, Type>(StringComparer.OrdinalIgnoreCase)
         {
-            [assignedName.Name] = valueType,
+            [assignedName.Name] = narrowedValue,
         };
     }
 

@@ -143,7 +143,8 @@ public class GenericRecordTests
         КонецПроцедуры
         """);
         var diag = Assert.Single(errors);
-        Assert.Contains("Нельзя присвоить 'String' в поле 'First'", diag.Message);
+        // R7: значение — литерал `"строка"`, он и печатается в диагностике.
+        Assert.Contains("Нельзя присвоить '\"строка\"' в поле 'First'", diag.Message);
         Assert.Contains("'Number'", diag.Message);
     }
 

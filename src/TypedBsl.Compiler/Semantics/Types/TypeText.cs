@@ -38,6 +38,8 @@ public static class TypeText
         ArrayType a => $"Массив<{Format(a.Element, localModule)}>",
         TupleType tp => $"Кортеж<{string.Join(", ", tp.Elements.Select(e => Format(e, localModule)))}>",
         NamedTagType bp => $"ИменованныйТип<{Format(bp.Base, localModule)}, \"{bp.Tag}\">",
+        // R7: литеральный тип печатается как сам литерал: `"pickup"`.
+        LiteralType lit => $"\"{lit.Value}\"",
         MapType m => $"Соответствие<{Format(m.Key, localModule)}, {Format(m.Value, localModule)}>",
         // Схема таблицы — по имени Record'а (как и в ValueTableType.ToString):
         // `ТаблицаЗначений<Данные>`, а не с развёрнутым списком колонок.

@@ -85,6 +85,17 @@ public static class TypeCompat
         // кроме самого себя (record-равенство сработало выше) и Unknown.
         if (target is TypeVarType || value is TypeVarType) return false;
 
+        // R7: литеральный тип совместим со своей базой (значение "pickup"
+        // передаётся туда, где ждут Строку), но не наоборот: Строка в
+        // литеральный тип не идёт. Равные литералы отсеяны record-equality выше,
+        // разные — сюда и получают false.
+        if (target is LiteralType || value is LiteralType)
+        {
+            if (value is LiteralType litValue && target is not LiteralType)
+                return IsCompatible(target, litValue.Base);
+            return false;
+        }
+
         // P2-12b: TableType — номинальное равенство по Name (TS конкретного
         // объекта). Не совместим с NamedType("ТаблицаЗначений") — это другой
         // концепт (см. limitations.md).

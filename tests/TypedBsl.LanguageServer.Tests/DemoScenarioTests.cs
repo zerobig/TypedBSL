@@ -141,7 +141,7 @@ public class DemoScenarioTests
         var diag = Assert.Single(Diagnostics(h));
         Assert.Equal(BslSeverity.Error, diag.Severity);
         Assert.Equal(
-            "Нельзя присвоить 'String' в поле 'Население' типа 'Number'",
+            "Нельзя присвоить '\"много\"' в поле 'Население' типа 'Number'",
             diag.Message);
         Assert.Equal(34, diag.Span.Line);
     }

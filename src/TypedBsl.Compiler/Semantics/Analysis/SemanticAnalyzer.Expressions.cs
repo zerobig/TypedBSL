@@ -30,7 +30,7 @@ public sealed partial class SemanticAnalyzer
     private Type TypeOfCore(ExprAst expr, Scope scope, Type? expected = null)
         => expr switch
         {
-            LiteralExprAst lit => LiteralType(lit),
+            LiteralExprAst lit => TypeOfLiteral(lit),
             IdentifierExprAst id => ResolveIdentifierType(id, scope),
             MemberAccessExprAst m => TypeOfMemberAccess(m, scope),
             IndexAccessExprAst ix => TypeOfIndex(ix, scope),
@@ -43,15 +43,19 @@ public sealed partial class SemanticAnalyzer
             LambdaExprAst lam => TypeOfLambda(lam, scope, expected as FunctionType),
             WaitExprAst w => TypeOf(w.Operand, scope),
             ArrayLiteralExprAst arr => TypeOfArrayLiteral(arr, scope, expected),
-            StructLiteralExprAst s => TypeOfStructLiteral(s, scope),
+            StructLiteralExprAst s => TypeOfStructLiteral(s, scope, expected),
             _ => Type.Unknown,
         };
 
-    private static Type LiteralType(LiteralExprAst lit)
+    private static Type TypeOfLiteral(LiteralExprAst lit)
         => lit.Kind switch
         {
             LiteralKind.Number => Type.Number,
-            LiteralKind.String => Type.String,
+            // R7: строковый литерал — литеральный тип (`"pickup"`): совместим со
+            // Строкой и с одноимённым литеральным типом. Расширение до Строки —
+            // на границах вывода типов (LiteralType.Widen). Многострочные строки
+            // и конкатенации соседних литералов остаются Строкой.
+            LiteralKind.String => (Type?)LiteralType.FromLiteralSource(lit.Value) ?? Type.String,
             LiteralKind.Boolean => Type.Boolean,
             LiteralKind.Date => Type.Date,
             LiteralKind.Undefined => Type.Undefined,
@@ -171,7 +175,9 @@ public sealed partial class SemanticAnalyzer
         };
         if (elementArg is null) return;
 
-        var elementType = TypeOf(elementArg, scope);
+        // R7: `Arr.Добавить("abc")` — элемент получает Строку, а не литеральный
+        // тип: в нетипизированный массив кладут значения, а не литералы.
+        var elementType = LiteralType.Widen(TypeOf(elementArg, scope));
         if (elementType is UnknownType) return;
 
         _arrayElementHints[id.Name] = _arrayElementHints.TryGetValue(id.Name, out var existing)
@@ -635,6 +641,10 @@ public sealed partial class SemanticAnalyzer
         {
             target = EnrichWithMetadata(brandTarget.Base);
         }
+
+        // R7: литеральный тип прозрачен для доступа к членам — база (Строка).
+        if (target is LiteralType literalTarget)
+            target = EnrichWithMetadata(literalTarget.Base);
 
         if (target is TypeVarType tv)
         {

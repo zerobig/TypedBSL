@@ -77,15 +77,12 @@ public sealed class TypeRefResolver
                 kv => Resolve(kv.Value, typeVars, typeVarBounds),
                 StringComparer.Ordinal));
 
-        // P2-15g: строковый литерал — не тип; допустим только как имя поля в
-        // аргументах БезПолей/ТолькоПоля (там его разбирает DerivedRecords.Resolve).
+        // R7: строковый литерал в позиции типа — литеральный тип: `"pickup"`,
+        // `"pickup" | "delivery"`. Имя поля в аргументах БезПолей/ТолькоПоля и
+        // тег ИменованныйТип разбираются до рекурсии (DerivedRecords /
+        // TypeRefResolver.ResolveNamed), сюда литерал доходит только как тип.
         if (tref is StringLiteralTypeRef literal)
-        {
-            _report(literal.Span,
-                $"Строковый литерал '{literal.Value}' не является типом: он допустим только " +
-                $"как имя поля в {DerivedRecords.WithoutFields}/{DerivedRecords.OnlyFields}.");
-            return Type.Unknown;
-        }
+            return new LiteralType(literal.Value);
 
         if (tref is NamedTypeRef badq
             && badq.Name.Parts.Count > 1

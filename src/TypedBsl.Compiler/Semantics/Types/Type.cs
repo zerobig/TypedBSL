@@ -57,6 +57,8 @@ public static class TypeConversion
                     StringComparer.Ordinal)),
             UnionTypeRef u => UnionType.Normalize(
                 u.Alternatives.Select(FromRef).ToArray()),
+            // R7: строковый литерал в позиции типа — литеральный тип ("pickup").
+            StringLiteralTypeRef s => new LiteralType(s.Value),
             _ => Type.Unknown,
         };
 
@@ -84,6 +86,8 @@ public static class TypeConversion
                     StringComparer.Ordinal)),
             UnionTypeRef u => UnionType.Normalize(
                 u.Alternatives.Select(a => FromRefWithTypeVars(a, typeVars, typeVarBounds)).ToArray()),
+            // R7: строковый литерал в позиции типа — литеральный тип.
+            StringLiteralTypeRef s => new LiteralType(s.Value),
             _ => Type.Unknown,
         };
 

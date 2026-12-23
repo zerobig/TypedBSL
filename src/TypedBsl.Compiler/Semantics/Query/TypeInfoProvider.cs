@@ -759,6 +759,8 @@ public sealed partial class TypeInfoProvider
             case PrimitiveType { Kind: PrimitiveKind.Date }: return "Дата";
             case PrimitiveType { Kind: PrimitiveKind.Undefined }: return "Неопределено";
             case PrimitiveType { Kind: PrimitiveKind.Null }: return "Null";
+            // R7: литеральный тип показывается литералом: `"pickup"`.
+            case LiteralType lit: return $"\"{lit.Value}\"";
             case ArrayType at: return $"Массив<{TypeDisplayName(at.Element)}>";
             case MapType mt: return $"Соответствие<{TypeDisplayName(mt.Key)}, {TypeDisplayName(mt.Value)}>";
             case RecordType rt: return TypeText.RecordName(rt.Name, _module.ModuleName);

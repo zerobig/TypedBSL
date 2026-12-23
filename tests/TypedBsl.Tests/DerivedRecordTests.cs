@@ -431,16 +431,20 @@ public class DerivedRecordTests
     // ───────────── Прочие позиции типа ─────────────
 
     [Fact]
-    public void String_Literal_As_Type_Is_Error()
+    public void String_Literal_As_Type_Is_Literal_Type()
     {
+        // R7: строковый литерал в позиции типа — литеральный тип (`"А"`), а не
+        // ошибка: значение-литерал подходит, произвольная строка — нет.
         var diags = Analyze("""
 
         Процедура Тест(Х: "А")
+            Принять(Х);
+        КонецПроцедуры
+
+        Процедура Принять(Х: "А")
         КонецПроцедуры
         """);
-        var diag = Assert.Single(diags);
-        Assert.Equal(DiagnosticSeverity.Error, diag.Severity);
-        Assert.Contains("не является типом", diag.Message);
+        Assert.Empty(diags);
     }
 
     [Fact]

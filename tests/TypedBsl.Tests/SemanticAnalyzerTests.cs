@@ -66,7 +66,8 @@ public class SemanticAnalyzerTests
         var diags = Analyze("Перем X: Число; X = \"строка\";");
         var d = Assert.Single(diags);
         Assert.Contains("Нельзя присвоить", d.Message);
-        Assert.Contains("String", d.Message);
+        // R7: значение — литерал `"строка"` (ToString литерального типа).
+        Assert.Contains("\"строка\"", d.Message);
         Assert.Contains("Number", d.Message);
     }
 

@@ -1537,6 +1537,23 @@ public sealed partial class SemanticAnalyzer
         return (ft, names);
     }
 
+    /// <summary>
+    /// Объявление cross-module функции по имени: арность, признак
+    /// «функция/процедура» и контекст директивы. Нужно lowering'у: ссылка на
+    /// функцию чужого модуля в позиции значения (<c>Применить(А.Удвоить, 5)</c>,
+    /// <c>Ф = А.Удвоить</c>) превращается в лямбду-делегат
+    /// (<see cref="Lowering.FunctionReferencePass"/>). <c>null</c> — не
+    /// экспортирована, не найдена или модуль не загружен.
+    /// </summary>
+    public FuncDeclAst? ResolveCrossModuleFunction(string moduleName, string funcName)
+    {
+        if (_projectContext?.Symbols is null) return null;
+        if (!_projectContext.Symbols.IsExported(moduleName, funcName)) return null;
+        if (!_projectContext.ByName.TryGetValue(moduleName, out var m)) return null;
+        return m.Ast.Declarations.FirstOrDefault(
+            f => f.Name.Equals(funcName, StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <param name="code">P4-14d: код lint-правила (<see cref="LintRuleCodes"/>) —
     /// нужен управляющим комментариям <c>// typedbsl-lint-disable…</c>.
     /// <c>null</c> — обычная диагностика семантики (не подавляется).</param>

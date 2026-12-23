@@ -286,7 +286,11 @@ public class GenericNewTests
         КонецФункции
         """);
         Assert.Contains("ТЗ = Новый ТаблицаЗначений;", code);
-        Assert.DoesNotContain("<Данные>", code);
+        // В самом BSL generic-аргументов нет. В комментарии bsldoc тип сохранён
+        // текстом (`// Возвращаемое значение: ТаблицаЗначений<Данные>`) — его
+        // читает человек и EDT/BSL LS, но это не синтаксис.
+        var codeLines = code.Split('\n').Where(l => !l.TrimStart().StartsWith("//"));
+        Assert.DoesNotContain(codeLines, l => l.Contains("<Данные>"));
     }
 
     [Fact]

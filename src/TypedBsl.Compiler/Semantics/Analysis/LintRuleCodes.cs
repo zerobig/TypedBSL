@@ -55,6 +55,10 @@ public static class LintRuleCodes
     public const string MissingBsldoc = "missing-bsldoc";
     public const string InvalidBsldoc = "invalid-bsldoc";
 
+    // BSL-совместимость экспортного API — BslApiLint.cs (R1: функция-значение
+    // в сигнатуре экспортной функции из обычного BSL не вызывается)
+    public const string BslApiFunctionValue = "bsl-api-function-value";
+
     /// <summary>Все известные коды (порядок — как в docs/lint-rules.md).</summary>
     public static readonly IReadOnlyList<string> All = new[]
     {
@@ -93,6 +97,7 @@ public static class LintRuleCodes
         TooManyReturns,
         MissingBsldoc,
         InvalidBsldoc,
+        BslApiFunctionValue,
     };
 
     /// <summary>

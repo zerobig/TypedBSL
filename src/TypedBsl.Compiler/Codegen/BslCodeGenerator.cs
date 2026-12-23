@@ -26,11 +26,17 @@ public sealed class BslCodeGenerator
     private readonly HashSet<string> _generatedHelpers = new();
     private CommentAttachments _comments = CommentAttachments.Empty;
 
+    /// <param name="moduleNames">
+    /// Имена модулей проекта (манифест): <c>А.Удвоить</c> в теле inline-лямбды —
+    /// обращение к чужому модулю, а не свободная переменная (см.
+    /// <c>FreeVarCollector</c>). <c>null</c> — single-file режим, модулей нет.
+    /// </param>
     public CodegenResult Generate(
         ModuleAst module,
         bool emitDirectives = true,
         string? dispatcherModuleName = null,
-        CommentAttachments? comments = null)
+        CommentAttachments? comments = null,
+        IReadOnlyCollection<string>? moduleNames = null)
     {
         _diagnostics.Clear();
         _helpers.Clear();
@@ -45,6 +51,8 @@ public sealed class BslCodeGenerator
         _globalNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var v in module.Variables) _globalNames.Add(v.Name);
         foreach (var f in module.Declarations) _globalNames.Add(f.Name);
+        if (moduleNames is not null)
+            foreach (var n in moduleNames) _globalNames.Add(n);
 
         _recordNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         _recordQualifiedNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -116,6 +124,10 @@ public sealed class BslCodeGenerator
             body.AppendLine("// ============================================================");
             body.AppendLine("// Сгенерированные помощники");
             body.AppendLine("// ============================================================");
+            // Служебная область: в конфигураторе и автодополнении помощники
+            // (`__typedbsl_*`) не смешиваются с авторским API, а линтеры
+            // (bsl-language-server) не требуют для них «Программного интерфейса».
+            body.AppendLine("#Область СлужебныеПроцедурыИФункции");
         }
 
         // ─── Helper-функции из lowering-проходов (lambda/materialized/invoke).
@@ -145,6 +157,12 @@ public sealed class BslCodeGenerator
                 EmitWithComments(body, record.Span, 0,
                     () => EmitRecordHelperCore(body, record, ctx, qualifiedName));
             }
+        }
+
+        if (hasHelperBlock)
+        {
+            body.AppendLine();
+            body.AppendLine("#КонецОбласти");
         }
 
         var sb = new StringBuilder();
@@ -194,6 +212,12 @@ public sealed class BslCodeGenerator
     {
         // Preprocessors НЕ эмитятся здесь — они уже в общем списке Generate
         // (отсортированы по Span.Line вместе с functions и top-level statements).
+
+        // bsldoc-типы из аннотаций TypedBSL: после компиляции типы иначе теряются,
+        // а текст комментария читают и человек (обычный BSL), и EDT/BSL LS, и
+        // `--gen-extern` (см. BslDocTypeRenderer).
+        if (f.IsExport && !f.Name.StartsWith(GeneratedNames.Prefix, StringComparison.Ordinal))
+            EmitBsldocTypes(sb, f);
 
         var ctxDirective = f.Context.Directive();
         if (_emitDirectives && ctxDirective is not null) sb.AppendLine(ctxDirective);
@@ -986,6 +1010,65 @@ public sealed class BslCodeGenerator
         h.AppendLine("КонецФункции");
         _helpers.Add(h.ToString());
         return key;
+    }
+
+    /// <summary>
+    /// bsldoc-типы из аннотаций TypedBSL (std453) над сигнатурой экспортной
+    /// функции:
+    /// <code>
+    /// // Параметры:
+    /// //   Значение - Число
+    /// // Возвращаемое значение:
+    /// //   Массив из Строка
+    /// </code>
+    /// Типы исчезают в BSL, но текст комментария остаётся: его видит программист
+    /// обычного BSL, подхватывают EDT / BSL Language Server, и его же читает
+    /// <c>--gen-extern</c>. Если автор уже описал секции в своём комментарии —
+    /// не дублируем. Служебные <c>__typedbsl_*</c> пропускаются (не авторский API).
+    /// </summary>
+    private void EmitBsldocTypes(StringBuilder sb, FuncDeclAst f)
+    {
+        if (HasAuthorBsldocSections(f)) return;
+
+        var paramLines = new List<string>();
+        foreach (var p in f.Params)
+        {
+            var text = Extern.BslDocTypeRenderer.Render(p.Type);
+            if (text is not null) paramLines.Add($"//   {p.Name} - {text}");
+        }
+
+        var returnText = f.IsFunction ? Extern.BslDocTypeRenderer.Render(f.ReturnType) : null;
+        if (paramLines.Count == 0 && returnText is null) return;
+
+        if (paramLines.Count > 0)
+        {
+            sb.AppendLine("// Параметры:");
+            foreach (var line in paramLines) sb.AppendLine(line);
+        }
+
+        if (returnText is not null)
+        {
+            sb.AppendLine("// Возвращаемое значение:");
+            sb.AppendLine($"//   {returnText}");
+        }
+    }
+
+    /// <summary>Автор уже написал секции bsldoc («Параметры:» / «Возвращаемое значение:»)?</summary>
+    private bool HasAuthorBsldocSections(FuncDeclAst f)
+    {
+        foreach (var cm in _comments.At(f.Span))
+        {
+            if (cm.Placement is not (CommentPlacement.LeadingDeclaration
+                or CommentPlacement.LeadingStatement))
+                continue;
+            var text = cm.Text;
+            if (text.Contains("Параметры", StringComparison.OrdinalIgnoreCase)
+                || text.Contains("Parameters", StringComparison.OrdinalIgnoreCase)
+                || text.Contains("Возвращаемое значение", StringComparison.OrdinalIgnoreCase)
+                || text.Contains("Returns", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
     }
 
     private void EmitWithComments(

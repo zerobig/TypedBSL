@@ -73,5 +73,12 @@ public sealed class ProjectContext
     /// </summary>
     public bool IsKnownModuleName(string name) => _knownModuleNames.Contains(name);
 
+    /// <summary>
+    /// Все имена модулей из манифеста (включая не загрузившиеся). Нужны
+    /// lowering'у и кодогенерации: имя модуля в выражении (<c>А.Удвоить</c>) —
+    /// не переменная и не захват лямбды.
+    /// </summary>
+    public IReadOnlySet<string> KnownModuleNames => _knownModuleNames;
+
     public void SetSymbols(ProjectSymbolTable symbols) => Symbols = symbols;
 }

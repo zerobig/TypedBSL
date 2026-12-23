@@ -615,6 +615,31 @@ public sealed partial class SemanticAnalyzer
             return Type.Unknown;
         }
 
+        // Ссылка на член чужого модуля в позиции значения: `Применить(А.Удвоить, 5)`,
+        // `Ф = А.Удвоить`, `[А.Удвоить]`, `ДляКаждого ... [А.Проверить]`. Возвращаем
+        // сигнатуру функции, чтобы аргумент проверился по типу; lowering превратит
+        // ссылку в лямбду-делегат (FunctionReferencePass). Record здесь — не
+        // значение: создаётся только через `Новый`.
+        if (m.Target is IdentifierExprAst modRef && IsProjectModuleName(modRef.Name, scope))
+        {
+            if (ResolveModuleMembers(modRef.Name) is { } members
+                && members.TryGetValue(m.Member, out var memberType))
+            {
+                if (memberType is FunctionType memberFn) return memberFn;
+                TypeErrorOrWarn(MemberSpan(m),
+                    $"'{modRef.Name}.{m.Member}' — это тип (Record), а не функция: " +
+                    $"значение создаётся через 'Новый {modRef.Name}.{m.Member}(...)'.");
+                return Type.Unknown;
+            }
+
+            // Модуль известен из манифеста, но не загрузился (ошибка разбора):
+            // в symbol table его нет — ошибка принадлежит самому модулю (P2-13).
+            if (_projectContext?.ByName.ContainsKey(modRef.Name) == true)
+                Error(MemberSpan(m),
+                    $"Функция '{m.Member}' в модуле '{modRef.Name}' не экспортная.");
+            return Type.Unknown;
+        }
+
         var target = TypeOf(m.Target, scope);
 
         // P2-8: колонка строки таблицы значений, известная из

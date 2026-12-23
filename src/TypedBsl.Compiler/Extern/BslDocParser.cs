@@ -15,12 +15,17 @@ public static class BslDocParser
     public static BslDoc Extract(string[] sourceLines, int functionLine)
     {
         // Собираем подряд идущие //-комментарии над функцией (functionLine — 1-based).
+        // Директивы компиляции (`&НаСервере`) и препроцессор (`#Область`) блок не
+        // разрывают — как в BsldocLint.SourceIndex.DocBlockAbove: в сгенерированном
+        // модуле формы/одиночном файле комментарий закономерно стоит ВЫШЕ директивы.
         var commentLines = new List<string>();
         for (int i = functionLine - 2; i >= 0; i--)
         {
             var line = sourceLines[i];
-            if (line.TrimStart().StartsWith("//"))
-                commentLines.Insert(0, line.Trim());
+            var trimmed = line.Trim();
+            if (trimmed.StartsWith('&') || trimmed.StartsWith('#')) continue;
+            if (trimmed.StartsWith("//"))
+                commentLines.Insert(0, trimmed);
             else
                 break;
         }

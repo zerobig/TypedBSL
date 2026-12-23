@@ -18,7 +18,9 @@ public sealed class LambdaMaterializerPass : ILoweringPass
             ?? throw new InvalidOperationException(
                 "LambdaMaterializerPass requires LambdaClassification. " +
                 "Ensure EscapeAnalysisPass runs before.");
-        var materializer = new LambdaMaterializer(module, classification, context.DispatcherModuleName);
+        var materializer = new LambdaMaterializer(
+            module, classification, context.DispatcherModuleName,
+            extraGlobals: context.Project?.KnownModuleNames);
         var result = materializer.Run();
         // Таблица лямбд нужна DispatcherEmitPass (генерирует диспетчеры позже —
         // после RewriteHoFBodies, когда известны все арности вызовов).
@@ -72,7 +74,8 @@ internal sealed class LambdaMaterializer
     public LambdaMaterializer(
         ModuleAst module,
         LambdaClassification classification,
-        string? dispatcherModuleName)
+        string? dispatcherModuleName,
+        IReadOnlyCollection<string>? extraGlobals = null)
     {
         _module = module;
         _classification = classification;
@@ -88,6 +91,10 @@ internal sealed class LambdaMaterializer
 
         foreach (var v in module.Variables) _globalNames.Add(v.Name);
         foreach (var f in module.Declarations) _globalNames.Add(f.Name);
+        // Имена модулей проекта: `А.Удвоить` внутри лямбды — не захват, а
+        // обращение к чужому модулю (делегат ссылки на функцию).
+        if (extraGlobals is not null)
+            foreach (var name in extraGlobals) _globalNames.Add(name);
     }
 
     public PassResult Run()

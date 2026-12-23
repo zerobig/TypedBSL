@@ -48,6 +48,11 @@ internal static class DispatcherAstBuilder
 
         var runtimeStyle = lambdas.Any(l => l.ModuleName is not null);
         IdentifierExprAst? modVar = null;
+        // Guard на входе: ожидается функциональное значение — Структура с полем
+        // Name (её собирает materializer). Из обычного BSL функцию значением не
+        // передать, а без проверки 1С падает невнятным «Поле объекта не
+        // обнаружено (Name)».
+        stmts.Add(BuildLambdaGuard(span, lambdaVar, runtimeStyle));
         if (runtimeStyle)
         {
             modVar = new IdentifierExprAst(span, "__mod");
@@ -99,6 +104,52 @@ internal static class DispatcherAstBuilder
     }
 
     // ───────────── branches ─────────────
+
+    /// <summary>
+    /// <c>Если ТипЗнч(__lambda) &lt;&gt; Тип("Структура") Или НЕ __lambda.Свойство("Name") … Тогда
+    /// ВызватьИсключение … КонецЕсли;</c> — понятная ошибка вместо падения 1С на
+    /// обращении к полю не-структуры. В runtime-режиме проверяется и <c>Module</c>.
+    /// </summary>
+    private static IfStmtAst BuildLambdaGuard(
+        SourceSpan span, IdentifierExprAst lambdaVar, bool runtimeStyle)
+    {
+        ExprAst typeOfLambda = new CallExprAst(span,
+            new IdentifierExprAst(span, "ТипЗнч"), new List<ExprAst?> { lambdaVar });
+
+        ExprAst condition = new BinaryExprAst(span,
+            typeOfLambda,
+            BinaryOp.Neq,
+            new CallExprAst(span, new IdentifierExprAst(span, "Тип"),
+                new List<ExprAst?> { StringLit(span, "Структура") }));
+
+        condition = new BinaryExprAst(span, condition, BinaryOp.Or,
+            NotHasProperty(span, lambdaVar, "Name"));
+        if (runtimeStyle)
+            condition = new BinaryExprAst(span, condition, BinaryOp.Or,
+                NotHasProperty(span, lambdaVar, "Module"));
+
+        var message = new CallExprAst(span,
+            new IdentifierExprAst(span, "СтрШаблон"),
+            new List<ExprAst?>
+            {
+                StringLit(span,
+                    "Ожидается функциональное значение TypedBSL (Структура с полем Name), "
+                    + "получено %1. Из обычного BSL функцию как значение не передают — "
+                    + "вызывайте функцию модуля напрямую, а не через диспетчер."),
+                typeOfLambda,
+            });
+
+        return new IfStmtAst(span, condition,
+            new BlockStmtAst(span, new StmtAst[] { new RaiseStmtAst(span, message) }),
+            Array.Empty<(ExprAst, BlockStmtAst)>(), ElseBody: null);
+    }
+
+    private static ExprAst NotHasProperty(
+        SourceSpan span, IdentifierExprAst lambdaVar, string property)
+        => new UnaryExprAst(span, UnaryOp.Not,
+            new CallExprAst(span,
+                new MemberAccessExprAst(span, lambdaVar, "Свойство"),
+                new List<ExprAst?> { StringLit(span, property) }));
 
     private static IfStmtAst? BuildBranches(
         SourceSpan span,

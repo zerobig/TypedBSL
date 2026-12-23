@@ -2,6 +2,7 @@ using TypedBsl.Compiler.Ast;
 using TypedBsl.Compiler.Codegen;
 using TypedBsl.Compiler.Compilation;
 using TypedBsl.Compiler.Compilation.Passes;
+using TypedBsl.Compiler.Compilation.Project;
 using TypedBsl.Compiler.Semantics;
 using TypedBsl.Compiler.Semantics.Analysis;
 using TypedBsl.Compiler.Semantics.Query;
@@ -11,10 +12,12 @@ namespace TypedBsl.Compiler.Lowering;
 /// <summary>
 /// R1 (first-class functions): ссылка на функцию модуля в позиции значения —
 /// <c>Применить(Удвоить, 5)</c>, <c>Обработчик = Удвоить;</c>,
-/// <c>Массив = [Удвоить];</c>.
+/// <c>Массив = [Удвоить];</c>. То же для функции чужого модуля:
+/// <c>Применить(А.Удвоить, 5)</c> (модуль — из манифеста проекта).
 ///
 /// В BSL функция не является значением: имя функции допустимо только в позиции
-/// вызова. Поэтому ссылка заменяется на escape-лямбду-делегат
+/// вызова (квалифицированное <c>А.Удвоить</c> без скобок 1С трактует как вызов
+/// без параметров). Поэтому ссылка заменяется на escape-лямбду-делегат
 /// <c>(a0, a1) => Удвоить(a0, a1)</c>, которая дальше проходит штатный конвейер
 /// <c>LambdaMaterializer</c> → <c>Структура("Name", "__typedbsl_lambda_N")</c> и
 /// ветка в диспетчере <c>__typedbsl_invoke</c>. Классификации у новой лямбды нет
@@ -27,16 +30,28 @@ public sealed class FunctionReferencePass : ILoweringPass
     public string Name => "Function References";
 
     public PassResult Run(ModuleAst module, PassContext context)
-        => new FunctionReferenceRewriter(module).Run();
+        => new FunctionReferenceRewriter(module, context).Run();
 }
 
 internal sealed class FunctionReferenceRewriter
 {
     private readonly ModuleAst _module;
+    private readonly ProjectContext? _project;
+    private readonly SemanticAnalyzer? _analyzer;
+    /// <summary>Диспетчер лямбд локальный (single-file / форма), а не общий runtime-модуль.</summary>
+    private readonly bool _localDispatcher;
+    /// <summary>Глубина погружения в аргументы cross-module вызова.</summary>
+    private int _inCrossModuleArgs;
     private readonly Dictionary<string, FuncDeclAst> _funcs = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<Diagnostic> _diagnostics = new();
 
-    public FunctionReferenceRewriter(ModuleAst module) => _module = module;
+    public FunctionReferenceRewriter(ModuleAst module, PassContext context)
+    {
+        _module = module;
+        _project = context.Project;
+        _analyzer = context.Get<SemanticAnalyzer>();
+        _localDispatcher = context.DispatcherModuleName is null;
+    }
 
     public PassResult Run()
     {
@@ -212,7 +227,12 @@ internal sealed class FunctionReferenceRewriter
                 return TryMakeReference(id, locals, ctx);
 
             case MemberAccessExprAst m:
-                // `Модуль.Функция`, `Объект.Поле`, `Точка.Метод` — база не значение.
+                // `Модуль.Функция` в позиции значения — ссылка на функцию чужого
+                // модуля: `Применить(А.Удвоить, 5)`. BSL значением её не выражает.
+                if (m.Target is IdentifierExprAst moduleId
+                    && TryMakeCrossModuleReference(m, moduleId, locals, ctx) is { } qualified)
+                    return qualified;
+                // `Объект.Поле`, `Точка.Метод` — база не значение.
                 return m.Target is IdentifierExprAst
                     ? m
                     : m with { Target = RewriteExpr(m.Target, locals, ctx) };
@@ -226,11 +246,20 @@ internal sealed class FunctionReferenceRewriter
 
             case CallExprAst c:
                 {
+                    // Аргументы cross-module вызова: ссылка на функцию внутри них
+                    // уходит в чужой модуль (см. TryMakeCrossModuleReference).
+                    var crossModuleCall = c.Target is MemberAccessExprAst cm
+                        && cm.Target is IdentifierExprAst cmId
+                        && IsCrossModuleName(cmId.Name, locals);
+                    if (crossModuleCall) _inCrossModuleArgs++;
                     var newArgs = new List<ExprAst?>(c.Arguments.Count);
                     foreach (var a in c.Arguments)
                         newArgs.Add(a is null ? null : RewriteExpr(a, locals, ctx));
-                    // Имя функции в позиции цели вызова — обычный вызов, не ссылка.
+                    if (crossModuleCall) _inCrossModuleArgs--;
+                    // Имя функции в позиции цели вызова — обычный вызов, не ссылка
+                    // (`Удвоить(...)`, `А.Удвоить(...)`).
                     var newTarget = c.Target is IdentifierExprAst
+                        or MemberAccessExprAst { Target: IdentifierExprAst }
                         ? c.Target
                         : RewriteExpr(c.Target, locals, ctx);
                     return c with { Target = newTarget, Arguments = newArgs };
@@ -353,20 +382,114 @@ internal sealed class FunctionReferenceRewriter
             return id;
         }
 
-        // Делегат: `(a0, a1) => Удвоить(a0, a1)`. Имена параметров — те же, что
-        // подставит LambdaMaterializer (__a_N): промежуточный AST не вводит
-        // новых сущностей.
-        var parameters = new List<ParamAst>(fn.Params.Count);
-        var args = new List<ExprAst?>(fn.Params.Count);
-        for (int i = 0; i < fn.Params.Count; i++)
+        return MakeDelegate(id.Span, new IdentifierExprAst(id.Span, fn.Name), fn.Params.Count);
+    }
+
+    /// <summary>
+    /// Ссылка на функцию чужого модуля в позиции значения: <c>Применить(А.Удвоить, 5)</c>,
+    /// <c>Ф = А.Удвоить</c>, <c>[А.Удвоить]</c>.
+    ///
+    /// В BSL квалифицированное имя значением быть не может: <c>А.Удвоить</c> без
+    /// скобок 1С трактует как вызов без параметров. Поэтому, как и для своего
+    /// имени (<see cref="TryMakeReference"/>), ссылка становится лямбдой-делегатом
+    /// <c>(__a_0, …) => А.Удвоить(__a_0, …)</c> и дальше идёт общим конвейером
+    /// <c>LambdaMaterializer</c>.
+    ///
+    /// <c>null</c> — не наш случай: имя затенено переменной, имя не из манифеста
+    /// проекта, либо ссылка уже разрешена в ошибку.
+    /// </summary>
+    private ExprAst? TryMakeCrossModuleReference(
+        MemberAccessExprAst m, IdentifierExprAst moduleId, HashSet<string> locals, MethodContext ctx)
+    {
+        var moduleName = moduleId.Name;
+        if (!IsCrossModuleName(moduleName, locals)) return null;
+
+        var fn = _analyzer?.ResolveCrossModuleFunction(moduleName, m.Member);
+        if (fn is null)
         {
-            var name = $"{GeneratedNames.ArgParamPrefix}{i}";
-            parameters.Add(new ParamAst(id.Span, name, null, null, ByVal: false));
-            args.Add(new IdentifierExprAst(id.Span, name));
+            // Модуль из манифеста, но экспортной функции с таким именем нет.
+            // Семантика в позиции значения об этом молчит (TypeOfMemberAccess
+            // даёт Unknown) — сообщаем здесь, иначе в BSL уйдёт `А.Удвоить`,
+            // что 1С выполнит как вызов без параметров.
+            if (_project?.ByName.ContainsKey(moduleName) != true) return null;
+            _diagnostics.Add(new Diagnostic(m.Span,
+                $"Ссылка на функцию '{moduleName}.{m.Member}' не поддерживается: " +
+                $"в модуле '{moduleName}' нет экспортной функции с таким именем.",
+                DiagnosticSeverity.Error));
+            return null;
         }
 
-        var call = new CallExprAst(id.Span, new IdentifierExprAst(id.Span, fn.Name), args);
-        return new LambdaExprAst(id.Span, parameters, call);
+        if (!fn.IsFunction)
+        {
+            _diagnostics.Add(new Diagnostic(m.Span,
+                $"Процедуру '{moduleName}.{fn.Name}' нельзя использовать как значение — нужна функция.",
+                DiagnosticSeverity.Error));
+            return null;
+        }
+
+        if (fn.Context != MethodContext.Unknown
+            && ctx != MethodContext.Unknown
+            && fn.Context != ctx)
+        {
+            _diagnostics.Add(new Diagnostic(m.Span,
+                $"Ссылка на функцию '{moduleName}.{fn.Name}' ({DirectiveName(fn.Context)}) из контекста " +
+                $"{DirectiveName(ctx)} не поддерживается: вызов через диспетчер возможен " +
+                "только внутри одного контекста.",
+                DiagnosticSeverity.Error));
+            return null;
+        }
+
+        // Делегат материализуется в текущем модуле. Если он уходит в чужой модуль
+        // (аргумент cross-module вызова), а диспетчер локальный (форма /
+        // одиночный файл), чужой модуль вызовет свой диспетчер и лямбду не
+        // найдёт — та же граница, что семантика проверяет для явных лямбд.
+        if (_inCrossModuleArgs > 0 && _localDispatcher)
+        {
+            _diagnostics.Add(new Diagnostic(m.Span,
+                $"Межмодульная функция высшего порядка со ссылкой на функцию " +
+                $"'{moduleName}.{fn.Name}' пока не поддерживается: лямбда-делегат " +
+                "материализуется в текущем модуле, а его диспетчер локальный. " +
+                "Перенесите вызов в общий модуль.",
+                DiagnosticSeverity.Error));
+            return null;
+        }
+
+        var target = new MemberAccessExprAst(
+            m.Span, new IdentifierExprAst(moduleId.Span, moduleName), fn.Name);
+        return MakeDelegate(m.Span, target, fn.Params.Count);
+    }
+
+    /// <summary>
+    /// Имя — модуль проекта (манифест / <c>.d.tbsl</c>), не затенённый локальной
+    /// переменной или переменной модуля. Импортов в языке нет (см.
+    /// <c>SemanticAnalyzer.IsProjectModuleName</c>).
+    /// </summary>
+    private bool IsCrossModuleName(string name, HashSet<string> locals)
+    {
+        if (locals.Contains(name)) return false;
+        if (_module.Variables.Any(v => v.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+            return false;
+        return _project?.IsKnownModuleName(name) == true;
+    }
+
+    /// <summary>
+    /// Лямбда-делегат <c>(__a_0, __a_1) => target(__a_0, __a_1)</c>. Имена
+    /// параметров — те же, что подставит <c>LambdaMaterializer</c>
+    /// (<see cref="GeneratedNames.ArgParamPrefix"/>): промежуточный AST не вводит
+    /// новых сущностей.
+    /// </summary>
+    private static LambdaExprAst MakeDelegate(SourceSpan span, ExprAst target, int paramCount)
+    {
+        var parameters = new List<ParamAst>(paramCount);
+        var args = new List<ExprAst?>(paramCount);
+        for (int i = 0; i < paramCount; i++)
+        {
+            var name = $"{GeneratedNames.ArgParamPrefix}{i}";
+            parameters.Add(new ParamAst(span, name, null, null, ByVal: false));
+            args.Add(new IdentifierExprAst(span, name));
+        }
+
+        return new LambdaExprAst(span, parameters, new CallExprAst(span, target, args));
     }
 
     private static string DirectiveName(MethodContext ctx)

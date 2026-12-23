@@ -119,7 +119,8 @@ public sealed class ProjectPipeline
                 dispatcherModuleName: dispatcher,
                 comments: moduleComments.TryGetValue(m.Name, out var c)
                     ? c
-                    : CommentAttachments.Empty));
+                    : CommentAttachments.Empty,
+                moduleNames: ctx.KnownModuleNames));
             allDiags.AddRange(cg.Diagnostics);
             if (HasErrors(cg.Diagnostics))
                 return new ProjectPipelineResult(compiled, allDiags);

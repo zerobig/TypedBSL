@@ -87,9 +87,15 @@ public static class GeneratedNames
     public static string RecordHelperName(string recordName, string contextSuffix)
         => $"{RecordPrefix}{recordName}{contextSuffix}";
 
-    /// <summary><c>__typedbsl_record_Point_Sum</c> — helper метода record'а.</summary>
-    public static string RecordMethodHelperName(string recordName, string methodName)
-        => $"{RecordPrefix}{recordName}_{methodName}";
+    /// <summary>
+    /// <c>__typedbsl_record_Point_Sum</c> — helper метода record'а.
+    /// <paramref name="contextSuffix"/> — контекстный вариант
+    /// (<c>_client</c>), как у helper'ов конструктора
+    /// (<see cref="RecordHelperName"/>).
+    /// </summary>
+    public static string RecordMethodHelperName(
+        string recordName, string methodName, string contextSuffix = "")
+        => $"{RecordPrefix}{recordName}_{methodName}{contextSuffix}";
 
     /// <summary>Префикс body-функций лямбд одного модуля в runtime-режиме.</summary>
     public static string LambdaModulePrefix(string moduleName)

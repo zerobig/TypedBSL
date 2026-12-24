@@ -18,6 +18,14 @@ public class PlatformTypeFactoryTests
     [InlineData("ПланыСчетов", true)]
     [InlineData("БизнесПроцессы", true)]
     [InlineData("Задачи", true)]
+    [InlineData("Обработки", true)]
+    [InlineData("Отчеты", true)]
+    [InlineData("обработки", true)]
+    [InlineData("ПланыОбмена", true)]
+    [InlineData("ПланыВидовХарактеристик", true)]
+    [InlineData("ПланыВидовРасчета", true)]
+    [InlineData("Обработка", false)]     // префикс типа, а не корень-коллекция
+    [InlineData("ОтчетСсылка", false)]
     [InlineData("Массив", false)]
     [InlineData("Структура", false)]
     [InlineData("X", false)]
@@ -57,6 +65,50 @@ public class PlatformTypeFactoryTests
         Assert.True(rt.HasUnknownFields);
         // Значения перечисления (Перечисления.Статусы.Активен) — из metadata (P2-12).
     }
+
+    [Fact]
+    public void ResolveManager_Обработки_ReturnsDataProcessorManager()
+    {
+        var rt = PlatformTypeFactory.ResolveManager("Обработки", "ЗагрузкаДанных");
+        Assert.NotNull(rt);
+        Assert.Equal("ОбработкаМенеджер.ЗагрузкаДанных", rt!.Name);
+        Assert.NotNull(rt.GetMethod("Создать"));
+        // Реквизиты/ТЧ обработки платформе не известны — wildcard.
+        Assert.True(rt.HasUnknownFields);
+    }
+
+    [Fact]
+    public void ResolveManager_Отчеты_ReturnsReportManager()
+    {
+        var rt = PlatformTypeFactory.ResolveManager("Отчеты", "Продажи");
+        Assert.NotNull(rt);
+        Assert.Equal("ОтчетМенеджер.Продажи", rt!.Name);
+        Assert.NotNull(rt.GetMethod("Создать"));
+    }
+
+    [Fact]
+    public void ResolvePlatformType_ОбработкаОбъект_Is_Specialized_From_Registry()
+    {
+        // Тип неявной переменной ЭтотОбъект в модуле объекта обработки.
+        var rt = PlatformTypeFactory.ResolvePlatformType("ОбработкаОбъект.ЗагрузкаДанных");
+        Assert.NotNull(rt);
+        Assert.Equal("ОбработкаОбъект.ЗагрузкаДанных", rt!.Name);
+        Assert.Same(rt, PlatformTypeFactory.ResolveDataProcessorObject("ЗагрузкаДанных"));
+    }
+
+    [Fact]
+    public void ResolvePlatformType_ОбработкаТабличнаяЧасть_Returns_PlatformType()
+    {
+        var ts = PlatformTypeFactory.ResolvePlatformType("ОбработкаТабличнаяЧасть.ЗагрузкаДанных.Параметры");
+        Assert.NotNull(ts);
+        Assert.Equal("ОбработкаТабличнаяЧасть.ЗагрузкаДанных.Параметры", ts!.Name);
+        Assert.NotNull(ts.GetMethod("Добавить"));
+        Assert.True(ts.HasUnknownFields);   // колонки — из metadata (Enrich)
+    }
+
+    [Fact]
+    public void ResolvePlatformType_ОтчетСсылка_ReturnsNull()
+        => Assert.Null(PlatformTypeFactory.ResolvePlatformType("ОтчетСсылка.Продажи"));
 
     [Fact]
     public void ResolveManager_Caches_SameInstance()

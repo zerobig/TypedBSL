@@ -204,4 +204,102 @@ public class Semantic_MetadataLoaderTests
         }
     }
 
+    [Fact]
+    public void Load_DataProcessor_And_Report_AttributesAndTabularSections()
+    {
+        // Папки выгрузки Designer читаются по таблице MetadataKind: DataProcessors →
+        // Обработки, Reports → Отчеты. Реквизиты и ТЧ обрабатываются тем же
+        // обобщённым кодом, что и у справочников/документов.
+        var dir = Path.Combine(Path.GetTempPath(), "dptest_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "Configuration.xml"),
+                "<MetaDataObject xmlns=\"http://v8.1c.ru/8.3/MDClasses\"><Configuration/></MetaDataObject>");
+            Directory.CreateDirectory(Path.Combine(dir, "DataProcessors"));
+            File.WriteAllText(Path.Combine(dir, "DataProcessors", "ЗагрузкаДанных.xml"), """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses"
+                                xmlns:v8="http://v8.1c.ru/8.1/data/core" version="2.18">
+                    <DataProcessor uuid="eeee0000-0000-0000-0000-000000000001">
+                        <Properties><Name>ЗагрузкаДанных</Name></Properties>
+                        <ChildObjects>
+                            <Attribute uuid="eeee0000-0000-0000-0000-000000000002">
+                                <Properties>
+                                    <Name>Источник</Name>
+                                    <Type><v8:Type>xs:string</v8:Type></Type>
+                                </Properties>
+                            </Attribute>
+                            <TabularSection uuid="eeee0000-0000-0000-0000-000000000003">
+                                <Properties><Name>Параметры</Name></Properties>
+                                <ChildObjects>
+                                    <Attribute uuid="eeee0000-0000-0000-0000-000000000004">
+                                        <Properties>
+                                            <Name>Имя</Name>
+                                            <Type><v8:Type>xs:string</v8:Type></Type>
+                                        </Properties>
+                                    </Attribute>
+                                </ChildObjects>
+                            </TabularSection>
+                        </ChildObjects>
+                    </DataProcessor>
+                </MetaDataObject>
+                """);
+            Directory.CreateDirectory(Path.Combine(dir, "Reports"));
+            File.WriteAllText(Path.Combine(dir, "Reports", "Продажи.xml"), """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses"
+                                xmlns:v8="http://v8.1c.ru/8.1/data/core" version="2.18">
+                    <Report uuid="ffff0000-0000-0000-0000-000000000001">
+                        <Properties><Name>Продажи</Name></Properties>
+                        <ChildObjects>
+                            <Attribute uuid="ffff0000-0000-0000-0000-000000000002">
+                                <Properties>
+                                    <Name>Регион</Name>
+                                    <Type><v8:Type>xs:string</v8:Type></Type>
+                                </Properties>
+                            </Attribute>
+                        </ChildObjects>
+                    </Report>
+                </MetaDataObject>
+                """);
+
+            var index = MetadataLoader.LoadFromProject(dir);
+            Assert.NotNull(index);
+            Assert.Contains("DataProcessor.ЗагрузкаДанных", index!.Entities.Keys);
+            Assert.Contains("Report.Продажи", index.Entities.Keys);
+
+            // Объект обработки: реквизит + табличная часть как inline TableType.
+            var dp = index.Enrich("ОбработкаОбъект.ЗагрузкаДанных", Wildcard("ОбработкаОбъект.ЗагрузкаДанных"));
+            Assert.NotNull(dp);
+            Assert.False(dp!.HasUnknownFields);
+            Assert.Contains(dp.Fields, f => f.Name == "Источник");
+            Assert.Contains(dp.Fields, f => f.Name == "Параметры" && f.Type is TableType);
+
+            // Отдельный тип ТЧ: колонки из metadata.
+            var ts = index.Enrich("ОбработкаТабличнаяЧасть.ЗагрузкаДанных.Параметры",
+                Wildcard("ОбработкаТабличнаяЧасть.ЗагрузкаДанных.Параметры"));
+            Assert.NotNull(ts);
+            Assert.False(ts!.HasUnknownFields);
+            Assert.Contains(ts.Fields, f => f.Name == "Имя");
+
+            // Объект отчёта.
+            var report = index.Enrich("ОтчетОбъект.Продажи", Wildcard("ОтчетОбъект.Продажи"));
+            Assert.NotNull(report);
+            Assert.Contains(report!.Fields, f => f.Name == "Регион");
+
+            // Ссылки/выборки у обработок и отчётов в 1С нет — не обогащаем.
+            Assert.Null(index.Enrich("ОбработкаСсылка.ЗагрузкаДанных", Wildcard("x")));
+            Assert.Null(index.Enrich("ОтчетВыборка.Продажи", Wildcard("x")));
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+
+        static PlatformType Wildcard(string name) => new(
+            name, Array.Empty<RecordField>(),
+            new Dictionary<string, FunctionType>(), HasUnknownFields: true);
+    }
+
 }

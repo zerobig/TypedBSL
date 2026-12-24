@@ -22,6 +22,8 @@ public class MetadataLoaderTests
                       <Document>Заказ</Document>
                       <Enum>Статусы</Enum>
                       <InformationRegister>Курсы</InformationRegister>
+                      <DataProcessor>ЗагрузкаДанных</DataProcessor>
+                      <Report>Продажи</Report>
                       <Subsystem>Продажи</Subsystem>
                       <StyleItem>ЖирныйШрифт</StyleItem>
                     </ChildObjects>
@@ -37,6 +39,9 @@ public class MetadataLoaderTests
             Assert.Equal("Заказ", meta["Документы"].First());
             Assert.Single(meta["Перечисления"]);
             Assert.Single(meta["РегистрыСведений"]);
+            // Обработки и отчёты — те же корни-коллекции (completion `Обработки.`).
+            Assert.Equal("ЗагрузкаДанных", meta["Обработки"].Single());
+            Assert.Equal("Продажи", meta["Отчеты"].Single());
             Assert.False(meta.ContainsKey("Subsystem"));   // не наш root
             Assert.False(meta.ContainsKey("StyleItem"));
         }

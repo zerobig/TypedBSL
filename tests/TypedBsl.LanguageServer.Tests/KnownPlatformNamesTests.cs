@@ -19,6 +19,8 @@ public class KnownPlatformNamesTests
                   <ChartOfCalculationTypes>Начисления</ChartOfCalculationTypes>
                   <AccountingRegister>Хозрасчетный</AccountingRegister>
                   <CalculationRegister>РасчетыСотрудников</CalculationRegister>
+                  <DataProcessor>ЗагрузкаДанных</DataProcessor>
+                  <Report>Продажи</Report>
                 </ChildObjects>
               </Configuration>
             </MetaDataObject>
@@ -38,6 +40,14 @@ public class KnownPlatformNamesTests
             Assert.Contains("Начисления", known.GetTypePrefixNames("ПланВидовРасчетаСсылка")!);
             Assert.Contains("Начисления", known.GetTypePrefixNames("ПланВидовРасчетаОбъект")!);
             Assert.Contains("Начисления", known.GetTypePrefixNames("ПланВидовРасчетаМенеджер")!);
+
+            // Обработки/Отчеты — вид «объект»: Объект/Менеджер (Ссылки у них нет).
+            Assert.Contains("ЗагрузкаДанных", known.GetTypePrefixNames("ОбработкаОбъект")!);
+            Assert.Contains("ЗагрузкаДанных", known.GetTypePrefixNames("ОбработкаМенеджер")!);
+            Assert.Contains("Продажи", known.GetTypePrefixNames("ОтчетОбъект")!);
+            Assert.Contains("Продажи", known.GetTypePrefixNames("ОтчетМенеджер")!);
+            Assert.Null(known.GetTypePrefixNames("ОбработкаСсылка"));
+            Assert.Null(known.GetTypePrefixNames("ОтчетСсылка"));
 
             // Регистры — Менеджер/НаборЗаписей/КлючЗаписи (Ссылка/Объект нет).
             Assert.Contains("Хозрасчетный", known.GetTypePrefixNames("РегистрБухгалтерииМенеджер")!);

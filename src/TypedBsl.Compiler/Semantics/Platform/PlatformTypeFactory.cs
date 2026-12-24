@@ -1,5 +1,6 @@
 ﻿using System.Collections.Concurrent;
 using TypedBsl.Compiler.Semantics.Analysis;
+using TypedBsl.Compiler.Semantics.Metadata;
 
 namespace TypedBsl.Compiler.Semantics.Platform;
 
@@ -22,46 +23,22 @@ namespace TypedBsl.Compiler.Semantics.Platform;
 /// </summary>
 public static class PlatformTypeFactory
 {
-    private static readonly HashSet<string> _managerRoots = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "Справочники", "Документы", "Перечисления",
-        "ПланыСчетов", "ПланыВидовХарактеристик",
-        "РегистрыСведений", "РегистрыНакопления",
-        "БизнесПроцессы", "Задачи",
-    };
+    // Корни-коллекции глобального контекста (Справочники, Обработки, ...) и префиксы
+    // платформенных типов (СправочникСсылка, ОбработкаМенеджер, ...) выводятся из
+    // единой таблицы видов метаданных — см. MetadataKind.All.
+    private static readonly HashSet<string> _managerRoots = new(
+        MetadataKind.All.Select(k => k.Root), StringComparer.OrdinalIgnoreCase);
 
-    private static readonly string[] _refTypePrefixes =
-    {
-        "СправочникСсылка", "СправочникОбъект", "СправочникМенеджер", "СправочникВыборка",
-        "ДокументСсылка", "ДокументОбъект", "ДокументМенеджер", "ДокументВыборка",
-        "ПеречислениеСсылка", "ПеречислениеМенеджер",
-        "ПланСчетовСсылка", "ПланСчетовОбъект", "ПланСчетовМенеджер",
-        "ПланВидовХарактеристикСсылка", "ПланВидовХарактеристикОбъект", "ПланВидовХарактеристикМенеджер",
-        "РегистрСведенийМенеджер", "РегистрСведенийНаборЗаписей", "РегистрСведенийКлючЗаписи",
-        "РегистрНакопленияМенеджер", "РегистрНакопленияНаборЗаписей", "РегистрНакопленияКлючЗаписи",
-        "ОбработкаОбъект",
-        "БизнесПроцессСсылка", "БизнесПроцессОбъект", "БизнесПроцессМенеджер",
-        "ЗадачаСсылка", "ЗадачаОбъект", "ЗадачаМенеджер",
-    };
+    private static readonly HashSet<string> _refTypePrefixes = new(
+        MetadataKind.All.SelectMany(k => k.TypePrefixes), StringComparer.OrdinalIgnoreCase);
 
     private static readonly ConcurrentDictionary<string, PlatformType> _cache =
         new(StringComparer.OrdinalIgnoreCase);
 
     public static bool IsManagerRoot(string name) => _managerRoots.Contains(name);
 
-    public static string? ManagerRootCategory(string name) => name.ToLowerInvariant() switch
-    {
-        "справочники" => "Справочник",
-        "документы" => "Документ",
-        "перечисления" => "Перечисление",
-        "планысчетов" => "ПланСчетов",
-        "планывидовхарактеристик" => "ПланВидовХарактеристик",
-        "регистрысведений" => "РегистрСведений",
-        "регистрынакопления" => "РегистрНакопления",
-        "бизнеспроцессы" => "БизнесПроцесс",
-        "задачи" => "Задача",
-        _ => null,
-    };
+    /// <summary><c>Справочники</c> → <c>Справочник</c>, <c>Обработки</c> → <c>Обработка</c>.</summary>
+    public static string? ManagerRootCategory(string name) => MetadataKind.ByRoot(name)?.Prefix;
 
     /// <summary><c>Справочники.X</c> → <c>PlatformType("СправочникМенеджер.X", methods)</c>.</summary>
     public static PlatformType? ResolveManager(string rootName, string entityName)
@@ -80,12 +57,18 @@ public static class PlatformTypeFactory
     /// <c>ЭтотОбъект</c> в модуле объекта. Методы и реквизиты — из
     /// platform-types.json (плейсхолдер <c>&lt;Имя обработки&gt;</c>);
     /// пользовательские реквизиты/табличные части — через <c>HasUnknownFields</c>.
+    ///
+    /// Отдельного билдера нет: префикс типа-объекта берётся из таблицы видов
+    /// (<see cref="MetadataKind"/>, вид <c>DataProcessor</c>), а специализация —
+    /// общая через <see cref="ResolvePlatformType"/>.
     /// </summary>
     public static PlatformType? ResolveDataProcessorObject(string entityName)
     {
         if (string.IsNullOrEmpty(entityName)) return null;
         if (!char.IsLetter(entityName[0]) && entityName[0] != '_') return null;
-        return ResolvePlatformType($"ОбработкаОбъект.{entityName}");
+        var objectPrefix = MetadataKind.ByKind("DataProcessor")!
+            .TypePrefixes.First(p => p.EndsWith("Объект", StringComparison.Ordinal));
+        return ResolvePlatformType($"{objectPrefix}.{entityName}");
     }
 
     /// <summary>
@@ -102,14 +85,16 @@ public static class PlatformTypeFactory
         if (string.IsNullOrEmpty(rest)) return null;
         if (!IsPlatformPrefix(prefix)) return null;
 
-        // ТЧ: "ДокументТабличнаяЧасть.X.Y" — 2 точки, последний сегмент Y.
-        if (prefix is "ДокументТабличнаяЧасть" or "СправочникТабличнаяЧасть")
+        // ТЧ: "<Вид>ТабличнаяЧасть.X.Y" — 2 точки, последний сегмент Y. Вид
+        // определяется таблицей (MetadataKind), поэтому ТЧ работают для всех видов,
+        // у которых они бывают: справочник, документ, обработка, отчет, ...
+        if (MetadataKind.ByTabularSectionPrefix(prefix) is { } tsKind)
         {
             var lastDot = rest.LastIndexOf('.');
             if (lastDot <= 0) return null;
             // rest = "X.Y" → entityName = "X", tsName = "Y"
             return _cache.GetOrAdd(qualifiedName, _ =>
-                BuildTabularSection(prefix, rest[..lastDot], rest[(lastDot + 1)..]));
+                BuildTabularSection(tsKind, rest[..lastDot], rest[(lastDot + 1)..]));
         }
 
         // Обычный: "СправочникСсылка.X" — 1 точка.
@@ -122,24 +107,26 @@ public static class PlatformTypeFactory
         return dot > 0 && IsPlatformPrefix(name[..dot]);
     }
 
-    /// <summary><c>СправочникМенеджер.X</c> iterable → <c>СправочникСсылка.X</c>.</summary>
+    /// <summary>
+    /// <c>СправочникМенеджер.X</c> iterable → <c>СправочникСсылка.X</c> — и так же для
+    /// всех видов, у которых менеджер перечисляет ссылки (семейство <c>Ссылка</c>).
+    /// </summary>
     public static Type? ElementTypeOfManager(string managerName)
     {
         var dot = managerName.IndexOf('.');
         if (dot <= 0) return null;
-        var refPrefix = managerName[..dot] switch
-        {
-            "СправочникМенеджер" => "СправочникСсылка",
-            "ДокументМенеджер" => "ДокументСсылка",
-            "ПеречислениеМенеджер" => "ПеречислениеСсылка",
-            _ => null,
-        };
-        if (refPrefix is null) return null;
-        return ResolvePlatformType($"{refPrefix}.{managerName[(dot + 1)..]}");
+        var managerPrefix = managerName[..dot];
+        if (MetadataKind.ByTypePrefix(managerPrefix, out var family) is not { } kind
+            || family != "Менеджер"
+            || !kind.FamilySuffixes.Contains("Ссылка"))
+            return null;
+        return ResolvePlatformType($"{kind.Prefix}Ссылка.{managerName[(dot + 1)..]}");
     }
 
+    /// <summary>Платформенный ли префикс: тип вида (<c>СправочникСсылка</c>) или его ТЧ.</summary>
     private static bool IsPlatformPrefix(string prefix)
-        => _refTypePrefixes.Any(p => string.Equals(p, prefix, StringComparison.OrdinalIgnoreCase));
+        => _refTypePrefixes.Contains(prefix)
+            || MetadataKind.ByTabularSectionPrefix(prefix) is not null;
 
     // ───────────── builders ─────────────
 
@@ -156,27 +143,22 @@ public static class PlatformTypeFactory
 
     // ───────────── специализация из справочника (platform-types.json) ─────────────
 
-    /// <summary>Базовый тип → плейсхолдер сущности из platform-types.json.</summary>
-    private static readonly Dictionary<string, string> EntityPlaceholders =
-        new(StringComparer.OrdinalIgnoreCase)
-        {
-            ["СправочникМенеджер"] = "<Имя справочника>",
-            ["СправочникСсылка"] = "<Имя справочника>",
-            ["СправочникОбъект"] = "<Имя справочника>",
-            ["СправочникВыборка"] = "<Имя справочника>",
-            ["ДокументМенеджер"] = "<Имя документа>",
-            ["ДокументСсылка"] = "<Имя документа>",
-            ["ДокументОбъект"] = "<Имя документа>",
-            ["ДокументВыборка"] = "<Имя документа>",
-            ["ПеречислениеМенеджер"] = "<Имя перечисления>",
-            ["ПеречислениеСсылка"] = "<Имя перечисления>",
-            ["ПланВидовХарактеристикМенеджер"] = "<Имя плана видов характеристик>",
-            ["ПланВидовХарактеристикСсылка"] = "<Имя плана видов характеристик>",
-            ["ПланВидовХарактеристикОбъект"] = "<Имя плана видов характеристик>",
-            // P-1: объект обработки — тип неявной переменной `ЭтотОбъект`
-            // в модуле объекта (см. SemanticAnalyzer.DeclareObjectModuleThis).
-            ["ОбработкаОбъект"] = "<Имя обработки>",
-        };
+    /// <summary>
+    /// Базовый тип → плейсхолдер сущности из platform-types.json. Строится из таблицы
+    /// видов (<see cref="MetadataKind"/>): <c>ОбработкаМенеджер</c> → <c>&lt;Имя обработки&gt;</c>,
+    /// <c>ОбработкаОбъект</c> → <c>&lt;Имя обработки&gt;</c> (тип неявной переменной
+    /// <c>ЭтотОбъект</c> в модуле объекта), и т.д.
+    /// </summary>
+    private static readonly Dictionary<string, string> EntityPlaceholders = BuildEntityPlaceholders();
+
+    private static Dictionary<string, string> BuildEntityPlaceholders()
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var kind in MetadataKind.All)
+            foreach (var prefix in kind.TypePrefixes)
+                map[prefix] = kind.Placeholder;
+        return map;
+    }
 
     /// <summary>
     /// Методы, возвращающие в 1С «пустую ссылку» (а не Неопределено) —
@@ -313,16 +295,15 @@ public static class PlatformTypeFactory
     // ───────────── helpers ─────────────
 
     private static PlatformType BuildTabularSection(
-    string prefix, string entityName, string tsName)
+        MetadataKind kind, string entityName, string tsName)
     {
         // Стандартные методы табличной части — из справочника (platform-overrides.json).
         // Колонки (Fields) — из metadata (P2-12b, MetadataIndex.Enrich); без metadata — wildcard.
-        var entityKind = prefix == "ДокументТабличнаяЧасть" ? "Документ" : "Справочник";
-        var rowType = new NamedType($"{entityKind}ТабличнаяЧастьСтрока.{entityName}.{tsName}");
+        var rowType = new NamedType($"{kind.Prefix}ТабличнаяЧастьСтрока.{entityName}.{tsName}");
 
         var methods = TabularSectionSpec.GetMethods(rowType);
 
-        return new PlatformType($"{prefix}.{entityName}.{tsName}",
+        return new PlatformType($"{kind.Prefix}ТабличнаяЧасть.{entityName}.{tsName}",
             Array.Empty<RecordField>(), methods, HasUnknownFields: true);
     }
 

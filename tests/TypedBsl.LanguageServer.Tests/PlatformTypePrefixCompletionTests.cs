@@ -27,6 +27,8 @@ public class PlatformTypePrefixCompletionTests
                   <AccountingRegister>Хозрасчетный</AccountingRegister>
                   <CalculationRegister>РасчетыСотрудников</CalculationRegister>
                   <DefinedType>ПрисоединенныйФайл</DefinedType>
+                  <DataProcessor>ЗагрузкаДанных</DataProcessor>
+                  <Report>Продажи</Report>
                 </ChildObjects>
               </Configuration>
             </MetaDataObject>
@@ -150,6 +152,40 @@ public class PlatformTypePrefixCompletionTests
         var labels = Labels(list);
         Assert.Contains("РасчетыСотрудников", labels);
         Assert.DoesNotContain("Номенклатура", labels);
+    }
+
+    [Fact]
+    public async Task Completion_After_ОбработкаОбъект_Returns_DataProcessor_Names()
+    {
+        var h = new LspTestHarness(knownNames: WithMetadata());
+        h.Open("""
+        Функция F()
+            Б: ОбработкаОбъект.
+        КонецФункции
+        """);
+        // "    Б: ОбработкаОбъект." — префикс(7..21) .(22), cursor (23).
+        var list = await h.CompletionAtAsync(1, 23);
+        var labels = Labels(list);
+        Assert.Contains("ЗагрузкаДанных", labels);
+        Assert.DoesNotContain("Номенклатура", labels);
+        Assert.DoesNotContain("Продажи", labels);
+    }
+
+    [Fact]
+    public async Task Completion_After_ОтчетОбъект_Returns_Report_Names()
+    {
+        var h = new LspTestHarness(knownNames: WithMetadata());
+        h.Open("""
+        Функция F()
+            Б: ОтчетОбъект.
+        КонецФункции
+        """);
+        // "    Б: ОтчетОбъект." — префикс(7..17) .(18), cursor (19).
+        var list = await h.CompletionAtAsync(1, 19);
+        var labels = Labels(list);
+        Assert.Contains("Продажи", labels);
+        Assert.DoesNotContain("Номенклатура", labels);
+        Assert.DoesNotContain("ЗагрузкаДанных", labels);
     }
 
     [Fact]

@@ -30,7 +30,8 @@ public sealed record MetadataEntity(
 }
 
 /// <summary>
-/// Индекс метаданных из Configuration.xml + Catalogs/*.xml + Documents/*.xml + Enums/*.xml.
+/// Индекс метаданных из выгрузки Designer: Configuration.xml + папки видов
+/// (Catalogs, Documents, Enums, ..., DataProcessors, Reports — см. <see cref="MetadataKind"/>).
 /// Хранит реквизиты и значения перечислений. Используется для обогащения
 /// wildcard-PlatformType из <see cref="Platform.PlatformTypeFactory"/>.
 ///
@@ -262,15 +263,17 @@ public sealed class MetadataIndex
         // Менеджеры (СправочникМенеджер, ДокументМенеджер) — только методы.
         // ПеречислениеСсылка — только Ссылка+Представление (wildcard).
         // Не обогащаем.
-        // ТЧ: "ДокументТабличнаяЧасть.X.Y" — fields из metadata.TS[Y].Columns.
-        if (prefix is "ДокументТабличнаяЧасть" or "СправочникТабличнаяЧасть")
+
+        // ТЧ: "<Вид>ТабличнаяЧасть.X.Y" — fields из metadata.TS[Y].Columns.
+        // Вид и префикс — из таблицы MetadataKind, поэтому ТЧ работают для всех
+        // видов, у которых они бывают (справочник, документ, обработка, отчет, ...).
+        if (MetadataKind.ByTabularSectionPrefix(prefix) is { } tsKind)
         {
             var lastDot = entityName.LastIndexOf('.');
             if (lastDot <= 0) return null;
             var ownerName = entityName[..lastDot];
             var tsName = entityName[(lastDot + 1)..];
-            var entityKind = prefix == "ДокументТабличнаяЧасть" ? "Document" : "Catalog";
-            if (!_byKindName.TryGetValue($"{entityKind}.{ownerName}", out var owner)) return null;
+            if (!_byKindName.TryGetValue($"{tsKind.Kind}.{ownerName}", out var owner)) return null;
             var ts = owner.TabularSectionsOrEmpty.FirstOrDefault(
                 t => t.Name.Equals(tsName, StringComparison.OrdinalIgnoreCase));
             if (ts is null) return null;
@@ -283,53 +286,15 @@ public sealed class MetadataIndex
             return tsResult;
         }
 
-        var kind = prefix switch
-        {
-            "СправочникОбъект" => "Catalog",
-            "ДокументОбъект" => "Document",
-            "ПланВидовХарактеристикОбъект" => "ChartOfCharacteristicTypes",
-            _ => (string?)null,
-        };
+        // Объект/Ссылка/Выборка вида: реквизиты + табличные части (inline TableType).
+        // У перечисления реквизитов и ТЧ нет — его значения разбирает ветка
+        // ПеречислениеМенеджер выше. Менеджеры остаются wildcard из PlatformTypeFactory.
+        if (MetadataKind.ByTypePrefix(prefix, out var family) is not { } kind
+            || kind.Kind == "Enum"
+            || family is not ("Объект" or "Ссылка" or "Выборка"))
+            return null;
 
-        // Ref/Выборка — не обогащаем ТЧ (у ссылки нет ТЧ напрямую).
-        // Только Object: ДокументОбъект.X / СправочникОбъект.X — имеют .Товары.
-        if (kind is null)
-        {
-            var kindForRef = prefix switch
-            {
-                "СправочникСсылка" or "СправочникВыборка" => "Catalog",
-                "ДокументСсылка" or "ДокументВыборка" => "Document",
-                "ПланВидовХарактеристикСсылка" => "ChartOfCharacteristicTypes",
-                _ => (string?)null,
-            };
-            if (kindForRef is null) return null;
-            if (!_byKindName.TryGetValue($"{kindForRef}.{entityName}", out var refEntity)) return null;
-            var refMerged = new List<RecordField>(wildcard.Fields);
-            foreach (var attr in refEntity.Attributes)
-            {
-                if (refMerged.Any(f => f.Name.Equals(attr.Name, StringComparison.OrdinalIgnoreCase)))
-                    continue;
-                refMerged.Add(new RecordField(attr.Name, attr.Type));
-            }
-
-            // P2-12b: `Ссылка.X.Товары` на сервере — неявный запрос. Тип тот же
-            // TableType, что у Объекта. На клиенте — runtime error, но это
-            // ограничение execution context, не типов.
-            var refTypePrefix = kindForRef == "Document" ? "Документ" : "Справочник";
-            foreach (var ts in refEntity.TabularSectionsOrEmpty)
-            {
-                if (refMerged.Any(f => f.Name.Equals(ts.Name, StringComparison.OrdinalIgnoreCase)))
-                    continue;
-                var tsType = BuildTabularSectionType(refTypePrefix, entityName, ts);
-                refMerged.Add(new RecordField(ts.Name, tsType));
-            }
-
-            var refResult = wildcard with { Fields = refMerged, HasUnknownFields = false };
-            _enrichedCache[qualifiedName] = refResult;
-            return refResult;
-        }
-
-        if (!_byKindName.TryGetValue($"{kind}.{entityName}", out var entity)) return null;
+        if (!_byKindName.TryGetValue($"{kind.Kind}.{entityName}", out var entity)) return null;
 
         var merged = new List<RecordField>(wildcard.Fields);
         foreach (var attr in entity.Attributes)
@@ -339,14 +304,15 @@ public sealed class MetadataIndex
             merged.Add(new RecordField(attr.Name, attr.Type));
         }
 
-        // P2-12b: ТЧ как inline TableType в Fields объекта.
+        // P2-12b: ТЧ как inline TableType в Fields объекта — и ссылки/выборки тоже
+        // (`Ссылка.X.Товары` на сервере это неявный запрос с тем же TableType; на клиенте
+        // runtime error, но это ограничение контекста исполнения, а не типов).
         // RowType — стандартное НомерСтроки + колонки ТЧ.
-        var kindPrefix = kind == "Document" ? "Документ" : "Справочник";
         foreach (var ts in entity.TabularSectionsOrEmpty)
         {
             if (merged.Any(f => f.Name.Equals(ts.Name, StringComparison.OrdinalIgnoreCase)))
                 continue;
-            var tsType = BuildTabularSectionType(kindPrefix, entityName, ts);
+            var tsType = BuildTabularSectionType(kind.Prefix, entityName, ts);
             merged.Add(new RecordField(ts.Name, tsType));
         }
 

@@ -5,7 +5,8 @@ namespace TypedBsl.Compiler.Semantics.Metadata;
 
 /// <summary>
 /// Загрузка метаданных из выгрузки Designer:
-///   Configuration.xml (root) + Catalogs/*.xml + Documents/*.xml + Enums/*.xml.
+///   Configuration.xml (root) + папки видов из <see cref="MetadataKind.All"/>
+///   (Catalogs, Documents, Enums, ..., DataProcessors, Reports, ...).
 ///
 /// Структура выгрузки:
 ///   /config/
@@ -14,6 +15,8 @@ namespace TypedBsl.Compiler.Semantics.Metadata;
 ///     Catalogs/Номенклатура/... (формы, команды — пропускаем)
 ///     Documents/ЗаказКлиента.xml
 ///     Enums/СтатусыЗаказовКлиентов.xml
+///     DataProcessors/ЗагрузкаДанных.xml
+///     Reports/Продажи.xml
 ///
 /// EDT (*.mdo) — не поддерживается (P5-21).
 /// </summary>
@@ -38,12 +41,11 @@ public static class MetadataLoader
         // индекс уже должен уметь разворачивать их в union подтипов.
         LoadDefinedTypes(index, Path.Combine(configDir, "DefinedTypes"));
 
-        LoadDirectory(index, Path.Combine(configDir, "Catalogs"), "Catalog");
-        LoadDirectory(index, Path.Combine(configDir, "Documents"), "Document");
-        LoadDirectory(index, Path.Combine(configDir, "Enums"), "Enum");
-        LoadDirectory(index, Path.Combine(configDir, "InformationRegisters"), "InformationRegister");
-        LoadDirectory(index, Path.Combine(configDir, "AccumulationRegisters"), "AccumulationRegister");
-        LoadDirectory(index, Path.Combine(configDir, "ChartsOfCharacteristicTypes"), "ChartOfCharacteristicTypes");
+        // Папка и XML-тег каждого вида — из единой таблицы MetadataKind.All:
+        // Catalogs/Catalog, Documents/Document, ..., DataProcessors/DataProcessor,
+        // Reports/Report, ... Новый вид подключается одной строкой в таблице.
+        foreach (var kind in MetadataKind.All)
+            LoadDirectory(index, Path.Combine(configDir, kind.Folder), kind.Kind);
 
         return index;
     }

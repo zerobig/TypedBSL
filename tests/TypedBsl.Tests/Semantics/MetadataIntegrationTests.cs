@@ -192,6 +192,61 @@ public class MetadataIntegrationTests
         </MetaDataObject>
         """;
 
+    // DataProcessors/ЗагрузкаДанных.xml
+    private const string DataProcessorXml = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses"
+                        xmlns:v8="http://v8.1c.ru/8.1/data/core" version="2.18">
+            <DataProcessor uuid="eeee1111-2222-3333-4444-555555555555">
+                <Properties><Name>ЗагрузкаДанных</Name></Properties>
+                <ChildObjects>
+                    <Attribute uuid="eeee1111-0000-0000-0000-000000000001">
+                        <Properties>
+                            <Name>Источник</Name>
+                            <Type><v8:Type>xs:string</v8:Type></Type>
+                        </Properties>
+                    </Attribute>
+                    <TabularSection uuid="eeee1111-0000-0000-0000-000000000002">
+                        <Properties><Name>Параметры</Name></Properties>
+                        <ChildObjects>
+                            <Attribute uuid="eeee1111-0000-0000-0000-000000000003">
+                                <Properties>
+                                    <Name>Имя</Name>
+                                    <Type><v8:Type>xs:string</v8:Type></Type>
+                                </Properties>
+                            </Attribute>
+                            <Attribute uuid="eeee1111-0000-0000-0000-000000000004">
+                                <Properties>
+                                    <Name>Значение</Name>
+                                    <Type><v8:Type>xs:decimal</v8:Type></Type>
+                                </Properties>
+                            </Attribute>
+                        </ChildObjects>
+                    </TabularSection>
+                </ChildObjects>
+            </DataProcessor>
+        </MetaDataObject>
+        """;
+
+    // Reports/Продажи.xml
+    private const string ReportXml = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses"
+                        xmlns:v8="http://v8.1c.ru/8.1/data/core" version="2.18">
+            <Report uuid="ffff1111-2222-3333-4444-555555555555">
+                <Properties><Name>Продажи</Name></Properties>
+                <ChildObjects>
+                    <Attribute uuid="ffff1111-0000-0000-0000-000000000001">
+                        <Properties>
+                            <Name>Регион</Name>
+                            <Type><v8:Type>xs:string</v8:Type></Type>
+                        </Properties>
+                    </Attribute>
+                </ChildObjects>
+            </Report>
+        </MetaDataObject>
+        """;
+
     private static string CreateProject(bool withMetadata)
     {
         var dir = Path.Combine(Path.GetTempPath(), "mdtest_" + Guid.NewGuid().ToString("N"));
@@ -206,6 +261,8 @@ public class MetadataIntegrationTests
             WriteFile(dir, "AccumulationRegisters/ТоварыНаСкладах.xml", AccumRegisterXml);
             WriteFile(dir, "ChartsOfCharacteristicTypes/ДополнительныеРеквизитыИСведения.xml", ChartOfCharacteristicTypesXml);
             WriteFile(dir, "DefinedTypes/ПрисоединенныйФайл.xml", DefinedTypeXml);
+            WriteFile(dir, "DataProcessors/ЗагрузкаДанных.xml", DataProcessorXml);
+            WriteFile(dir, "Reports/Продажи.xml", ReportXml);
         }
         return dir;
     }
@@ -713,5 +770,92 @@ public class MetadataIntegrationTests
         КонецПроцедуры
         """, ConfigWithPicturesXml);
         Assert.Empty(diags);
+    }
+
+    // ───────────── Обработки / Отчеты (P2-12) ─────────────
+
+    [Fact]
+    public void DataProcessorObject_CustomAttribute_Available()
+    {
+        // Источник: Строка — реквизит из DataProcessors/ЗагрузкаДанных.xml.
+        var diags = AnalyzeWithMetadata("""
+    Функция F(О: ОбработкаОбъект.ЗагрузкаДанных): Строка
+        Возврат О.Источник;
+    КонецФункции
+    """, withMetadata: true);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void DataProcessorObject_Typo_IsError()
+    {
+        // HasUnknownFields = false после обогащения → нет такого поля = Error.
+        var diags = AnalyzeWithMetadata("""
+    Функция F(О: ОбработкаОбъект.ЗагрузкаДанных): Строка
+        Возврат О.НетТакогоРеквизита;
+    КонецФункции
+    """, withMetadata: true);
+        Assert.Contains(diags, d => d.Severity == DiagnosticSeverity.Error);
+    }
+
+    [Fact]
+    public void DataProcessorObject_TabularSection_RowColumn_TypeChecked()
+    {
+        // Стр.Значение: Число → возврат как Строка = Error.
+        var diags = AnalyzeWithMetadata("""
+    Функция F(О: ОбработкаОбъект.ЗагрузкаДанных): Строка
+        Стр = О.Параметры.Добавить();
+        Возврат Стр.Значение;
+    КонецФункции
+    """, withMetadata: true);
+        Assert.Contains(diags, d => d.Severity == DiagnosticSeverity.Error);
+    }
+
+    [Fact]
+    public void DataProcessor_ManagerCreate_ChainedAttribute_TypeChecked()
+    {
+        // Результат Создать() обогащён метаданными: .Источник — Строка.
+        var diags = AnalyzeWithMetadata("""
+    Функция F(): Строка
+        Возврат Обработки.ЗагрузкаДанных.Создать().Источник;
+    КонецФункции
+    """, withMetadata: true);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void DataProcessorTabularSection_Add_ReturnsRowWithColumns()
+    {
+        // ОбработкаТабличнаяЧасть.X.Y — колонки из той же metadata.TS.
+        var diags = AnalyzeWithMetadata("""
+    Функция F(Т: ОбработкаТабличнаяЧасть.ЗагрузкаДанных.Параметры): Строка
+        Стр = Т.Добавить();
+        Возврат Стр.Имя;
+    КонецФункции
+    """, withMetadata: true);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void ReportObject_CustomAttribute_Available()
+    {
+        // Регион: Строка — реквизит из Reports/Продажи.xml.
+        var diags = AnalyzeWithMetadata("""
+    Функция F(О: ОтчетОбъект.Продажи): Строка
+        Возврат О.Регион;
+    КонецФункции
+    """, withMetadata: true);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void ReportObject_Typo_IsError()
+    {
+        var diags = AnalyzeWithMetadata("""
+    Функция F(О: ОтчетОбъект.Продажи): Строка
+        Возврат О.НетТакогоРеквизита;
+    КонецФункции
+    """, withMetadata: true);
+        Assert.Contains(diags, d => d.Severity == DiagnosticSeverity.Error);
     }
 }

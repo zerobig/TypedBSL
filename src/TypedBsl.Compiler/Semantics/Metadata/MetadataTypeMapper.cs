@@ -86,6 +86,17 @@ public static class MetadataTypeMapper
                 var r when r.StartsWith("ChartOfAccountsRef.") => new NamedType($"ПланСчетовСсылка.{r["ChartOfAccountsRef.".Length..]}"),
                 var r when r.StartsWith("ChartOfCharacteristicTypesRef.") => new NamedType($"ПланВидовХарактеристикСсылка.{r["ChartOfCharacteristicTypesRef.".Length..]}"),
                 var r when r.StartsWith("ChartOfCharacteristicTypesObject.") => new NamedType($"ПланВидовХарактеристикОбъект.{r["ChartOfCharacteristicTypesObject.".Length..]}"),
+                var r when r.StartsWith("ChartOfAccountsObject.") => new NamedType($"ПланСчетовОбъект.{r["ChartOfAccountsObject.".Length..]}"),
+                var r when r.StartsWith("ChartOfCalculationTypesRef.") => new NamedType($"ПланВидовРасчетаСсылка.{r["ChartOfCalculationTypesRef.".Length..]}"),
+                var r when r.StartsWith("ChartOfCalculationTypesObject.") => new NamedType($"ПланВидовРасчетаОбъект.{r["ChartOfCalculationTypesObject.".Length..]}"),
+                var r when r.StartsWith("ExchangePlanRef.") => new NamedType($"ПланОбменаСсылка.{r["ExchangePlanRef.".Length..]}"),
+                var r when r.StartsWith("ExchangePlanObject.") => new NamedType($"ПланОбменаОбъект.{r["ExchangePlanObject.".Length..]}"),
+                var r when r.StartsWith("DataProcessorObject.") => new NamedType($"ОбработкаОбъект.{r["DataProcessorObject.".Length..]}"),
+                var r when r.StartsWith("ReportObject.") => new NamedType($"ОтчетОбъект.{r["ReportObject.".Length..]}"),
+                var r when r.StartsWith("BusinessProcessRef.") => new NamedType($"БизнесПроцессСсылка.{r["BusinessProcessRef.".Length..]}"),
+                var r when r.StartsWith("BusinessProcessObject.") => new NamedType($"БизнесПроцессОбъект.{r["BusinessProcessObject.".Length..]}"),
+                var r when r.StartsWith("TaskRef.") => new NamedType($"ЗадачаСсылка.{r["TaskRef.".Length..]}"),
+                var r when r.StartsWith("TaskObject.") => new NamedType($"ЗадачаОбъект.{r["TaskObject.".Length..]}"),
                 _ => Type.Unknown,
             };
         }

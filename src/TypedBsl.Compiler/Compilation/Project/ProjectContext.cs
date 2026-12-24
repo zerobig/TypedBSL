@@ -1,4 +1,5 @@
 ﻿using TypedBsl.Compiler.Ast;
+using TypedBsl.Compiler.Semantics;
 using TypedBsl.Compiler.Semantics.Analysis;
 
 namespace TypedBsl.Compiler.Compilation.Project;
@@ -80,6 +81,21 @@ public sealed class ProjectContext
     /// их подключает <see cref="LoadProjectPass"/> после модулей манифеста.
     /// </summary>
     public IReadOnlyList<SourceModule> SourceModules { get; }
+
+    /// <summary>
+    /// Диагностики прохода загрузки (<see cref="LoadProjectPass"/>): битый
+    /// <c>typedbsl.json</c>, неподдерживаемая версия формата, отсутствующий
+    /// файл модуля, ошибка разбора модуля, дублирующееся имя. У компилятора они
+    /// и так в <see cref="Compilation.ProjectPassResult"/>, а вот в редакторе
+    /// результат загрузки иначе терялся бы: проект выходит пустым, и ни одной
+    /// diagnostics в модулях нет — причина не видна (LSP публикует их на сам
+    /// <c>typedbsl.json</c>). Диагностики без спана (<see cref="SourceSpan.None"/>).
+    /// </summary>
+    public IReadOnlyList<Diagnostic> LoadDiagnostics { get; private set; }
+        = Array.Empty<Diagnostic>();
+
+    public void SetLoadDiagnostics(IReadOnlyList<Diagnostic> diagnostics)
+        => LoadDiagnostics = diagnostics;
 
     public ProjectContext(bool isStrict, string manifestDirectory,
         IReadOnlyList<SourceModule>? sourceModules = null)

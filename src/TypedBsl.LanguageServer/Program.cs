@@ -47,6 +47,7 @@ var server = await LanguageServer.From(options =>
             return Task.CompletedTask;
         })
         .WithHandler<TextDocumentSyncHandler>()
+        .WithHandler<WatchedFilesHandler>()
         .WithHandler<SettingsHandler>()
         .WithHandler<HoverHandler>()
         .WithHandler<CompletionHandler>()

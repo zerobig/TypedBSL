@@ -9,6 +9,7 @@ using BslSeverity = TypedBsl.Compiler.Semantics.DiagnosticSeverity;
 using BslSpan = TypedBsl.Compiler.Ast.SourceSpan;
 using TypedBsl.Compiler.Semantics.Types;
 using TypedBsl.Compiler.Semantics.Analysis;
+using TypedBsl.Compiler.Compilation.Project;
 
 namespace TypedBsl.LanguageServer;
 
@@ -32,6 +33,10 @@ public sealed class DiagnosticsHandler : IDisposable
     private readonly ProjectLoader _loader;
     private readonly TypedBslSettings _settings;
     private readonly ConcurrentDictionary<Uri, CancellationTokenSource> _pending = new();
+    // Подпись последнего опубликованного набора ошибок загрузки по манифесту:
+    // PublishDiagnostics идёт на каждое нажатие клавиши в любом открытом
+    // модуле проекта, а один и тот же набор ошибок манифеста повторять незачем.
+    private readonly ConcurrentDictionary<string, string> _manifestReported = new();
     // Линтер — по одному фоновому прогону на документ: повторный Schedule лишь
     // помечает, что нужен ещё один круг (догоняем последнюю версию документа).
     private readonly ConcurrentDictionary<Uri, byte> _lintRunning = new();
@@ -120,12 +125,14 @@ public sealed class DiagnosticsHandler : IDisposable
             return;
         }
 
+        var project = _loader.GetProject(uri);
         var provider = doc.Ast is not null
-            ? _cache.GetOrCreate(uri, doc, _loader.GetProject(uri))
+            ? _cache.GetOrCreate(uri, doc, project)
             : null;
 
         // 1. Синтаксис и типы — публикуем сразу, не дожидаясь линтера.
         Publish(uri, MergeDiagnostics(doc, provider));
+        PublishManifestDiagnostics(project);
 
         // 2. Линтер — вторым заходом, в отдельном потоке.
         if (_settings.Lint && doc.Ast is not null)
@@ -204,18 +211,9 @@ public sealed class DiagnosticsHandler : IDisposable
     {
         var protocolDiags = diagnostics
             .Where(d => d.Span != BslSpan.None)
-            .Select(d => new OmniSharp.Extensions.LanguageServer.Protocol.Models.Diagnostic
-            {
-                Range = new OmniSharp.Extensions.LanguageServer.Protocol.Models.Range(
-                    new Position(d.Span.Line - 1, d.Span.Column),
-                    new Position(d.Span.EndLine - 1, d.Span.EndColumn)),
-                Severity = d.Severity == BslSeverity.Error
-                    ? OmniSharp.Extensions.LanguageServer.Protocol.Models.DiagnosticSeverity.Error
-                    : OmniSharp.Extensions.LanguageServer.Protocol.Models.DiagnosticSeverity.Warning,
-                Message = d.Message,
-                Source = "typedbsl",
-                Code = d.Code is null ? (DiagnosticCode?)null : new DiagnosticCode(d.Code),
-            })
+            .Select(d => ToProtocolDiagnostic(d, new OmniSharp.Extensions.LanguageServer.Protocol.Models.Range(
+                new Position(d.Span.Line - 1, d.Span.Column),
+                new Position(d.Span.EndLine - 1, d.Span.EndColumn))))
             .ToList();
 
         _server.TextDocument.PublishDiagnostics(new PublishDiagnosticsParams
@@ -224,6 +222,93 @@ public sealed class DiagnosticsHandler : IDisposable
             Diagnostics = protocolDiags,
         });
     }
+
+    /// <summary>
+    /// Ошибки загрузки проекта (<see cref="ProjectContext.LoadDiagnostics"/>:
+    /// битый или несовместимый <c>typedbsl.json</c>, ошибка разбора модуля) —
+    /// на сам манифест. В модулях их не показать (спана нет, а модуль может
+    /// быть и вовсе не открыт), и без этого молча пустой проект в редакторе
+    /// неотличим от проекта без ошибок. Набор публикуется на каждое
+    /// различие с предыдущим: <c>publishDiagnostics</c> для манифеста идёт не
+    /// на каждое изменение открытого модуля, а исправленный манифест гасит
+    /// прежние ошибки пустым списком.
+    /// </summary>
+    private void PublishManifestDiagnostics(ProjectContext? project)
+    {
+        if (project is null) return;   // single-file режим: манифеста нет
+        var manifestPath = Path.GetFullPath(Path.Combine(project.ManifestDirectory, "typedbsl.json"));
+        if (ShouldPublishManifest(_manifestReported, manifestPath, project.LoadDiagnostics))
+            PublishDiagnosticsForPath(manifestPath, project.LoadDiagnostics);
+    }
+
+    /// <summary>
+    /// Нужно ли публиковать diagnostics загрузки по манифесту: <c>true</c> — набор
+    /// отличается от последнего опубликованного (или манифест был с ошибками,
+    /// а теперь чист — тогда публикуется пустой список, гасящий прежние).
+    /// Один и тот же набор на каждое нажатие клавиши в открытом модуле проекта не
+    /// повторяется.
+    /// </summary>
+    public static bool ShouldPublishManifest(
+        ConcurrentDictionary<string, string> reported, string manifestPath,
+        IReadOnlyList<BslDiagnostic> diagnostics)
+    {
+        if (diagnostics.Count == 0)
+            return reported.TryRemove(manifestPath, out _);
+
+        var signature = string.Join("\n", diagnostics.Select(d => $"{d.Severity}:{d.Message}"));
+        if (reported.TryGetValue(manifestPath, out var previous) && previous == signature)
+            return false;
+
+        reported[manifestPath] = signature;
+        return true;
+    }
+
+    /// <summary>
+    /// Манифест изменили на диске (<c>workspace/didChangeWatchedFiles</c>, см.
+    /// <see cref="WatchedFilesHandler"/>): перечитать проект и показать ошибки
+    /// загрузки на самом <c>typedbsl.json</c>. Нужно отдельно от
+    /// <see cref="PublishManifestDiagnostics"/>, потому что в проекте может не
+    /// быть ни одного открытого модуля — тогда diagnostics публиковать некому.
+    /// Манифеста нет (удалён) — снимаем прежние ошибки.
+    /// </summary>
+    public void PublishManifestDiagnosticsFor(string manifestPath)
+    {
+        var full = Path.GetFullPath(manifestPath);
+        var project = File.Exists(full) ? _loader.GetProjectByManifest(full) : null;
+        if (project is null)
+        {
+            if (ShouldPublishManifest(_manifestReported, full, Array.Empty<BslDiagnostic>()))
+                PublishDiagnosticsForPath(full, Array.Empty<BslDiagnostic>());
+            return;
+        }
+        PublishManifestDiagnostics(project);
+    }
+
+    private void PublishDiagnosticsForPath(string path, IReadOnlyList<BslDiagnostic> diagnostics)
+    {
+        // Диагностики загрузки — без спана: подсвечиваем начало манифеста
+        // (весь файл не подсвечиваем — правят-то обычно одно поле).
+        var start = new OmniSharp.Extensions.LanguageServer.Protocol.Models.Range(
+            new Position(0, 0), new Position(0, 1));
+        _server.TextDocument.PublishDiagnostics(new PublishDiagnosticsParams
+        {
+            Uri = DocumentUri.From(new Uri(path)),
+            Diagnostics = diagnostics.Select(d => ToProtocolDiagnostic(d, start)).ToList(),
+        });
+    }
+
+    private static OmniSharp.Extensions.LanguageServer.Protocol.Models.Diagnostic ToProtocolDiagnostic(
+        BslDiagnostic d, OmniSharp.Extensions.LanguageServer.Protocol.Models.Range range)
+        => new()
+        {
+            Range = range,
+            Severity = d.Severity == BslSeverity.Error
+                ? OmniSharp.Extensions.LanguageServer.Protocol.Models.DiagnosticSeverity.Error
+                : OmniSharp.Extensions.LanguageServer.Protocol.Models.DiagnosticSeverity.Warning,
+            Message = d.Message,
+            Source = "typedbsl",
+            Code = d.Code is null ? (DiagnosticCode?)null : new DiagnosticCode(d.Code),
+        };
 
     /// <summary>
     /// P5-22: объединить parse errors и semantic errors. Semantic errors

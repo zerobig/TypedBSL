@@ -100,6 +100,11 @@ function activate(context) {
         transport: node_1.TransportKind.stdio,
         options: { cwd: context.extensionPath },
     };
+    // Слежение за манифестом для synchronize.fileEvents (см. ниже): сам
+    // vscode-languageclient поставит слушателей create/change/delete на этот
+    // watcher и пришлёт серверу workspace/didChangeWatchedFiles.
+    const manifestWatcher = vscode.workspace.createFileSystemWatcher('**/typedbsl.json');
+    context.subscriptions.push(manifestWatcher);
     const clientOptions = {
         documentSelector: [{ scheme: 'file', language: 'typedbsl' }],
         // Начальные настройки сервера (см. TypedBslSettings на сервере).
@@ -110,8 +115,15 @@ function activate(context) {
             oscriptPath: oscriptPath(),
         }),
         synchronize: {
-        // Диагностики/hover/completion — через LSP-запросы, не через
-        // fileEvents (у нас textDocument/didChange — full sync).
+            // Диагностики/hover/completion — через LSP-запросы, не через
+            // fileEvents (у нас textDocument/didChange — full sync).
+            // Единственное исключение — манифест: typedbsl.json не .tbsl, didSave
+            // по нему серверу не приходит, поэтому об его изменении (правка в
+            // редакторе, `typedbsl --init` в терминале, git) клиент уведомляет
+            // через workspace/didChangeWatchedFiles → сервер перечитывает проект
+            // и переопубликовывает diagnostics открытых модулей, не дожидаясь
+            // следующего запроса.
+            fileEvents: manifestWatcher,
         },
     };
     client = new node_1.LanguageClient('typedbsl', 'TypedBSL Language Server', serverOptions, clientOptions);

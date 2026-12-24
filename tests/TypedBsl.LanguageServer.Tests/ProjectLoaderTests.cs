@@ -284,6 +284,117 @@ public class ProjectLoaderTests
     }
 
     [Fact]
+    public void ReloadManifest_Evicts_Cache_And_Raises_ProjectReloaded_Only_When_Cached()
+    {
+        // workspace/didChangeWatchedFiles по typedbsl.json: манифест — не .tbsl,
+        // didSave по нему не приходит. Клиент прислал событие → кэш проекта
+        // сбрасывается и поднимается ProjectReloaded, чтобы diagnostics открытых
+        // модулей переопубликовались, не дожидаясь следующего запроса.
+        var dir = Path.Combine(Path.GetTempPath(), "ls_watched_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var manifestPath = Path.GetFullPath(Path.Combine(dir, "typedbsl.json"));
+            File.WriteAllText(manifestPath, """
+            { "version": 1, "modules": [ { "file": "A.tbsl", "name": "A" } ] }
+            """);
+            File.WriteAllText(Path.Combine(dir, "A.tbsl"),
+                "Функция A1(): Число Экспорт Возврат 1; КонецФункции");
+
+            var loader = new ProjectLoader();
+            var reloaded = 0;
+            loader.ProjectReloaded += () => reloaded++;
+
+            // Проекта в кэше ещё нет — будить некого (первичная загрузка прочитает
+            // манифест как есть).
+            loader.ReloadManifest(manifestPath);
+            Assert.Equal(0, reloaded);
+
+            var uri = new Uri(Path.GetFullPath(Path.Combine(dir, "A.tbsl")));
+            var first = loader.GetProject(uri);
+            Assert.NotNull(first);
+            Assert.Equal(0, reloaded);
+
+            loader.ReloadManifest(manifestPath);
+            Assert.Equal(1, reloaded);
+
+            // Кэш пуст — повторное событие (клиент прислал change + delete)
+            // второй раз событие не поднимает.
+            loader.ReloadManifest(manifestPath);
+            Assert.Equal(1, reloaded);
+
+            // Следующий запрос читает манифест заново.
+            var second = loader.GetProject(uri);
+            Assert.NotNull(second);
+            Assert.NotSame(first, second);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void GetProjectByManifest_Loads_Project_Without_Open_Document()
+    {
+        // Путь для workspace/didChangeWatchedFiles и workspace/symbol: точки
+        // отсчёта в виде открытого модуля нет, есть только путь манифеста.
+        var dir = Path.Combine(Path.GetTempPath(), "ls_bymanifest_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var manifestPath = Path.GetFullPath(Path.Combine(dir, "typedbsl.json"));
+            File.WriteAllText(manifestPath, """
+            { "version": 1, "modules": [ { "file": "A.tbsl", "name": "A" } ] }
+            """);
+            File.WriteAllText(Path.Combine(dir, "A.tbsl"),
+                "Функция A1(): Число Экспорт Возврат 1; КонецФункции");
+
+            var loader = new ProjectLoader();
+            var ctx = loader.GetProjectByManifest(manifestPath);
+
+            Assert.NotNull(ctx);
+            Assert.Contains(ctx!.Modules, m => m.Name == "A");
+            // Кэш тот же, что у GetProject по файлу модуля.
+            Assert.Same(ctx, loader.GetProject(new Uri(Path.Combine(dir, "A.tbsl"))));
+            // Манифеста нет — null (в редакторе это значит «гасим прежние ошибки»).
+            Assert.Null(loader.GetProjectByManifest(Path.Combine(dir, "nope.json")));
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void Broken_Manifest_Is_Reported_In_LoadDiagnostics()
+    {
+        // Битый typedbsl.json раньше выглядел в редакторе как молча пустой проект:
+        // ошибку загрузки выдавал только CLI. Теперь она лежит в контексте, и LSP
+        // показывает её на самом манифесте.
+        var dir = Path.Combine(Path.GetTempPath(), "ls_loaddiag_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "typedbsl.json"), "{ \"version\": 1, \"modules\": [ ");
+            File.WriteAllText(Path.Combine(dir, "A.tbsl"),
+                "Функция A1(): Число Экспорт Возврат 1; КонецФункции");
+
+            var loader = new ProjectLoader();
+            var ctx = loader.GetProject(new Uri(Path.GetFullPath(Path.Combine(dir, "A.tbsl"))));
+
+            Assert.NotNull(ctx);
+            Assert.Empty(ctx!.Modules);
+            Assert.Contains(ctx.LoadDiagnostics,
+                d => d.Message.StartsWith("Не удалось загрузить typedbsl.json"));
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
     public void Broken_Module_Does_Not_Cause_Undefined_Variable_In_Consumer()
     {
         // P2-13: если модуль не разобрался (ошибка в нём), его имя всё равно

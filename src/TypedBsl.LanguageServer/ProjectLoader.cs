@@ -199,6 +199,28 @@ public sealed class ProjectLoader
     }
 
     /// <summary>
+    /// Манифест изменился на диске вне редактора документов (клиент прислал
+    /// <c>workspace/didChangeWatchedFiles</c>: <c>typedbsl.json</c> — не
+    /// <c>.tbsl</c>, <c>didSave</c> по нему серверу не приходит). Сбрасываем
+    /// кэш проекта и сразу поднимаем <see cref="ProjectReloaded"/>, чтобы
+    /// diagnostics открытых модулей переопубликовались, а не ждали следующего
+    /// запроса (правка в редакторе, <c>typedbsl --init</c> в терминале,
+    /// git checkout). Проекта ещё нет в кэше — будить некого: первичная
+    /// загрузка прочитает файл как есть.
+    /// </summary>
+    public void ReloadManifest(string manifestPath)
+    {
+        if (string.IsNullOrEmpty(manifestPath)) return;
+        var key = Path.GetFullPath(manifestPath);
+        bool wasCached;
+        lock (_lock)
+        {
+            wasCached = _cache.Remove(key);
+        }
+        if (wasCached) ProjectReloaded?.Invoke();
+    }
+
+    /// <summary>
     /// Корень для поиска метаданных: каталог выгрузки конфигурации из поля
     /// <c>metadata</c> манифеста (если задан и существует — см.
     /// <see cref="ProjectContext.MetadataDirectory"/>), иначе — корень проекта.
@@ -264,7 +286,10 @@ public sealed class ProjectLoader
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var manifestDir = Path.GetDirectoryName(manifestPath)!;
         var ctx = new ProjectContext(isStrict: _strict, manifestDir, TestingProjectModules(manifestPath));
-        new LoadProjectPass().Run(ctx);
+        // Результат прохода загрузки нужен не только компилятору: в редакторе
+        // он иначе терялся бы, и битый манифест (или ошибка разбора модуля)
+        // выглядел бы как молча пустой проект — см. ProjectContext.LoadDiagnostics.
+        ctx.SetLoadDiagnostics(new LoadProjectPass().Run(ctx).Diagnostics);
         new LoadMetadataPass().Run(ctx);
         new BuildProjectSymbolsPass().Run(ctx);
         sw.Stop();

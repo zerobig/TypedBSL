@@ -50,8 +50,9 @@ internal sealed class ContextValidator
     {
         var kind = _kind;
 
-        // В общих модулях разрешён ровно один контекст.
-        if (kind is ModuleKind.ServerCommon or ModuleKind.ClientCommon)
+        // В общих модулях и модуле объекта обработки разрешён ровно один контекст
+        // (виды без директив: &НаКлиенте/&НаСервереБезКонтекста платформа в них не примет).
+        if (!kind.EmitsDirectives())
         {
             var allowed = kind.DefaultContext();
             foreach (var f in _module.Declarations)
@@ -237,6 +238,7 @@ internal sealed class ContextValidator
     {
         ModuleKind.ServerCommon => "серверном общем модуле",
         ModuleKind.ClientCommon => "клиентском общем модуле",
+        ModuleKind.ObjectModule => "модуле объекта обработки",
         _ => "модуле",
     };
 

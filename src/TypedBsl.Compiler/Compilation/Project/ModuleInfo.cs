@@ -21,4 +21,28 @@ public sealed record ModuleInfo(
     string? SourceText = null,
     bool External = false,
     string? Target = null,
-    bool Lint = true);
+    bool Lint = true)
+{
+    /// <summary>
+    /// P-1: имя объекта 1С для <see cref="ModuleKind.ObjectModule"/> — из
+    /// <c>config-path</c>/<c>target</c> (<c>DataProcessor.Зод</c>,
+    /// <c>Обработка.Зод</c> → <c>Зод</c>), иначе имя модуля.
+    ///
+    /// Им задаются тип неявной переменной <c>ЭтотОбъект</c>
+    /// (<c>ОбработкаОбъект.&lt;Имя&gt;</c>) и маршрут вывода
+    /// <c>DataProcessors/&lt;Имя&gt;/Ext/ObjectModule.bsl</c>.
+    /// </summary>
+    public string ObjectName => ObjectNameOf(ConfigPath)
+        ?? ObjectNameOf(Target)
+        ?? Name;
+
+    /// <summary>Последний сегмент пути конфигурации (<c>DataProcessor.Зод</c> → <c>Зод</c>).</summary>
+    private static string? ObjectNameOf(string? configPath)
+    {
+        if (string.IsNullOrWhiteSpace(configPath)) return null;
+        var trimmed = configPath.Trim();
+        var dot = trimmed.LastIndexOf('.');
+        var name = dot >= 0 ? trimmed[(dot + 1)..] : trimmed;
+        return name.Length > 0 ? name : null;
+    }
+}

@@ -131,12 +131,23 @@ public sealed class ProjectPipeline
                 return new ProjectPipelineResult(compiled, allDiags);
 
             var relSource = Path.GetRelativePath(ctx.ManifestDirectory, m.FilePath);
-            var relBsl = Path.ChangeExtension(relSource, ".bsl");
+            var relBsl = RelativeOutputPath(m, relSource);
             compiled.Add(new CompiledModule(m.Name, m.Kind, cg.Code, relBsl));
         }
 
         return new ProjectPipelineResult(compiled, allDiags);
     }
+
+    /// <summary>
+    /// P-1: путь вывода модуля в <c>--out-dir</c>. Обычные модули — как исходник
+    /// (<c>.tbsl</c> → <c>.bsl</c>), а модуль объекта обработки — в раскладке
+    /// выгрузки конфигурации 1С: <c>DataProcessors/&lt;Имя&gt;/Ext/ObjectModule.bsl</c>
+    /// (имя объекта — <see cref="ModuleInfo.ObjectName"/>).
+    /// </summary>
+    private static string RelativeOutputPath(ModuleInfo module, string relSource)
+        => module.Kind == ModuleKind.ObjectModule
+            ? $"DataProcessors/{module.ObjectName}/Ext/ObjectModule.bsl"
+            : Path.ChangeExtension(relSource, ".bsl");
 
     // ───────────── per-module ─────────────
 

@@ -1,5 +1,6 @@
 ﻿using System.Collections.Concurrent;
 using TypedBsl.Compiler.Ast;
+using TypedBsl.Compiler.Compilation;
 using TypedBsl.Compiler.Compilation.Project;
 using TypedBsl.Compiler.Semantics;
 using TypedBsl.Compiler.Semantics.Query;
@@ -53,12 +54,15 @@ public sealed class AnalysisCache
         // (плюс pre-lowering проходы). На файле в тысячи строк именно он
         // «холодный старт»: без замера не отличить его от разбора.
         var sw = System.Diagnostics.Stopwatch.StartNew();
+        var module = ModuleFor(uri, project);
         var provider = new TypeInfoProvider(
             doc.Ast,
             strict: _strict?.Invoke() ?? false,
             project: project,
-            dispatcherModuleName: DispatcherFor(uri, project),
-            knownPlatformNames: _knownNames);
+            dispatcherModuleName: DispatcherFor(module, project),
+            knownPlatformNames: _knownNames,
+            moduleKind: module?.Kind ?? ModuleKind.Server,
+            objectModuleName: ObjectModuleName(module));
         sw.Stop();
         _cache[uri] = new Entry(doc.Version, provider);
 
@@ -83,14 +87,17 @@ public sealed class AnalysisCache
         if (doc.Ast is null) return Array.Empty<Diagnostic>();
 
         var sw = System.Diagnostics.Stopwatch.StartNew();
+        var module = ModuleFor(uri, project);
         var provider = new TypeInfoProvider(
             doc.Ast,
             strict: _strict?.Invoke() ?? false,
             project: project,
-            dispatcherModuleName: DispatcherFor(uri, project),
+            dispatcherModuleName: DispatcherFor(module, project),
             knownPlatformNames: _knownNames,
             lint: true,
-            sourceText: doc.Source);
+            sourceText: doc.Source,
+            moduleKind: module?.Kind ?? ModuleKind.Server,
+            objectModuleName: ObjectModuleName(module));
         var diagnostics = provider.Diagnostics
             .Where(d => LintRuleCodes.IsKnown(d.Code))
             .ToList();
@@ -113,6 +120,15 @@ public sealed class AnalysisCache
     /// которые проект компилирует штатно.
     /// </summary>
     private static string? DispatcherFor(Uri uri, ProjectContext? project)
+        => DispatcherFor(ModuleFor(uri, project), project);
+
+    private static string? DispatcherFor(ModuleInfo? module, ProjectContext? project)
+        => module is null || project is null
+            ? null
+            : project.DispatcherModuleName(module.Kind);
+
+    /// <summary>Модуль проекта, которому принадлежит открытый в редакторе файл.</summary>
+    private static ModuleInfo? ModuleFor(Uri uri, ProjectContext? project)
     {
         if (project is null) return null;
         var fullPath = Path.GetFullPath(uri.LocalPath);
@@ -120,10 +136,17 @@ public sealed class AnalysisCache
         {
             if (string.Equals(Path.GetFullPath(module.FilePath), fullPath,
                 StringComparison.OrdinalIgnoreCase))
-                return project.DispatcherModuleName(module.Kind);
+                return module;
         }
         return null;
     }
+
+    /// <summary>
+    /// P-1: имя объекта 1С для модуля объекта обработки — чтобы редактор (hover,
+    /// диагностики) типизировал неявный <c>ЭтотОбъект</c> так же, как компиляция.
+    /// </summary>
+    private static string? ObjectModuleName(ModuleInfo? module)
+        => module is { Kind: ModuleKind.ObjectModule } ? module.ObjectName : null;
 
     public void Invalidate(Uri uri)
     {

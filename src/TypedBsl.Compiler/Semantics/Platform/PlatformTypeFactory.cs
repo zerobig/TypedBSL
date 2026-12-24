@@ -39,6 +39,7 @@ public static class PlatformTypeFactory
         "ПланВидовХарактеристикСсылка", "ПланВидовХарактеристикОбъект", "ПланВидовХарактеристикМенеджер",
         "РегистрСведенийМенеджер", "РегистрСведенийНаборЗаписей", "РегистрСведенийКлючЗаписи",
         "РегистрНакопленияМенеджер", "РегистрНакопленияНаборЗаписей", "РегистрНакопленияКлючЗаписи",
+        "ОбработкаОбъект",
         "БизнесПроцессСсылка", "БизнесПроцессОбъект", "БизнесПроцессМенеджер",
         "ЗадачаСсылка", "ЗадачаОбъект", "ЗадачаМенеджер",
     };
@@ -72,6 +73,19 @@ public static class PlatformTypeFactory
 
         var managerName = $"{category}Менеджер.{entityName}";
         return _cache.GetOrAdd(managerName, _ => BuildManager(category, entityName));
+    }
+
+    /// <summary>
+    /// P-1: <c>ОбработкаОбъект.X</c> — объект обработки, тип неявной переменной
+    /// <c>ЭтотОбъект</c> в модуле объекта. Методы и реквизиты — из
+    /// platform-types.json (плейсхолдер <c>&lt;Имя обработки&gt;</c>);
+    /// пользовательские реквизиты/табличные части — через <c>HasUnknownFields</c>.
+    /// </summary>
+    public static PlatformType? ResolveDataProcessorObject(string entityName)
+    {
+        if (string.IsNullOrEmpty(entityName)) return null;
+        if (!char.IsLetter(entityName[0]) && entityName[0] != '_') return null;
+        return ResolvePlatformType($"ОбработкаОбъект.{entityName}");
     }
 
     /// <summary>
@@ -159,6 +173,9 @@ public static class PlatformTypeFactory
             ["ПланВидовХарактеристикМенеджер"] = "<Имя плана видов характеристик>",
             ["ПланВидовХарактеристикСсылка"] = "<Имя плана видов характеристик>",
             ["ПланВидовХарактеристикОбъект"] = "<Имя плана видов характеристик>",
+            // P-1: объект обработки — тип неявной переменной `ЭтотОбъект`
+            // в модуле объекта (см. SemanticAnalyzer.DeclareObjectModuleThis).
+            ["ОбработкаОбъект"] = "<Имя обработки>",
         };
 
     /// <summary>

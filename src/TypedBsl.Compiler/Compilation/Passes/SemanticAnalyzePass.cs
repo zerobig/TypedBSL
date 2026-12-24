@@ -31,11 +31,18 @@ public sealed class SemanticAnalyzePass : IAstPass
 
     public PassResult Run(ModuleAst module, PassContext context)
     {
+        var project = _project ?? context.Project;
+        // P-1: вид модуля нужен семантике для неявных объявлений (`ЭтотОбъект`
+        // в модуле объекта обработки); имя объекта 1С — из манифеста
+        // (ModuleInfo.ObjectName), а в single-file-режиме — из имени модуля.
+        var objectName = ObjectModuleObjectName(project, context, module);
         var analyzer = new SemanticAnalyzer(
             strict: context.IsStrict,
-            projectContext: _project ?? context.Project,
+            projectContext: project,
             currentDispatcherModuleName: context.DispatcherModuleName,
-            lint: _lint);
+            lint: _lint,
+            moduleKind: context.ModuleKind,
+            objectModuleName: objectName);
         // P4-14d: подавление lint-правил управляющими комментариями
         // (`// typedbsl-lint-disable-next-line self-assign` и т.п.). Нужен
         // исходник — есть только в PassContext; без него фильтр — no-op.
@@ -58,5 +65,24 @@ public sealed class SemanticAnalyzePass : IAstPass
             context.Set(new ModuleRecordTypes(analyzer.ModuleRecords));
 
         return new PassResult(module, diagnostics);
+    }
+
+    /// <summary>
+    /// P-1: имя объекта 1С для модуля объекта обработки — <c>config-path</c>/
+    /// <c>target</c> из манифеста (<c>DataProcessor.Зод</c> → <c>Зод</c>), а без
+    /// манифеста (single-file-режим) — имя модуля. <c>null</c> — модуль не
+    /// объектный: неявных объявлений нет.
+    /// </summary>
+    private static string? ObjectModuleObjectName(
+        ProjectContext? project, PassContext context, ModuleAst module)
+    {
+        if (context.ModuleKind != ModuleKind.ObjectModule) return null;
+
+        if (project is not null
+            && module.ModuleName is { Length: > 0 } name
+            && project.ByName.TryGetValue(name, out var info))
+            return info.ObjectName;
+
+        return module.ModuleName;
     }
 }

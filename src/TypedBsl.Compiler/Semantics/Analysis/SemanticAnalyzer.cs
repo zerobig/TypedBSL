@@ -1,6 +1,7 @@
 ﻿using System.Text;
 using TypedBsl.Compiler.Ast;
 using TypedBsl.Compiler.Codegen;
+using TypedBsl.Compiler.Compilation;
 using TypedBsl.Compiler.Compilation.Project;
 using TypedBsl.Compiler.Semantics.Platform;
 using TypedBsl.Compiler.Semantics.Query;
@@ -191,16 +192,25 @@ public sealed partial class SemanticAnalyzer
         "Ключи", "Значения", "Очистить",
     };
 
+    // P-1: вид модуля (неявные объявления: `ЭтотОбъект` в модуле объекта
+    // обработки) и имя объекта 1С для этого вида (ModuleInfo.ObjectName).
+    private readonly ModuleKind _moduleKind;
+    private readonly string? _objectModuleName;
+
     public SemanticAnalyzer(
         bool strict = false,
         ProjectContext? projectContext = null,
         string? currentDispatcherModuleName = null,
-        bool lint = false)
+        bool lint = false,
+        ModuleKind moduleKind = ModuleKind.Server,
+        string? objectModuleName = null)
     {
         _strict = strict;
         _projectContext = projectContext;
         _currentDispatcherModuleName = currentDispatcherModuleName;
         _lint = lint;
+        _moduleKind = moduleKind;
+        _objectModuleName = objectModuleName;
     }
 
     public IReadOnlyList<Diagnostic> Analyze(ModuleAst module)
@@ -212,6 +222,7 @@ public sealed partial class SemanticAnalyzer
         _returnValueAllowed = false;
         _moduleScope = new Scope();
         CollectModuleDeclarations(module);
+        DeclareObjectModuleThis(module);
 
         // P4-24b: предварительный (тихий) fixpoint-вывод типов возврата Функций
         // без аннотации — до основного прохода. Основной проход идёт по тексту
@@ -354,6 +365,28 @@ public sealed partial class SemanticAnalyzer
 
     private static readonly Dictionary<string, Type> EmptyNarrowings
         = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// P-1: в модуле объекта обработки 1С доступна неявная переменная
+    /// <c>ЭтотОбъект</c> с типом <c>ОбработкаОбъект.&lt;Имя&gt;</c>. Объявляется
+    /// до fixpoint'а вывода типов возврата — иначе <c>Возврат ЭтотОбъект</c> и
+    /// <c>ЭтотОбъект.Метаданные()</c> в экспортных функциях без аннотации дали бы
+    /// Unknown. Пользовательские реквизиты и методы модуля — через
+    /// <c>HasUnknownFields</c> специализированного типа: без ложных диагностик.
+    /// </summary>
+    private void DeclareObjectModuleThis(ModuleAst module)
+    {
+        if (_moduleKind != ModuleKind.ObjectModule) return;
+
+        var objectName = string.IsNullOrEmpty(_objectModuleName)
+            ? module.ModuleName
+            : _objectModuleName;
+        if (string.IsNullOrEmpty(objectName)) return;
+
+        var resolved = PlatformTypeFactory.ResolveDataProcessorObject(objectName);
+        _moduleScope.TryDeclare(
+            "ЭтотОбъект", (Type?)resolved ?? Type.Unknown, SymbolKind.Variable);
+    }
 
     private void CollectModuleDeclarations(ModuleAst module)
     {

@@ -58,6 +58,14 @@ public sealed partial class TypeInfoProvider
     /// Исходник модуля. Нужен правилу 33 (bsldoc): комментарий над объявлением
     /// есть только в тексте, в AST его нет.
     /// </param>
+    /// <param name="moduleKind">
+    /// P-1: вид модуля из манифеста (модуль объекта обработки — неявный
+    /// <c>ЭтотОбъект</c>). Без манифеста — <see cref="ModuleKind.Server"/>.
+    /// </param>
+    /// <param name="objectModuleName">
+    /// P-1: имя объекта 1С для модуля объекта (<c>ModuleInfo.ObjectName</c>);
+    /// <c>null</c> — имя берётся из <c>ModuleAst.ModuleName</c>.
+    /// </param>
     public TypeInfoProvider(
         ModuleAst module,
         bool strict = false,
@@ -65,12 +73,14 @@ public sealed partial class TypeInfoProvider
         string? dispatcherModuleName = null,
         Func<string, IReadOnlyCollection<string>?>? knownPlatformNames = null,
         bool lint = false,
-        string? sourceText = null)
+        string? sourceText = null,
+        ModuleKind moduleKind = ModuleKind.Server,
+        string? objectModuleName = null)
     {
         _knownPlatformNames = knownPlatformNames;
         _project = project;
         var passCtx = new PassContext(
-            strict, ModuleKind.Server, sourceText: null, project, dispatcherModuleName);
+            strict, moduleKind, sourceText: null, project, dispatcherModuleName);
         var diags = new List<Diagnostic>();
         // Правило 33 (bsldoc) проверяет исходный AST (до QueryPipeline) по
         // тексту модуля.
@@ -86,7 +96,8 @@ public sealed partial class TypeInfoProvider
         }
         _module = current;
 
-        _analyzer = new SemanticAnalyzer(strict, project, dispatcherModuleName, lint: lint);
+        _analyzer = new SemanticAnalyzer(strict, project, dispatcherModuleName,
+            lint: lint, moduleKind: moduleKind, objectModuleName: objectModuleName);
         diags.AddRange(_analyzer.Analyze(_module));
         Diagnostics = diags;
     }

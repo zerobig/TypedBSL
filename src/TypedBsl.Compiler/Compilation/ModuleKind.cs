@@ -14,6 +14,11 @@ namespace TypedBsl.Compiler.Compilation;
 /// <see cref="ServerCommon"/> и <see cref="ClientCommon"/> — реальные общие
 /// модули: директивы не эмитятся (платформа их не принимает), валидируется
 /// единственный разрешённый контекст.
+///
+/// <see cref="ObjectModule"/> (P-1) — модуль объекта обработки
+/// (<c>DataProcessors/&lt;Имя&gt;/Ext/ObjectModule.bsl</c>): директивы не
+/// эмитятся, разрешён только серверный контекст, доступна неявная переменная
+/// <c>ЭтотОбъект</c> типа <c>ОбработкаОбъект.&lt;Имя&gt;</c>.
 /// </summary>
 public enum ModuleKind
 {
@@ -28,12 +33,18 @@ public enum ModuleKind
 
     /// <summary>Клиентский общий модуль. Директивы не эмитятся, разрешён только Client.</summary>
     ClientCommon,
+
+    /// <summary>
+    /// Модуль объекта обработки (P-1). Директивы не эмитятся, разрешён только
+    /// Server; доступна неявная переменная <c>ЭтотОбъект</c>.
+    /// </summary>
+    ObjectModule,
 }
 
 public static class ModuleKindExtensions
 {
     /// <summary>Принимаемые значения kind (CLI / manifest / control comment).</summary>
-    public const string ValidKindNames = "server|client|server-common|client-common|form";
+    public const string ValidKindNames = "server|client|server-common|client-common|object-module|form";
 
     /// <summary>
     /// Парсит значение kind из CLI-флага, манифеста или control comment.
@@ -48,6 +59,7 @@ public static class ModuleKindExtensions
             "client" => ModuleKind.Client,
             "server-common" => ModuleKind.ServerCommon,
             "client-common" => ModuleKind.ClientCommon,
+            "object-module" => ModuleKind.ObjectModule,
             _ => (ModuleKind)(-1),
         };
         return kind is not (ModuleKind)(-1);
@@ -62,6 +74,7 @@ public static class ModuleKindExtensions
         ModuleKind.Client => "client",
         ModuleKind.ServerCommon => "server-common",
         ModuleKind.ClientCommon => "client-common",
+        ModuleKind.ObjectModule => "object-module",
         _ => "server",
     };
 
@@ -75,17 +88,20 @@ public static class ModuleKindExtensions
     public static bool EmitsDirectives(this ModuleKind kind) => kind switch
     {
         ModuleKind.ServerCommon or ModuleKind.ClientCommon => false,
+        ModuleKind.ObjectModule => false,
         _ => true,
     };
 
     /// <summary>
     /// Проверка, разрешён ли контекст в этом типе модуля. Server/Client (legacy) —
-    /// все разрешены. Общие модули — только свой единственный.
+    /// все разрешены. Общие модули — только свой единственный, модуль объекта
+    /// обработки — только Server (контекст формы в нём отсутствует).
     /// </summary>
     public static bool IsContextAllowed(this ModuleKind kind, MethodContext ctx) => kind switch
     {
         ModuleKind.ServerCommon => ctx == MethodContext.Server,
         ModuleKind.ClientCommon => ctx == MethodContext.Client,
+        ModuleKind.ObjectModule => ctx == MethodContext.Server,
         _ => true,
     };
 }

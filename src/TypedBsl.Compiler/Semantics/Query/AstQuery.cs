@@ -97,6 +97,7 @@ public static class AstQuery
         ModuleAst m => m.Variables.Cast<AstNode>()
             .Concat(m.Declarations)
             .Concat(m.RecordsOrEmpty)
+            .Concat(m.AliasesOrEmpty)
             .Concat(new AstNode[] { m.TopLevelStatements }),
 
         // Body ДО LocalVars: у AssignmentStmtAst и VarDeclAst одинаковый

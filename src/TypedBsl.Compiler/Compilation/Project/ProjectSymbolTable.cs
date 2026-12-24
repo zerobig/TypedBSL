@@ -26,16 +26,23 @@ public sealed class ProjectSymbolTable
     private readonly Dictionary<string, Dictionary<string, BslType>> _records;
     private readonly Dictionary<string, HashSet<string>> _exports;
 
+    // P-2: union-алиасы типов (`Псевдоним Схема = A | B`) — в том же
+    // type-namespace, что и Records.
+    private readonly Dictionary<string, Dictionary<string, BslType>> _aliases;
+
     public ProjectSymbolTable(
         Dictionary<string, Dictionary<string, BslType>> byModule,
         Dictionary<string, HashSet<string>> exports,
         Dictionary<string, Dictionary<string, BslType>>? functions = null,
-        Dictionary<string, Dictionary<string, BslType>>? records = null)
+        Dictionary<string, Dictionary<string, BslType>>? records = null,
+        Dictionary<string, Dictionary<string, BslType>>? aliases = null)
     {
         _byModule = byModule;
         _exports = exports;
         _functions = functions ?? byModule;
         _records = records ?? byModule;
+        _aliases = aliases ?? new Dictionary<string, Dictionary<string, BslType>>(
+            StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>Тип символа в модуле (обычно FunctionType). <c>null</c> — нет такого символа.</summary>
@@ -58,6 +65,14 @@ public sealed class ProjectSymbolTable
     public RecordType? ResolveRecord(string module, string name)
         => _records.TryGetValue(module, out var syms)
            && syms.TryGetValue(name, out var t) ? t as RecordType : null;
+
+    /// <summary>
+    /// P-2: экспортированный union-алиас типа модуля (`Псевдоним Схема = A | B`) —
+    /// уже развёрнутый тип. <c>null</c> — алиаса нет (или он не Экспорт).
+    /// </summary>
+    public BslType? ResolveAlias(string module, string name)
+        => _aliases.TryGetValue(module, out var syms)
+           && syms.TryGetValue(name, out var t) ? t : null;
 
     public bool IsExported(string module, string name)
         => _exports.TryGetValue(module, out var e) && e.Contains(name);
@@ -95,44 +110,6 @@ public sealed class ProjectSymbolTable
         return count;
     }
 
-    /// <summary>
-    /// P2-15h: все имена типов, упомянутые в type-выражении (включая аргументы
-    /// generic'ов и поля inline-структур). Нужны проходу 2a′: по ним видно,
-    /// что правая часть объявления-алиаса ещё ссылается на неразрешённый алиас.
-    /// </summary>
-    private static IEnumerable<string> ReferencedTypeNames(TypeRef? tref)
-    {
-        switch (tref)
-        {
-            case NamedTypeRef n:
-                yield return n.Name.ToString();
-                foreach (var arg in n.TypeArgsOrEmpty)
-                    foreach (var inner in ReferencedTypeNames(arg))
-                        yield return inner;
-                break;
-
-            case UnionTypeRef u:
-                foreach (var alt in u.Alternatives)
-                    foreach (var inner in ReferencedTypeNames(alt))
-                        yield return inner;
-                break;
-
-            case StructTypeRef s:
-                foreach (var field in s.Fields.Values)
-                    foreach (var inner in ReferencedTypeNames(field))
-                        yield return inner;
-                break;
-
-            case FunctionTypeRef f:
-                foreach (var p in f.Parameters)
-                    foreach (var inner in ReferencedTypeNames(p))
-                        yield return inner;
-                foreach (var inner in ReferencedTypeNames(f.Return))
-                    yield return inner;
-                break;
-        }
-    }
-
     // ───────────── build ─────────────
 
     public static ProjectSymbolTable Build(ProjectContext context)
@@ -140,26 +117,46 @@ public sealed class ProjectSymbolTable
         var byModule = new Dictionary<string, Dictionary<string, BslType>>(StringComparer.OrdinalIgnoreCase);
         var functions = new Dictionary<string, Dictionary<string, BslType>>(StringComparer.OrdinalIgnoreCase);
         var records = new Dictionary<string, Dictionary<string, BslType>>(StringComparer.OrdinalIgnoreCase);
+        var aliases = new Dictionary<string, Dictionary<string, BslType>>(StringComparer.OrdinalIgnoreCase);
         var exports = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
 
         // ─── Проход 1: собрать заглушки всех RecordType (qualified) ───
         // Не только Экспорт: не-экспортный Record может быть типом поля
         // Экспорт-рекорда (тип должен резолвиться внутри сборки сигнатур).
 
+        // P-3: заглушки — «скелеты» с изменяемыми полями/методами: проходы 2a–2c
+        // дозаполняют их на месте, поэтому identity RecordType сохраняется, а
+        // взаимная рекурсия через границу модулей не упирается в глубину снимков.
         var recordsByQualified = new Dictionary<string, RecordType>(StringComparer.OrdinalIgnoreCase);
         foreach (var m in context.Modules)
         {
             foreach (var r in m.Ast.RecordsOrEmpty)
             {
                 var qualified = $"{m.Name}.{r.Name}";
+                var optionalCount = 0;
+                for (var i = r.Fields.Count - 1; i >= 0; i--)
+                {
+                    if (r.Fields[i].DefaultValue is null) break;
+                    optionalCount++;
+                }
                 // R2: generic-схема через границу модуля сохраняет параметры типа —
                 // иначе `A.Схема<Число>` и `ПоляВ<A.Необязательно, A.Адрес>` в
                 // другом модуле получают «Record не имеет параметров типа».
-                recordsByQualified[qualified] = new RecordType(
-                    qualified, Array.Empty<RecordField>(), null,
-                    TypeParams: r.GenericParams);
+                recordsByQualified[qualified] = RecordType.CreateSkeleton(
+                    qualified, r.GenericParams, optionalFieldCount: r.IsAlias ? 0 : optionalCount);
             }
         }
+
+        // ─── Проход 1b (P-2): заглушки union-алиасов типов ───
+        // Как и Records — все, не только Экспорт: на RHS алиаса может сослаться
+        // не-экспортный Record (тип поля) и наоборот. До первой итерации fixpoint'а
+        // это Unknown: рекурсивный алиас (`Псевдоним Схема = ... | Zod_Массив`,
+        // `Рекорд Zod_Массив(Элемент: Схема)`) не должен получать «неизвестный тип».
+
+        var aliasesByQualified = new Dictionary<string, BslType>(StringComparer.OrdinalIgnoreCase);
+        foreach (var m in context.Modules)
+            foreach (var a in m.Ast.AliasesOrEmpty)
+                aliasesByQualified[$"{m.Name}.{a.Name}"] = BslType.Unknown;
 
         // ─── Хелпер: резолвинг TypeRef с учётом records ───
         // currentModule: для поиска локальных records (квалифицированные
@@ -180,89 +177,80 @@ public sealed class ProjectSymbolTable
                         $"{currentModule}.{name}", out var local) ? local : null,
                     lookupQualifiedRecord: qualifiedName => recordsByQualified.TryGetValue(
                         qualifiedName, out var qualified) ? qualified : null,
+                    lookupLocalAlias: name => aliasesByQualified.TryGetValue(
+                        $"{currentModule}.{name}", out var localAlias) ? localAlias : null,
+                    lookupQualifiedAlias: qualifiedName => aliasesByQualified.TryGetValue(
+                        qualifiedName, out var qualifiedAlias) ? qualifiedAlias : null,
                     resolveDefinedType: name => context.Metadata?.ResolveDefinedType(name))
                 .Resolve(tref, typeVars, typeVarBounds);
 
-        // ─── Проход 2a: поля (методы пока пустые) ───
+        // ─── Проходы 2a / 2a′ / 2a″ (P2-15h, P-2) — общий fixpoint ───
+        //
+        // 2a  — поля (методы пока пустые);
+        // 2a′ — поля именованных производных Record'ов (`Рекорд X = Расширить<...>`):
+        //       схема берётся из выражения типа;
+        // 2a″ — тела union-алиасов (`Псевдоним Схема = A | B`).
+        //
+        // Все три связаны: поле Record'а может иметь тип алиаса
+        // (`Рекорд Zod_Массив(Элемент: Схема)`), а RHS алиаса — ссылаться на
+        // Record'ы и на другие алиасы (в т.ч. из другого модуля: порядок модулей в
+        // манифесте произволен). Одна итерация разворачивает такую ссылку на один
+        // уровень глубже, поэтому итераций — «объявлений + 2» (как в
+        // SemanticAnalyzer). Диагностик здесь нет: ошибки аннотаций уже выдал
+        // семантический анализ самого модуля.
 
-        foreach (var m in context.Modules)
+        var totalDeclarations = context.Modules.Sum(
+            m => m.Ast.RecordsOrEmpty.Count + m.Ast.AliasesOrEmpty.Count);
+        for (var iter = 0; iter < totalDeclarations + 2; iter++)
         {
-            foreach (var r in m.Ast.RecordsOrEmpty)
+            // ─── Проход 2a: поля (методы пока пустые) ───
+            foreach (var m in context.Modules)
             {
-                if (r.IsAlias) continue;   // схема производного — проход 2a′
-                var qualified = $"{m.Name}.{r.Name}";
-
-                var newFields = new List<RecordField>();
-                foreach (var f in r.Fields)
+                foreach (var r in m.Ast.RecordsOrEmpty)
                 {
-                    if (f.Type is null) continue;
-                    newFields.Add(new RecordField(
-                        f.Name, Resolve(f.Type, m.Name, null)));
+                    if (r.IsAlias) continue;   // схема производного — проход 2a′
+                    var qualified = $"{m.Name}.{r.Name}";
+
+                    var newFields = new List<RecordField>();
+                    foreach (var f in r.Fields)
+                    {
+                        if (f.Type is null) continue;
+                        newFields.Add(new RecordField(
+                            f.Name, Resolve(f.Type, m.Name, null)));
+                    }
+
+                    // P3-7: хвостовые поля со значением по умолчанию можно не
+                    // передавать в `Новый A.Point(...)` — счётчик нужен и в чужом модуле.
+                    // Он посчитан в проходе 1 (по AST) и лежит в скелете; здесь только
+                    // дозаполняем поля (P-3: на месте, identity сохраняется).
+                    recordsByQualified[qualified].FillFieldsInPlace(newFields);
                 }
-
-                // P3-7: хвостовые поля со значением по умолчанию можно не
-                // передавать в `Новый A.Point(...)` — счётчик нужен и в чужом модуле.
-                var optionalCount = 0;
-                for (var i = r.Fields.Count - 1; i >= 0; i--)
-                {
-                    if (r.Fields[i].DefaultValue is null) break;
-                    optionalCount++;
-                }
-
-                var existing = recordsByQualified[qualified];
-                recordsByQualified[qualified] = existing with
-                {
-                    Fields = newFields,
-                    OptionalFieldCount = optionalCount,
-                };
             }
-        }
 
-        // ─── Проход 2a′ (P2-15h): поля именованных производных Record'ов ───
-        // `Рекорд Полный = Расширить<Данные, {Цвет: Строка}>` — схема берётся из
-        // выражения типа (поля базовых Record'ов уже полные после 2a). Алиас
-        // может ссылаться на алиас из другого модуля, а порядок модулей в
-        // манифесте произволен, поэтому — до сходимости: в итерации участвуют
-        // только те алиасы, чьи упомянутые алиасы уже разрешены (иначе
-        // `Расширить<ЧужойАлиас, {...}>` принял бы пустую схему за готовую).
-
-        var pendingAliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var m in context.Modules)
-            foreach (var r in m.Ast.RecordsOrEmpty)
-                if (r.IsAlias) pendingAliases.Add($"{m.Name}.{r.Name}");
-
-        while (pendingAliases.Count > 0)
-        {
-            var progress = false;
+            // ─── Проход 2a′: поля именованных производных Record'ов ───
             foreach (var m in context.Modules)
             {
                 foreach (var r in m.Ast.RecordsOrEmpty)
                 {
                     if (!r.IsAlias) continue;
-                    var qualified = $"{m.Name}.{r.Name}";
-                    if (!pendingAliases.Contains(qualified)) continue;
-
-                    // Ждём, пока упомянутые алиасы получат схему.
-                    var waitsForAlias = false;
-                    foreach (var name in ReferencedTypeNames(r.AliasType))
-                    {
-                        var candidate = name.Contains('.')
-                            ? name
-                            : $"{m.Name}.{name}";
-                        if (pendingAliases.Contains(candidate)) { waitsForAlias = true; break; }
-                    }
-                    if (waitsForAlias) continue;
-
                     if (Resolve(r.AliasType, m.Name, null) is not RecordType source)
                         continue;   // правая часть не Record — семантика модуля отчитается сама
 
-                    recordsByQualified[qualified] =
-                        recordsByQualified[qualified] with { Fields = source.Fields };
-                    pendingAliases.Remove(qualified);
-                    progress = true;
+                    var qualified = $"{m.Name}.{r.Name}";
+                    // Копия полей базового Record'а (он уже сформирован в 2a или
+                    // на прошлой итерации). На месте — identity заготовки та же.
+                    recordsByQualified[qualified].FillFieldsInPlace(source.Fields);
                 }
             }
-            if (!progress) break;   // незакрытые (ошибка в правой части) — пустая схема
+
+            // ─── Проход 2a″ (P-2): тела union-алиасов ───
+            foreach (var m in context.Modules)
+            {
+                foreach (var a in m.Ast.AliasesOrEmpty)
+                {
+                    aliasesByQualified[$"{m.Name}.{a.Name}"] = Resolve(a.Type, m.Name, null);
+                }
+            }
         }
 
         // ─── Проход 2b: методы (поля уже полные) ───
@@ -295,8 +283,8 @@ public sealed class ProjectSymbolTable
                     }
                 }
 
-                var existing = recordsByQualified[qualified];
-                recordsByQualified[qualified] = existing with { Methods = methods, MethodParamNames = methodParamNames };
+                // P-3: методы — в тот же скелет (identity Record'а не меняется).
+                recordsByQualified[qualified].FillMethodsInPlace(methods, methodParamNames);
             }
         }
 
@@ -347,7 +335,7 @@ public sealed class ProjectSymbolTable
                             methodParamNames[md.Name] = md.Params.Select(p => p.Name).ToArray();
                         }
                     }
-                    recordsByQualified[qualified] = existing with { Methods = methods, MethodParamNames = methodParamNames };
+                    recordsByQualified[qualified].FillMethodsInPlace(methods, methodParamNames);
                 }
             }
         }
@@ -358,6 +346,7 @@ public sealed class ProjectSymbolTable
         {
             var moduleSyms = new Dictionary<string, BslType>(StringComparer.OrdinalIgnoreCase);
             var moduleRecords = new Dictionary<string, BslType>(StringComparer.OrdinalIgnoreCase);
+            var moduleAliases = new Dictionary<string, BslType>(StringComparer.OrdinalIgnoreCase);
             var moduleFunctions = new Dictionary<string, BslType>(StringComparer.OrdinalIgnoreCase);
             var exp = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -369,6 +358,16 @@ public sealed class ProjectSymbolTable
                 moduleSyms[r.Name] = recordsByQualified[qualified];
                 moduleRecords[r.Name] = recordsByQualified[qualified];
                 exp.Add(r.Name);
+            }
+
+            // P-2: union-алиасы типов (как Records — только Экспорт).
+            foreach (var a in m.Ast.AliasesOrEmpty)
+            {
+                if (!a.IsExport) continue;
+                var qualified = $"{m.Name}.{a.Name}";
+                moduleSyms[a.Name] = aliasesByQualified[qualified];
+                moduleAliases[a.Name] = aliasesByQualified[qualified];
+                exp.Add(a.Name);
             }
 
             // Functions
@@ -404,10 +403,11 @@ public sealed class ProjectSymbolTable
             byModule[m.Name] = moduleSyms;
             functions[m.Name] = moduleFunctions;
             records[m.Name] = moduleRecords;
+            aliases[m.Name] = moduleAliases;
             exports[m.Name] = exp;
         }
 
-        return new ProjectSymbolTable(byModule, exports, functions, records);
+        return new ProjectSymbolTable(byModule, exports, functions, records, aliases);
     }
 }
 

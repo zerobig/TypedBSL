@@ -75,7 +75,7 @@ public sealed class WorkspaceSymbolsHandler : WorkspaceSymbolsHandlerBase
     {
         var isMethod = parent is not null && info.Kind == DocumentSymbolKind.Method;
         if (info.Kind is DocumentSymbolKind.Function or DocumentSymbolKind.Procedure
-            or DocumentSymbolKind.Record or DocumentSymbolKind.Method
+            or DocumentSymbolKind.Record or DocumentSymbolKind.Alias or DocumentSymbolKind.Method
             && info.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
         {
             var key = $"{uri}:{info.NameSpan.Line}:{info.NameSpan.Column}:{info.Name}";
@@ -87,6 +87,7 @@ public sealed class WorkspaceSymbolsHandler : WorkspaceSymbolsHandlerBase
                     Kind = info.Kind switch
                     {
                         DocumentSymbolKind.Record => SymbolKind.Struct,
+                        DocumentSymbolKind.Alias => SymbolKind.Struct,
                         DocumentSymbolKind.Method => SymbolKind.Method,
                         DocumentSymbolKind.Procedure => SymbolKind.Method,
                         _ => SymbolKind.Function,

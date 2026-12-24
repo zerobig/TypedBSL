@@ -1,0 +1,449 @@
+using TypedBsl.Compiler;
+using TypedBsl.Compiler.Ast;
+using TypedBsl.Compiler.Codegen;
+using TypedBsl.Compiler.Compilation;
+using TypedBsl.Compiler.Compilation.Project;
+using TypedBsl.Compiler.Semantics;
+using TypedBsl.Compiler.Semantics.Query;
+using Xunit;
+
+/// <summary>
+/// P-2 (zod): union-алиасы типов — <c>Псевдоним Схема = Zod_Объект | Zod_Массив;</c>.
+///
+/// «Псевдоним» — мягкое ключевое слово: в лексере это обычный идентификатор,
+/// поэтому отдельный блок тестов проверяет, что имена <c>Псевдоним</c>/<c>Alias</c>
+/// в обычных позициях (переменная, поле, параметр, метод) работают как раньше.
+/// </summary>
+public class AliasTests
+{
+    private static IReadOnlyList<Diagnostic> Analyze(string source, bool strict = true)
+    {
+        var parse = new BslParserService().Parse(source);
+        Assert.True(parse.Success, string.Join("; ", parse.Errors));
+        var module = new AstBuilder().Build(parse.Tree);
+        return CompilationPipeline.CreateDefault()
+            .Run(module, isStrict: strict).Diagnostics;
+    }
+
+    private static string Compile(string source)
+    {
+        var parse = new BslParserService().Parse(source);
+        Assert.True(parse.Success, string.Join("; ", parse.Errors));
+        var module = new AstBuilder().Build(parse.Tree);
+        var result = CompilationPipeline.CreateDefault()
+            .Run(module, isStrict: true, sourceText: source);
+        Assert.False(result.HasErrors, string.Join("; ", result.Diagnostics));
+        return new BslCodeGenerator()
+            .Generate(result.FinalModule, comments: result.Comments)
+            .Code.Replace("\r\n", "\n");
+    }
+
+    private static IReadOnlyList<Diagnostic> Errors(string source)
+        => Analyze(source).Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
+
+    // ───────────── Парсинг и объявление ─────────────
+
+    [Fact]
+    public void Union_Alias_Is_Transparent_Union_Of_Records()
+    {
+        var diags = Analyze("""
+        Рекорд Zod_Объект(Поля: Соответствие<Строка, Любое>) КонецРекорда
+        Рекорд Zod_Массив(Элемент: Любое) КонецРекорда
+        Псевдоним Схема = Zod_Объект | Zod_Массив;
+
+        Процедура Тест()
+            С: Схема = Новый Zod_Массив(Неопределено);
+            О: Схема = Новый Zod_Объект(Новый Соответствие);
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Alias_Declared_After_Record_Is_Visible_In_Its_Fields()
+    {
+        // zod-форма: алиас объявлен НИЖЕ Record'ов, а они ссылаются на него полем.
+        // Заглушка Unknown на первой итерации fixpoint'а не даёт
+        // «Неизвестный тип 'Схема'».
+        var diags = Analyze("""
+        Рекорд Zod_Объект(Поля: Соответствие<Строка, Схема>) КонецРекорда
+        Рекорд Zod_Массив(Элемент: Схема) КонецРекорда
+        Псевдоним Схема = Zod_Объект | Zod_Массив;
+
+        Функция Разобрать(С: Схема): Число
+            Возврат 1;
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Alias_Of_Primitives_Works()
+    {
+        var diags = Analyze("""
+        Псевдоним Значение = Число | Строка;
+
+        Процедура Тест()
+            А: Значение = 5;
+            Б: Значение = "текст";
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Alias_Alternative_May_Be_Generic_Record_Instance()
+    {
+        var diags = Analyze("""
+        Рекорд Pair<T>(First: T, Second: T) КонецРекорда
+        Псевдоним Значение = Pair<Число> | Строка;
+
+        Процедура Тест()
+            З: Значение = Новый Pair<Число>(1, 2);
+            Т: Значение = "текст";
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Nested_Schema_From_Object_Fields_Is_Typed()
+    {
+        // Основной zod-паттерн: поле `Поля: Соответствие<Строка, Схема>` (Схема —
+        // рекурсивный алиас) читается как `Схема`, а не как `Любое`.
+        var diags = Analyze("""
+        Рекорд Zod_Объект(Поля: Соответствие<Строка, Схема>) КонецРекорда
+        Рекорд Zod_Массив(Элемент: Схема) КонецРекорда
+        Псевдоним Схема = Zod_Объект | Zod_Массив;
+
+        Функция Вложенная(О: Zod_Объект): Схема
+            Возврат О.Поля.Получить("x");
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Alias_Accepts_Alternative_Member_And_Rejects_Stranger()
+    {
+        var errors = Errors("""
+        Рекорд A(X: Число) КонецРекорда
+        Рекорд B(Y: Число) КонецРекорда
+        Рекорд C(Z: Число) КонецРекорда
+        Псевдоним Схема = A | B;
+
+        Процедура Тест()
+            С: Схема = Новый C(1);
+        КонецПроцедуры
+        """);
+        var diag = Assert.Single(errors);
+        Assert.Contains("C{Z: Число}", diag.Message);
+    }
+
+    [Fact]
+    public void Narrowing_From_Alias_Union_Works()
+    {
+        var diags = Analyze("""
+        Рекорд Zod_Объект(Поля: Соответствие<Строка, Любое>) КонецРекорда
+        Рекорд Zod_Массив(Элемент: Любое) КонецРекорда
+        Псевдоним Схема = Zod_Объект | Zod_Массив;
+
+        Функция Проверить(С: Схема): Число
+            Если ЭтоТипЗнч(С, Zod_Объект) Тогда
+                Возврат С.Поля.Количество();
+            КонецЕсли;
+            Возврат 1;
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+    }
+
+    // ───────────── Диагностики ─────────────
+
+    [Fact]
+    public void Cyclic_Alias_Is_Error()
+    {
+        var errors = Errors("""
+        Псевдоним A = B;
+        Псевдоним B = A;
+        """);
+        var diag = Assert.Single(errors);
+        Assert.Contains("Циклический алиас типа", diag.Message);
+    }
+
+    [Fact]
+    public void Alias_Same_Name_As_Record_Is_Error()
+    {
+        var errors = Errors("""
+        Рекорд Точка(X: Число) КонецРекорда
+        Псевдоним Точка = Число | Строка;
+        """);
+        var diag = Assert.Single(errors);
+        Assert.Contains("уже занято Record'ом", diag.Message);
+    }
+
+    [Fact]
+    public void Duplicate_Alias_Is_Error()
+    {
+        var errors = Errors("""
+        Псевдоним X = Число | Строка;
+        Псевдоним X = Число | Булево;
+        """);
+        var diag = Assert.Single(errors);
+        Assert.Contains("Дублирующийся тип 'X'", diag.Message);
+    }
+
+    [Fact]
+    public void Generic_Alias_Is_Not_Supported()
+    {
+        var errors = Errors("""
+        Псевдоним X<T> = T | Неопределено;
+        """);
+        var diag = Assert.Single(errors);
+        Assert.Contains("Generic-алиас типа 'X' не поддерживается", diag.Message);
+    }
+
+    [Fact]
+    public void Non_Alias_Keyword_Is_Error()
+    {
+        var errors = Errors("""
+        Слово X = Число | Строка;
+        """);
+        var diag = Assert.Single(errors);
+        Assert.Contains("Ожидается ключевое слово 'Псевдоним'", diag.Message);
+    }
+
+    [Fact]
+    public void New_By_Alias_Is_Error()
+    {
+        var errors = Errors("""
+        Рекорд A(X: Число) КонецРекорда
+        Рекорд B(Y: Число) КонецРекорда
+        Псевдоним Схема = A | B;
+
+        Процедура Тест()
+            С: Схема = Новый Схема(1);
+        КонецПроцедуры
+        """);
+        var diag = Assert.Single(errors);
+        Assert.Contains("union-алиас типа", diag.Message);
+    }
+
+    [Fact]
+    public void EtoTipZnch_By_Alias_Is_Error()
+    {
+        var errors = Errors("""
+        Рекорд A(X: Число) КонецРекорда
+        Рекорд B(Y: Число) КонецРекорда
+        Псевдоним Схема = A | B;
+
+        Функция Тест(З: Любое): Число
+            Если ЭтоТипЗнч(З, Схема) Тогда
+                Возврат 1;
+            КонецЕсли;
+            Возврат 0;
+        КонецФункции
+        """);
+        var diag = Assert.Single(errors);
+        Assert.Contains("алиас типа, а не Record", diag.Message);
+    }
+
+    [Fact]
+    public void Alias_With_TypeArgs_Is_Error()
+    {
+        var errors = Errors("""
+        Псевдоним Значение = Число | Строка;
+
+        Процедура Тест()
+            А: Значение<Число> = 5;
+        КонецПроцедуры
+        """);
+        var diag = Assert.Single(errors);
+        Assert.Contains("Алиас типа 'Значение' не имеет параметров типа", diag.Message);
+    }
+
+    [Fact]
+    public void Match_By_Alias_Alternatives_Works()
+    {
+        // Диспетчер по union-алиасу: ветки — конкретные Record'ы (их маркеры
+        // `__typedbsl_type` и проверяет `Выбор`).
+        var diags = Analyze("""
+        Рекорд Zod_Объект(Поля: Соответствие<Строка, Любое>) КонецРекорда
+        Рекорд Zod_Массив(Элемент: Любое) КонецРекорда
+        Псевдоним Схема = Zod_Объект | Zod_Массив;
+
+        Функция Вид(С: Схема): Строка
+            Возврат Выбор С
+                Когда Zod_Объект => "объект"
+                Когда Zod_Массив => "массив"
+            КонецВыбора;
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Match_Pattern_By_Alias_Is_Error()
+    {
+        var errors = Errors("""
+        Рекорд A(X: Число) КонецРекорда
+        Рекорд B(Y: Число) КонецРекорда
+        Псевдоним Схема = A | B;
+
+        Функция Ф(З: Схема): Число
+            Возврат Выбор З
+                Когда Схема => 1
+                Иначе => 2
+            КонецВыбора;
+        КонецФункции
+        """);
+        var diag = Assert.Single(errors);
+        Assert.Contains("алиас типа, а не Record", diag.Message);
+    }
+
+    // ───────────── Кодогенерация ─────────────
+
+    [Fact]
+    public void Alias_Produces_No_Bsl_Helpers()
+    {
+        var code = Compile("""
+        Рекорд A(X: Число) КонецРекорда
+        Рекорд B(Y: Число) КонецРекорда
+        Псевдоним Схема = A | B;
+
+        Процедура Тест()
+            С: Схема = Новый A(1);
+        КонецПроцедуры
+        """);
+        Assert.DoesNotContain("Схема", code);
+        Assert.DoesNotContain("Псевдоним", code);
+        Assert.Contains("__typedbsl_record_A(1)", code);
+    }
+
+    // ───────────── Мягкое ключевое слово ─────────────
+
+    [Fact]
+    public void Alias_Word_Stays_Plain_Identifier()
+    {
+        // «Псевдоним» — реальное имя поля в платформенных данных и обычное имя
+        // переменной: после появления объявления алиасов оно не должно стать
+        // зарезервированным.
+        var diags = Analyze("""
+        Перем Псевдоним;
+
+        Рекорд Пользователь(Псевдоним: Строка) КонецРекорда
+
+        Функция Ф(Псевдоним: Строка): Строка
+            Возврат Псевдоним;
+        КонецФункции
+
+        Процедура Тест()
+            Перем Псевдоним;
+            Псевдоним = 2;
+            У: Пользователь = Новый Пользователь("ник");
+            Н = У.Псевдоним;
+            В = Ф("х");
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    // ───────────── Кросс-модульно ─────────────
+
+    [Fact]
+    public void Exported_Alias_Is_Usable_From_Another_Module()
+    {
+        // `Схема` объявлена в A и используется в B как `A.Схема`
+        // (импортов в языке нет: аннотация — квалифицированным именем).
+        var root = Path.Combine(Path.GetTempPath(), "typedbsl-alias-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            File.WriteAllText(Path.Combine(root, "typedbsl.json"), """
+            { "version": 1, "name": "aliasproj", "modules": [
+                { "file": "A.tbsl", "name": "A", "kind": "server-common" },
+                { "file": "B.tbsl", "name": "B", "kind": "server-common" }
+            ] }
+            """);
+            File.WriteAllText(Path.Combine(root, "A.tbsl"), """
+            Рекорд Zod_Объект(Поля: Соответствие<Строка, Любое>) Экспорт
+            Рекорд Zod_Массив(Элемент: Любое) Экспорт
+            Псевдоним Схема = Zod_Объект | Zod_Массив Экспорт;
+
+            Функция ОбъектСхема(): Схема Экспорт
+                Возврат Новый Zod_Объект(Новый Соответствие);
+            КонецФункции
+            """);
+            File.WriteAllText(Path.Combine(root, "B.tbsl"), """
+            Функция Проверить(С: A.Схема): Число Экспорт
+                Если ЭтоТипЗнч(С, A.Zod_Объект) Тогда
+                    Возврат С.Поля.Количество();
+                КонецЕсли;
+                Возврат 0;
+            КонецФункции
+            """);
+
+            var result = new ProjectPipeline().Run(Path.Combine(root, "typedbsl.json"));
+            Assert.False(result.HasErrors, string.Join("; ", result.Diagnostics));
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+
+    // ───────────── Навигация и структура файла ─────────────
+
+    private const string NavSource = """
+        Рекорд Zod_Объект(X: Число) КонецРекорда
+        Рекорд Zod_Массив(Y: Число) КонецРекорда
+        Псевдоним Схема = Zod_Объект | Zod_Массив;
+
+        Функция Ф(С: Схема): Число
+            Возврат 1;
+        КонецФункции
+        """;
+
+    [Fact]
+    public void Definition_Of_Alias_Usage_Leads_To_Declaration()
+    {
+        var parse = new BslParserService().Parse(NavSource);
+        Assert.True(parse.Success, string.Join("; ", parse.Errors));
+        var module = new AstBuilder().Build(parse.Tree);
+        var provider = new TypeInfoProvider(module);
+
+        // `Схема` в аннотации параметра: строка 5 (1-based), колонка 14 (0-based).
+        var def = provider.GetDefinitionAtPosition(module, 5, 14);
+        Assert.NotNull(def);
+        Assert.Equal(NavigationKind.Alias, def!.Kind);
+        Assert.Equal("Схема", def.Name);
+    }
+
+    [Fact]
+    public void Definition_Of_Record_Inside_Alias_Rhs_Leads_To_Record()
+    {
+        var parse = new BslParserService().Parse(NavSource);
+        Assert.True(parse.Success, string.Join("; ", parse.Errors));
+        var module = new AstBuilder().Build(parse.Tree);
+        var provider = new TypeInfoProvider(module);
+
+        // `Zod_Массив` в правой части алиаса: строка 3, колонка 32 (0-based).
+        var def = provider.GetDefinitionAtPosition(module, 3, 32);
+        Assert.NotNull(def);
+        Assert.Equal(NavigationKind.Record, def!.Kind);
+        Assert.Equal("Zod_Массив", def.Name);
+    }
+
+    [Fact]
+    public void Alias_Appears_In_Document_Symbols()
+    {
+        var parse = new BslParserService().Parse(NavSource);
+        Assert.True(parse.Success, string.Join("; ", parse.Errors));
+        var module = new AstBuilder().Build(parse.Tree);
+
+        var symbols = DocumentSymbols.Compute(module);
+        var alias = Assert.Single(symbols, s => s.Kind == DocumentSymbolKind.Alias);
+        Assert.Equal("Схема", alias.Name);
+        Assert.Equal("Zod_Объект | Zod_Массив", alias.Detail);
+    }
+}

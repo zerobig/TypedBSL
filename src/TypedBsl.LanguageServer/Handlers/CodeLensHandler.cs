@@ -48,7 +48,8 @@ public sealed class CodeLensHandler : CodeLensHandlerBase
 
             foreach (var decl in index.Declarations)
             {
-                if (decl.Kind is not (NavigationKind.Function or NavigationKind.Record)) continue;
+                if (decl.Kind is not (NavigationKind.Function or NavigationKind.Record
+                    or NavigationKind.Alias)) continue;
 
                 var count = 0;
                 foreach (var occurrence in index.Occurrences)

@@ -14,6 +14,8 @@ public enum NavigationKind
     Module,
     Function,
     Record,
+    /// <summary>P-2: union-алиас типа (<c>Псевдоним Схема = A | B;</c>).</summary>
+    Alias,
     RecordField,
     RecordMethod,
     Parameter,

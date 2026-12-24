@@ -27,6 +27,9 @@ internal sealed class NavigationIndexBuilder
     private readonly List<NavigationOccurrence> _occurrences = new();
     private readonly List<NavigationSymbol> _declarations = new();
     private readonly Dictionary<string, NavigationSymbol> _recordsByName = new(StringComparer.OrdinalIgnoreCase);
+    // P-2: union-алиасы типов (`Псевдоним Схема = A | B`) — в том же
+    // type-namespace, что и Records.
+    private readonly Dictionary<string, NavigationSymbol> _aliasesByName = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, NavigationSymbol> _functionsByName = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _derivedSourceRecords = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<NavigationSymbol> _untypedDeclarations = new();
@@ -80,9 +83,13 @@ internal sealed class NavigationIndexBuilder
         foreach (var r in _original.RecordsOrEmpty)
             RegisterRecord(r, module);
 
+        foreach (var a in _original.AliasesOrEmpty)
+            RegisterAlias(a);
+
         // ── Проход 2: тела.
         foreach (var f in _original.Declarations) WalkFunctionBody(f, module);
         foreach (var r in _original.RecordsOrEmpty) WalkRecordBodies(r, module);
+        foreach (var a in _original.AliasesOrEmpty) WalkTypeRef(a.Type, module);
         WalkBlock(_original.TopLevelStatements, module);
 
         return new NavigationIndex(
@@ -134,6 +141,21 @@ internal sealed class NavigationIndexBuilder
             RegisterMember(sym, r, m.Name, NameRange(m.NameSpan, m.Span, m.Name),
                 m.Span, NavigationKind.RecordMethod);
 
+        return sym;
+    }
+
+    /// <summary>
+    /// P-2: union-алиас типа (<c>Псевдоним Схема = Zod_Объект | Zod_Массив;</c>).
+    /// Переход из аннотации (<c>С: Схема</c>) ведёт на объявление алиаса.
+    /// </summary>
+    private NavigationSymbol RegisterAlias(AliasDeclAst a)
+    {
+        var sym = new NavigationSymbol(
+            NavigationKind.Alias, a.Name, _moduleName,
+            NameRange(a.NameSpan, a.Span, a.Name), SourceSpan.None, a.Span, a.IsExport);
+        _aliasesByName.TryAdd(a.Name, sym);
+        _declarations.Add(sym);
+        _occurrences.Add(new NavigationOccurrence(sym.NameSpan, sym, OccurrenceRole.Declaration));
         return sym;
     }
 
@@ -565,11 +587,29 @@ internal sealed class NavigationIndexBuilder
             var module = qname.Parts[0];
             var recName = string.Join(".", qname.Parts.Skip(1));
             var ast = FindModuleAst(module);
+
+            // P-2: `Модуль.Алиас` — объявление union-алиаса в чужом модуле.
+            var aliasDecl = ast?.AliasesOrEmpty.FirstOrDefault(
+                a => a.Name.Equals(recName, StringComparison.OrdinalIgnoreCase));
+            if (aliasDecl is not null)
+            {
+                _occurrences.Add(new NavigationOccurrence(
+                    TailRange(span, recName), AliasSymbol(aliasDecl, module), role));
+                return;
+            }
+
             var decl = ast?.RecordsOrEmpty.FirstOrDefault(
                 r => r.Name.Equals(recName, StringComparison.OrdinalIgnoreCase));
             if (decl is null) return;
             _occurrences.Add(new NavigationOccurrence(
                 TailRange(span, recName), RecordSymbol(decl, module), role));
+            return;
+        }
+
+        // P-2: локальный union-алиас (`С: Схема`).
+        if (_aliasesByName.TryGetValue(name, out var aliasSym))
+        {
+            _occurrences.Add(new NavigationOccurrence(NameSpanOf(span, name), aliasSym, role));
             return;
         }
 
@@ -818,6 +858,11 @@ internal sealed class NavigationIndexBuilder
     private static NavigationSymbol RecordSymbol(RecordDeclAst r, string? moduleName)
         => new(NavigationKind.Record, r.Name, moduleName,
             NameRange(r.NameSpan, r.Span, r.Name), SourceSpan.None, r.Span, r.IsExport);
+
+    /// <summary>P-2: символ объявления union-алиаса (для чужого модуля — без AST-контейнера текущего).</summary>
+    private static NavigationSymbol AliasSymbol(AliasDeclAst a, string? moduleName)
+        => new(NavigationKind.Alias, a.Name, moduleName,
+            NameRange(a.NameSpan, a.Span, a.Name), SourceSpan.None, a.Span, a.IsExport);
 
     // ───────────── диапазоны ─────────────
 

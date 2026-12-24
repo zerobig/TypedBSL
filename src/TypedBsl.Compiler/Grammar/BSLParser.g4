@@ -31,7 +31,7 @@ options {
 // Альтернатива `preprocessor` идёт первой, чтобы директивы (`#Область` и т.п.)
 // по-прежнему разбирались как отдельные элементы верхнего уровня, а не
 // приклеивались к `moduleVar` (см. moduleVar: (preprocessor | …)* VAR_KEYWORD …).
-file: shebang? moduleAnnotations? (preprocessor | moduleVars | recordDeclaration)* (fileCodeBlockBeforeSub subs)? fileCodeBlock EOF;
+file: shebang? moduleAnnotations? (preprocessor | moduleVars | recordDeclaration | aliasDeclaration)* (fileCodeBlockBeforeSub subs)? fileCodeBlock EOF;
 
 // moduleAnnotations
 preproc_native   : HASH PREPROC_NATIVE;
@@ -215,6 +215,16 @@ recordDeclaration : RECORD_KEYWORD IDENTIFIER typeParams?
                     (LPAREN paramList? RPAREN | ASSIGN typeExpr) EXPORT_KEYWORD?
                     ((function | procedure)* ENDRECORD_KEYWORD)?
                     SEMICOLON?;
+
+// P-2 (zod): union-алиас типа — `Псевдоним Схема = Zod_Объект | Zod_Массив;`.
+//
+// `Псевдоним` — «мягкое» ключевое слово: отдельного токена в лексере НЕТ,
+// иначе сломались бы `Перем Псевдоним;`, `С.Псевдоним`, параметр с именем
+// `Псевдоним` (поле платформенных типов). Объявление распознаётся по паре
+// `IDENTIFIER IDENTIFIER` в начале (такой последовательности нет ни в одном
+// другом объявлении/инструкции верхнего уровня); текст первого слова
+// проверяет AstBuilder — «Псевдоним»/«Alias».
+aliasDeclaration : IDENTIFIER IDENTIFIER typeParams? ASSIGN typeExpr EXPORT_KEYWORD? SEMICOLON?;
 
 // vars
 var_name         : IDENTIFIER;

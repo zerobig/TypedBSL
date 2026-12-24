@@ -702,9 +702,18 @@ public sealed partial class SemanticAnalyzer
                 var guardType = ResolveCasePattern(tp, scope);
                 if (guardType is null)
                 {
-                    Error(tp.Span,
-                        $"Pattern '{tp.TypeName}' должен быть Record, платформенным или " +
-                        "primitive-типом (Число, Строка, Булево, Дата, Неопределено, Null)");
+                    // P-2: union-алиас в паттерне — не «неизвестный тип»: в рантайме
+                    // маркер типа у каждой альтернативы свой, поэтому перечисляем
+                    // альтернативы явно (`Когда Zod_Объект =>`, `Когда Zod_Массив =>`).
+                    if (IsAliasTypeName(tp.TypeName.ToString()))
+                        Error(tp.Span,
+                            $"'{tp.TypeName}' — алиас типа, а не Record: паттерн должен быть " +
+                            "конкретным Record'ом — перечислите альтернативы алиаса " +
+                            "(Когда A =>, Когда B =>).");
+                    else
+                        Error(tp.Span,
+                            $"Pattern '{tp.TypeName}' должен быть Record, платформенным или " +
+                            "primitive-типом (Число, Строка, Булево, Дата, Неопределено, Null)");
                     return null;
                 }
 
@@ -1013,6 +1022,19 @@ public sealed partial class SemanticAnalyzer
             }
 
             return result;
+        }
+
+        // P-2: `Новый Схема(...)`, где Схема — union-алиас типа: конструктора с
+        // таким именем в рантайме нет (альтернативы — разные функции-хелперы).
+        // Явная диагностика вместо молчаливого `Новый Схема(...)` в BSL.
+        if (IsAliasTypeName(typeName))
+        {
+            TypeErrorOrWarnOnce(n.TypeNameSpan ?? n.Span,
+                $"'{typeName}' — union-алиас типа: 'Новый' по алиасу невозможен. " +
+                "Создайте конкретный Record из альтернатив алиаса.");
+            foreach (var a in n.Arguments)
+                if (a is not null) TypeOf(a, scope);
+            return Type.Unknown;
         }
 
         // P3-16: `Новый ТаблицаЗначений<Данные>()` — тип берётся из generic-аргументов,
@@ -1452,6 +1474,22 @@ public sealed partial class SemanticAnalyzer
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// P-2: <paramref name="name"/> — имя алиаса типа (union-алиаса или алиаса на
+    /// Record). Нужно для явных диагностик: <c>Новый Схема(...)</c> и
+    /// <c>ЭтоТипЗнч(X, Схема)</c> по алиасу невозможны — в рантайме у альтернатив
+    /// разные конструкторы и разные маркеры типа, а кодогенератор разворачивает
+    /// имена Record'ов по их собственным именам.
+    /// </summary>
+    private bool IsAliasTypeName(string name)
+    {
+        if (_moduleAliases.ContainsKey(name)) return true;
+
+        var dot = name.LastIndexOf('.');
+        return dot > 0
+            && _projectContext?.Symbols?.ResolveAlias(name[..dot], name[(dot + 1)..]) is not null;
     }
 
     private Type HandleCrossModuleCall(

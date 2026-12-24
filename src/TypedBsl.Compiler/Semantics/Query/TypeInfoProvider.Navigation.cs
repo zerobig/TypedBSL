@@ -51,7 +51,8 @@ public sealed partial class TypeInfoProvider
         ModuleAst original, int line, int col)
     {
         var occurrence = FindOccurrence(GetNavigationIndex(original), line, col);
-        if (occurrence is not null && occurrence.Target.Kind == NavigationKind.Record)
+        if (occurrence is not null
+            && occurrence.Target.Kind is NavigationKind.Record or NavigationKind.Alias)
             return new[] { occurrence.Target };
 
         var result = new List<NavigationSymbol>();
@@ -210,6 +211,7 @@ public sealed partial class TypeInfoProvider
     {
         NavigationKind.Function => "функция",
         NavigationKind.Record => "Record",
+        NavigationKind.Alias => "алиас типа",
         NavigationKind.RecordField => "поле Record'а",
         NavigationKind.RecordMethod => "метод Record'а",
         NavigationKind.Parameter => "параметр",

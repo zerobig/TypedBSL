@@ -9,6 +9,8 @@ public enum DocumentSymbolKind
     Function,
     Procedure,
     Record,
+    /// <summary>P-2: union-алиас типа (<c>Псевдоним Схема = A | B;</c>).</summary>
+    Alias,
     Field,
     Method,
     Variable,
@@ -68,6 +70,13 @@ public static class DocumentSymbols
                 r.Span, NameRange(r.NameSpan, r.Span, r.Name),
                 children));
         }
+
+        // P-2: union-алиасы типов (`Псевдоним Схема = Zod_Объект | Zod_Массив;`).
+        foreach (var a in module.AliasesOrEmpty)
+            result.Add(new DocumentSymbolInfo(
+                a.Name, TypeDetail(a.Type), DocumentSymbolKind.Alias,
+                a.Span, NameRange(a.NameSpan, a.Span, a.Name),
+                Array.Empty<DocumentSymbolInfo>()));
 
         result.Sort(static (a, b) => ComparePosition(a.Span, b.Span));
         return result;

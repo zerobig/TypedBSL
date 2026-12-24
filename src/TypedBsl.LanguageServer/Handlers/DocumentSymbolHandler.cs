@@ -49,6 +49,7 @@ public sealed class DocumentSymbolHandler : DocumentSymbolHandlerBase
             DocumentSymbolKind.Function => SymbolKind.Function,
             DocumentSymbolKind.Procedure => SymbolKind.Method,
             DocumentSymbolKind.Record => SymbolKind.Struct,
+            DocumentSymbolKind.Alias => SymbolKind.Struct,
             DocumentSymbolKind.Field => SymbolKind.Field,
             DocumentSymbolKind.Method => SymbolKind.Method,
             DocumentSymbolKind.Variable => SymbolKind.Variable,

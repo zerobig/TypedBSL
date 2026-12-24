@@ -72,6 +72,64 @@ public sealed record RecordType(
         return this with { Fields = fields, Methods = methods, TypeArgs = typeArgs };
     }
     /// <summary>
+    /// P-3: «заготовка» схемы для fixpoint'а полей. Список полей и словари методов
+    /// <b>изменяемые</b>: итерации fixpoint'а дозаполняют их на месте
+    /// (<see cref="FillFieldsInPlace"/>, <see cref="FillMethodsInPlace"/>), поэтому
+    /// identity <see cref="RecordType"/> между итерациями не меняется.
+    ///
+    /// Зачем: раньше каждая итерация создавала новый экземпляр, и тип поля
+    /// указывал на Record предыдущей итерации (а тот — на позапрошлую). Из-за этого
+    /// цепочка обращений `X.Б.А.Б.А…` упиралась в число итераций fixpoint'а, а не
+    /// в реальную схему. Теперь поле ссылается на тот же самый экземпляр, и
+    /// взаимная рекурсия (`A(Б: B)`, `B(А: A)`) разворачивается без ограничения.
+    /// </summary>
+    internal static RecordType CreateSkeleton(
+        string name,
+        IReadOnlyList<string>? typeParams = null,
+        IReadOnlyDictionary<string, Type>? typeParamBounds = null,
+        int optionalFieldCount = 0)
+        => new(name,
+            new List<RecordField>(),
+            new Dictionary<string, FunctionType>(StringComparer.OrdinalIgnoreCase),
+            new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase),
+            optionalFieldCount,
+            typeParams)
+        { TypeParamBounds = typeParamBounds };
+
+    /// <summary>P-3: дозаполнение полей заготовки (см. <see cref="CreateSkeleton"/>).</summary>
+    internal void FillFieldsInPlace(IReadOnlyList<RecordField> fields)
+    {
+        if (Fields is not List<RecordField> target)
+            throw new InvalidOperationException(
+                $"RecordType '{Name}' не поддерживает дозаполнение полей на месте.");
+        target.Clear();
+        target.AddRange(fields);
+    }
+
+    /// <summary>P-3: дозаполнение методов заготовки (см. <see cref="CreateSkeleton"/>).</summary>
+    internal void FillMethodsInPlace(
+        IReadOnlyDictionary<string, FunctionType>? methods,
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? paramNames)
+    {
+        if (Methods is not Dictionary<string, FunctionType> targetMethods)
+            throw new InvalidOperationException(
+                $"RecordType '{Name}' не поддерживает дозаполнение методов на месте.");
+
+        targetMethods.Clear();
+        if (methods is not null)
+            foreach (var (name, method) in methods)
+                targetMethods[name] = method;
+
+        if (MethodParamNames is Dictionary<string, IReadOnlyList<string>> targetNames)
+        {
+            targetNames.Clear();
+            if (paramNames is not null)
+                foreach (var (name, names) in paramNames)
+                    targetNames[name] = names;
+        }
+    }
+
+    /// <summary>
     /// P3-7: сколько <b>хвостовых</b> полей имеют значение по умолчанию
     /// (<c>Record Point(X: Число, Y: Число = 0)</c> → 1). Конструктор `Новый`
     /// позиционный, поэтому пропускать можно только хвост. У производных

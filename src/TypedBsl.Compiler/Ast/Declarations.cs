@@ -61,7 +61,11 @@ public sealed record ModuleAst(
     BlockStmtAst TopLevelStatements,
     MethodContext DefaultContext = MethodContext.Unknown,
     string? ModuleName = null,
-    IReadOnlyList<RecordDeclAst>? Records = null) : AstNode(Span)
+    IReadOnlyList<RecordDeclAst>? Records = null,
+    IReadOnlyList<AliasDeclAst>? Aliases = null) : AstNode(Span)
 {
     public IReadOnlyList<RecordDeclAst> RecordsOrEmpty => Records ?? Array.Empty<RecordDeclAst>();
+
+    /// <summary>P-2: union-алиасы типов (<c>Псевдоним X = A | B;</c>).</summary>
+    public IReadOnlyList<AliasDeclAst> AliasesOrEmpty => Aliases ?? Array.Empty<AliasDeclAst>();
 }

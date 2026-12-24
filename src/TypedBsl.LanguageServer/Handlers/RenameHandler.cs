@@ -95,7 +95,7 @@ public sealed class RenameHandler : RenameHandlerBase
     }
 
     private static bool IsCrossModule(NavigationKind kind)
-        => kind is NavigationKind.Function or NavigationKind.Record
+        => kind is NavigationKind.Function or NavigationKind.Record or NavigationKind.Alias
             or NavigationKind.RecordField or NavigationKind.RecordMethod;
 
     protected override RenameRegistrationOptions CreateRegistrationOptions(

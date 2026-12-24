@@ -32,6 +32,8 @@ public sealed class TypeRefResolver
 
     private readonly Func<string, RecordType?>? _lookupLocalRecord;
     private readonly Func<string, RecordType?>? _lookupQualifiedRecord;
+    private readonly Func<string, Type?>? _lookupLocalAlias;
+    private readonly Func<string, Type?>? _lookupQualifiedAlias;
     private readonly Func<string, Type?>? _resolveDefinedType;
     private readonly Action<SourceSpan, string> _report;
     private readonly Func<TypeRef?, Type, Type>? _finalize;
@@ -41,13 +43,17 @@ public sealed class TypeRefResolver
         Func<string, RecordType?>? lookupQualifiedRecord = null,
         Func<string, Type?>? resolveDefinedType = null,
         Action<SourceSpan, string>? report = null,
-        Func<TypeRef?, Type, Type>? finalize = null)
+        Func<TypeRef?, Type, Type>? finalize = null,
+        Func<string, Type?>? lookupLocalAlias = null,
+        Func<string, Type?>? lookupQualifiedAlias = null)
     {
         _lookupLocalRecord = lookupLocalRecord;
         _lookupQualifiedRecord = lookupQualifiedRecord;
         _resolveDefinedType = resolveDefinedType;
         _report = report ?? NoReport;
         _finalize = finalize;
+        _lookupLocalAlias = lookupLocalAlias;
+        _lookupQualifiedAlias = lookupQualifiedAlias;
     }
 
     public Type Resolve(
@@ -203,6 +209,18 @@ public sealed class TypeRefResolver
                 arg => Resolve(arg, typeVars, typeVarBounds));
         }
 
+        // P-2: union-алиас типа (`Псевдоним Схема = Zod_Объект | Zod_Массив;`) —
+        // прозрачное имя: возвращается уже развёрнутое выражение типа. Проверяется
+        // после встроенных контейнеров (Массив/Соответствие/ТаблицаЗначений) и до
+        // Records: имя алиаса не может совпадать с именем Record'а (семантика
+        // модуля это проверяет), а алиас с именем встроенного контейнера не должен
+        // перекрывать `Массив<T>`.
+        if (named.Name.Parts.Count >= 2
+            && _lookupQualifiedAlias?.Invoke(named.Name.ToString()) is { } qualifiedAlias)
+            return CheckAliasTypeArgs(qualifiedAlias, named, name);
+        if (_lookupLocalAlias?.Invoke(name) is { } localAlias)
+            return CheckAliasTypeArgs(localAlias, named, name);
+
         // P1-5: квалифицированное имя A.Point → cross-module RecordType.
         // Без этого "A.Point" уходит в локальный поиск (unqualified) → null,
         // затем в TypeConversion → NamedType("A.Point").
@@ -216,6 +234,19 @@ public sealed class TypeRefResolver
             return ResolveRecordRef(local, named, arg => Resolve(arg, typeVars, typeVarBounds));
 
         return null;
+    }
+
+    /// <summary>
+    /// P-2: ссылка на алиас — развёрнутый тип как есть. Параметров типа у алиасов
+    /// пока нет (P3-12: generic-алиасы не поддержаны), поэтому `Схема&lt;Число&gt;`
+    /// диагностируется, но тип остаётся развёрнутым (без каскада ошибок).
+    /// </summary>
+    private Type CheckAliasTypeArgs(Type alias, NamedTypeRef named, string name)
+    {
+        if (named.TypeArgsOrEmpty.Count > 0)
+            _report(named.Span,
+                $"Алиас типа '{name}' не имеет параметров типа: передано {named.TypeArgsOrEmpty.Count}.");
+        return alias;
     }
 
     private Type ResolveFallback(

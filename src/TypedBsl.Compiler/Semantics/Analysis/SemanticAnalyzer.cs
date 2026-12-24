@@ -68,6 +68,20 @@ public sealed partial class SemanticAnalyzer
         new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
+    /// P-2 (zod): развёрнутые union-алиасы модуля
+    /// (<c>Псевдоним Схема = Zod_Объект | Zod_Массив;</c>).
+    /// До первой итерации fixpoint'а — заглушки <see cref="Type.Unknown"/>:
+    /// Record, объявленный выше алиаса, может ссылаться на него в поле
+    /// (<c>Рекорд Zod_Массив(Элемент: Схема)</c>), и «Неизвестный тип 'Схема'»
+    /// на первой итерации был бы ложным. Дальше каждая итерация разворачивает
+    /// алиас на один уровень глубже (как и поля Record'ов).
+    /// </summary>
+    public IReadOnlyDictionary<string, Type> ModuleAliases => _moduleAliases;
+
+    private readonly Dictionary<string, Type> _moduleAliases =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// P4-9: выведенный тип элемента для нетипизированных массивов.
     /// <c>Arr = Новый Массив; Arr.Добавить(X)</c> → <c>Arr: Массив&lt;T&gt;</c>.
     /// Ключ — имя переменной. Тип элемента — union по всем вызовам-мутаторам
@@ -346,17 +360,79 @@ public sealed partial class SemanticAnalyzer
         // ─── Records ───
 
         _moduleRecords.Clear();
+        _moduleAliases.Clear();
         var recordMap = _moduleRecords;
 
-        // Фаза A (P1-3b): регистрация «заготовок» всех Record'ов до резолва полей.
-        // Без этого тип поля, ссылающийся на сам Record (или на соседний), не
-        // виден (`Record Node(Next: Node | Неопределено)` → «Неизвестный тип 'Node'»).
+        // P2-10: typeVars/bounds generic-Record'ов — считаем один раз до fixpoint'а
+        // (поля и методы схемы резолвятся с T как TypeVarType).
+        var recordGenerics = new Dictionary<string, (IReadOnlySet<string>? Vars,
+            IReadOnlyDictionary<string, Type>? Bounds)>(StringComparer.OrdinalIgnoreCase);
         foreach (var r in module.RecordsOrEmpty)
         {
-            if (r.IsAlias) continue;   // схема производного — в общем fixpoint ниже
-            recordMap[r.Name] = new RecordType(RecordTypeName(r), Array.Empty<RecordField>(), null,
-                TypeParams: r.GenericParams);
+            if (r.IsAlias || r.GenericParamsOrEmpty.Count == 0) continue;
+            recordGenerics[r.Name] = (
+                new HashSet<string>(r.GenericParamsOrEmpty, StringComparer.Ordinal),
+                ResolveGenericBounds(r.GenericParamBoundsOrEmpty));
         }
+
+        // Фаза A (P1-3b, P-3): регистрация «заготовок» всех Record'ов до резолва
+        // полей. Без этого тип поля, ссылающийся на сам Record (или на соседний),
+        // не виден (`Record Node(Next: Node | Неопределено)` → «Неизвестный тип 'Node'`).
+        //
+        // Заготовка создаётся один раз, а итерации fixpoint'а дозаполняют её
+        // на месте (FillFieldsInPlace/FillMethodsInPlace): так поле ссылается на
+        // тот же экземпляр Record'а, и взаимная рекурсия разворачивается целиком,
+        // а не на глубину числа итераций (P-3). Производные Record'ы
+        // (`Рекорд X = <тип>`) тоже получают заготовку — поля им наполняет фаза C.1.
+        foreach (var r in module.RecordsOrEmpty)
+        {
+            recordGenerics.TryGetValue(r.Name, out var gen);
+            recordMap[r.Name] = RecordType.CreateSkeleton(
+                RecordTypeName(r), r.GenericParams, gen.Bounds,
+                r.IsAlias ? 0 : CountOptionalRecordFields(r.Fields));
+        }
+
+        // Фаза A′ (P-2): union-алиасы типов (`Псевдоним Схема = A | B;`).
+        // Заглушка Unknown регистрируется сразу — см. <see cref="_moduleAliases"/>.
+        var aliasList = new List<AliasDeclAst>();
+        var recordNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var r in module.RecordsOrEmpty)
+            recordNames.Add(r.Name);
+        foreach (var a in module.AliasesOrEmpty)
+        {
+            // «Псевдоним» — мягкое ключевое слово: в лексере это IDENTIFIER,
+            // поэтому текст первого слова проверяется здесь (см. AstBuilder).
+            if (!a.HasAliasKeyword)
+            {
+                Error(a.Span,
+                    "Ожидается ключевое слово 'Псевдоним' перед именем алиаса типа " +
+                    "(например: Псевдоним Схема = A | B;).");
+                continue;
+            }
+            // P3-12: generic-алиасы (`Псевдоним X<T> = ...`) пока не поддержаны:
+            // подстановка аргументов в RHS — отдельная задача (инстанцирование
+            // выражения типа, а не только имени).
+            if (a.GenericParamsOrEmpty.Count > 0)
+            {
+                Error(a.Span,
+                    $"Generic-алиас типа '{a.Name}' не поддерживается — объявите алиас без параметров типа.");
+                continue;
+            }
+            if (recordNames.Contains(a.Name))
+            {
+                Error(a.Span, $"Имя типа '{a.Name}' уже занято Record'ом.");
+                continue;
+            }
+            if (!_moduleAliases.TryAdd(a.Name, Type.Unknown))
+            {
+                Error(a.Span, $"Дублирующийся тип '{a.Name}'.");
+                continue;
+            }
+            aliasList.Add(a);
+        }
+
+        // P-2: прямые циклы алиасов (`Псевдоним A = B; Псевдоним B = A;`) — ошибка.
+        ReportAliasCycles(aliasList);
 
         // Фаза B: валидация полей и методов (один раз — без повторов на итерациях).
         var plans = new List<RecordPlan>();
@@ -458,30 +534,16 @@ public sealed partial class SemanticAnalyzer
                 0, r.Methods is not null);
         }
 
-        // Фаза C: fixpoint типов полей, методов и алиасов (P1-3b, P1-3).
+        // Фаза C: fixpoint типов полей, методов и алиасов (P1-3b, P1-3, P-3).
         //
-        // Взаимная рекурсия (`A.X(): A`, `A.Inner: A`, алиас ← Record) разрешается
-        // итерациями: каждая итерация добавляет один уровень вложенности в снапшоты
-        // RecordType.
-        //   M0.X.Return = PhaseA-A (поля/методы пусты)
-        //   M1.X.Return = M0          (M0 уже с методами)
-        //   M2.X.Return = M1          (M1 уже с полями и методами)
-        // Для цепочки `A.Inner.Inner.Get()` / `A.M().M().Value()` на глубине D
-        // нужно M_D, поэтому `records.Count + 2` итераций покрывают любую конечную
-        // цепочку взаимной рекурсии между Records.
-        var maxIterations = module.RecordsOrEmpty.Count + 2;
-
-        // P2-10: typeVars/bounds generic-Record'ов — считаем один раз до fixpoint'а
-        // (поля и методы схемы резолвятся с T как TypeVarType).
-        var recordGenerics = new Dictionary<string, (IReadOnlySet<string>? Vars,
-            IReadOnlyDictionary<string, Type>? Bounds)>(StringComparer.OrdinalIgnoreCase);
-        foreach (var r in module.RecordsOrEmpty)
-        {
-            if (r.IsAlias || r.GenericParamsOrEmpty.Count == 0) continue;
-            recordGenerics[r.Name] = (
-                new HashSet<string>(r.GenericParamsOrEmpty, StringComparer.Ordinal),
-                ResolveGenericBounds(r.GenericParamBoundsOrEmpty));
-        }
+        // Взаимная рекурсия (`A.Б: B`, `B.А: A`, `A.M(): A`, алиас ← Record,
+        // union-алиас ← Record'ы) разрешается итерациями: за одну итерацию
+        // разворачивается один уровень ссылок. Схемы-заготовки при этом
+        // дозаполняются НА МЕСТЕ (P-3), поэтому после сходимости поле указывает
+        // на тот же экземпляр Record'а, и глубина цепочки `X.Б.А.Б.А…` не
+        // ограничена числом итераций. Итераций — «объявлений + 2»: этого хватает
+        // для сходимости (union-алиасы по-прежнему разворачиваются по итерациям).
+        var maxIterations = module.RecordsOrEmpty.Count + module.AliasesOrEmpty.Count + 2;
 
         for (var iter = 0; iter < maxIterations; iter++)
         {
@@ -512,10 +574,10 @@ public sealed partial class SemanticAnalyzer
                     }
                 }
 
-                recordMap[r.Name] = new RecordType(RecordTypeName(r), fields, methods,
-                    methodParamNames, plan.OptionalCount,
-                    TypeParams: r.GenericParams)
-                { TypeParamBounds = gen.Bounds };
+                // P-3: схема-заготовка (фаза A) дозаполняется на месте — identity
+                // RecordType не меняется между итерациями.
+                recordMap[r.Name].FillFieldsInPlace(fields);
+                recordMap[r.Name].FillMethodsInPlace(methods, methodParamNames);
             }
 
             // Фаза C.1 (P2-15h): именованные производные Record'ы — `Рекорд X = <тип>`.
@@ -529,7 +591,6 @@ public sealed partial class SemanticAnalyzer
             {
                 if (!r.IsAlias) continue;
                 var plan = aliasPlans[r.Name];
-                var rtName = RecordTypeName(r);
                 var before = _diagnostics.Count;
                 var rhs = ResolveTypeRefWithRecords(r.AliasType!, _moduleScope, null, recordMap);
                 if (rhs is RecordType source)
@@ -554,8 +615,10 @@ public sealed partial class SemanticAnalyzer
                             sourceMethodParamNames[m.Name] = m.Params.Select(p => p.Name).ToArray();
                         }
                     }
-                    recordMap[r.Name] = new RecordType(rtName, source.Fields, sourceMethods,
-                        sourceMethodParamNames);
+                    // P-3: заготовка производного Record'а дозаполняется на месте
+                    // (identity сохраняется, как и у обычных Record'ов).
+                    recordMap[r.Name].FillFieldsInPlace(source.Fields);
+                    recordMap[r.Name].FillMethodsInPlace(sourceMethods, sourceMethodParamNames);
                     continue;
                 }
                 // Если `DerivedRecords.Resolve` уже отчитался (конфликт полей,
@@ -567,7 +630,18 @@ public sealed partial class SemanticAnalyzer
                 if (iter == 0 && _diagnostics.Count == before)
                     TypeErrorOrWarnOnce(r.AliasType!.Span,
                         $"Правая часть объявления Record'а '{r.Name}' должна быть Record'ом, а не '{rhs}'.");
-                recordMap[r.Name] = new RecordType(rtName, Array.Empty<RecordField>(), null);
+                recordMap[r.Name].FillFieldsInPlace(Array.Empty<RecordField>());
+                recordMap[r.Name].FillMethodsInPlace(null, null);
+            }
+
+            // Фаза C.2 (P-2): тела union-алиасов. Входят в тот же fixpoint: RHS
+            // может ссылаться на Record'ы (в том числе на те, что сами ссылаются
+            // на этот алиас полем), и каждая итерация разворачивает алиас на
+            // уровень глубже.
+            foreach (var a in aliasList)
+            {
+                _moduleAliases[a.Name] = ResolveTypeRefWithRecords(
+                    a.Type, _moduleScope, null, recordMap);
             }
         }
 
@@ -576,6 +650,14 @@ public sealed partial class SemanticAnalyzer
         {
             if (!_moduleScope.TryDeclareType(r.Name, recordMap[r.Name]))
                 Error(r.Span, $"Дублирующийся Record '{r.Name}'.");
+        }
+
+        // P-2: алиасы — в то же пространство имён типов (`ТаблицаЗначений<Схема>`,
+        // `ЭтоТипЗнч(X, Схема)` в позиции значения через LookupType).
+        foreach (var a in aliasList)
+        {
+            if (!_moduleScope.TryDeclareType(a.Name, _moduleAliases[a.Name]))
+                Error(a.Span, $"Дублирующийся тип '{a.Name}'.");
         }
 
         // ─── Module variables ───
@@ -613,6 +695,53 @@ public sealed partial class SemanticAnalyzer
                         ? $"Имя функции '{f.Name}' совпадает с именем переменной модуля."
                         : $"Дублирующийся метод '{f.Name}'.");
         }
+    }
+
+    /// <summary>
+    /// P-2: обнаружение прямых циклов среди union-алиасов модуля.
+    ///
+    /// Ребро графа — ссылка на алиас в «верхней» позиции RHS: само имя
+    /// (<c>Псевдоним A = B;</c>) или альтернатива union'а. Ссылки внутри
+    /// аргументов контейнеров (<c>Массив&lt;JSON&gt;</c>,
+    /// <c>Соответствие&lt;Строка, JSON&gt;</c>) рёбрами НЕ считаются:
+    /// <c>Псевдоним JSON = Число | Массив&lt;JSON&gt;</c> — законная рекурсия
+    /// (как `type Json = number | Json[]` в TS), её разворачивает fixpoint.
+    /// </summary>
+    private void ReportAliasCycles(IReadOnlyList<AliasDeclAst> aliases)
+    {
+        if (aliases.Count == 0) return;
+
+        var byName = new Dictionary<string, AliasDeclAst>(StringComparer.OrdinalIgnoreCase);
+        foreach (var a in aliases) byName[a.Name] = a;
+
+        // 1 — в текущем стеке обхода, 2 — обход завершён.
+        var state = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var reported = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var a in aliases) Visit(a);
+
+        void Visit(AliasDeclAst a)
+        {
+            if (state.TryGetValue(a.Name, out var st))
+            {
+                if (st == 1 && reported.Add(a.Name))
+                    Error(a.Span,
+                        $"Циклический алиас типа '{a.Name}': правая часть ссылается сама на себя.");
+                return;
+            }
+            state[a.Name] = 1;
+            foreach (var next in DirectAliasRefs(a.Type))
+                if (byName.TryGetValue(next, out var target))
+                    Visit(target);
+            state[a.Name] = 2;
+        }
+
+        static IEnumerable<string> DirectAliasRefs(TypeRef? tref) => tref switch
+        {
+            NamedTypeRef n when n.TypeArgsOrEmpty.Count == 0 => new[] { n.Name.ToString() },
+            UnionTypeRef u => u.Alternatives.SelectMany(DirectAliasRefs),
+            _ => Array.Empty<string>(),
+        };
     }
 
     // ───────────── Check pass ─────────────
@@ -1426,8 +1555,28 @@ public sealed partial class SemanticAnalyzer
                 lookupQualifiedRecord: ResolveQualifiedRecord,
                 resolveDefinedType: ResolveDefinedType,
                 report: TypeErrorOrWarnOnce,
-                finalize: (t, resolved) => CheckResolvedType(t, EnrichWithMetadata(resolved)))
+                finalize: (t, resolved) => CheckResolvedType(t, EnrichWithMetadata(resolved)),
+                lookupLocalAlias: ResolveLocalAlias,
+                lookupQualifiedAlias: ResolveQualifiedAlias)
             .Resolve(tref, typeVars, typeVarBounds);
+
+    /// <summary>
+    /// P-2: union-алиас типа этого модуля. <see cref="_moduleAliases"/> — единый
+    /// источник и во время fixpoint'а (<c>Псевдоним Схема = A | B</c> виден полям
+    /// Record'ов, объявленных выше), и после него (аннотации, поля, возвраты).
+    /// </summary>
+    private Type? ResolveLocalAlias(string name)
+        => _moduleAliases.TryGetValue(name, out var alias) ? alias : null;
+
+    /// <summary>P-2: кросс-модульный алиас по квалифицированному имени `Схемы.Zod_Схема`.</summary>
+    private Type? ResolveQualifiedAlias(string qualifiedName)
+    {
+        if (_projectContext?.Symbols is null) return null;
+        var dot = qualifiedName.IndexOf('.');
+        if (dot <= 0) return null;
+        return _projectContext.Symbols.ResolveAlias(
+            qualifiedName[..dot], qualifiedName[(dot + 1)..]);
+    }
 
     /// <summary>P1-5: кросс-модульный Record по квалифицированному имени `A.Point`.</summary>
     private RecordType? ResolveQualifiedRecord(string qualifiedName)

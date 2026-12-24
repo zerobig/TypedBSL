@@ -23,6 +23,7 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
         var span = SpanOf(context);
         var vars = new List<VarDeclAst>();
         var records = new List<RecordDeclAst>();
+        var aliases = new List<AliasDeclAst>();
         var funcs = new List<FuncDeclAst>();
         var stmts = new List<StmtAst>();
 
@@ -45,6 +46,9 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
                     case BSLParser.RecordDeclarationContext rd:
                         if (Visit(rd) is RecordDeclAst r) records.Add(r);
                         break;
+                    case BSLParser.AliasDeclarationContext ad:
+                        if (Visit(ad) is AliasDeclAst al) aliases.Add(al);
+                        break;
                     case BSLParser.SubsContext subs:
                         foreach (var sub in subs.sub())
                             if (Visit(sub) is FuncDeclAst f) funcs.Add(f);
@@ -64,7 +68,8 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
         var body = new BlockStmtAst(span, stmts);
         return new ModuleAst(
             span, vars, funcs, body,
-            Records: records.Count > 0 ? records : null);
+            Records: records.Count > 0 ? records : null,
+            Aliases: aliases.Count > 0 ? aliases : null);
     }
 
     public override AstNode? VisitRegionStart(BSLParser.RegionStartContext context)
@@ -168,6 +173,40 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
             GenericParams: genericParams.Count > 0 ? genericParams : null,
             GenericParamBounds: genericBounds.Count > 0 ? genericBounds : null);
     }
+
+    /// <summary>
+    /// P-2: <c>Псевдоним Схема = Zod_Объект | Zod_Массив;</c> — union-алиас типа.
+    /// </summary>
+    /// <remarks>
+    /// «Псевдоним» — мягкое ключевое слово: в лексере это обычный
+    /// <c>IDENTIFIER</c> (иначе сломались бы <c>Перем Псевдоним</c>,
+    /// <c>С.Псевдоним</c>), поэтому текст первого слова проверяется здесь, а
+    /// запись <c>HasAliasKeyword</c> превращается в диагностику в семантике
+    /// (<c>AstBuilder.Errors</c> конвейер не читает).
+    /// </remarks>
+    public override AstNode? VisitAliasDeclaration(BSLParser.AliasDeclarationContext context)
+    {
+        var ids = context.IDENTIFIER();
+        var nameCtx = ids[1];
+        if (context.typeExpr() is not { } te || Visit(te) is not TypeRef type) return null;
+
+        var genericParams = new List<string>();
+        if (context.typeParams() is { } tp)
+            foreach (var p in tp.typeParam())
+                genericParams.Add(p.IDENTIFIER().GetText());
+
+        return new AliasDeclAst(
+            SpanOf(context), nameCtx.GetText(), type,
+            IsExport: context.EXPORT_KEYWORD() is not null,
+            NameSpan: SpanOf(nameCtx.Symbol),
+            GenericParams: genericParams.Count > 0 ? genericParams : null,
+            HasAliasKeyword: IsAliasKeyword(ids[0].GetText()));
+    }
+
+    /// <summary>Мягкое ключевое слово объявления алиаса: <c>Псевдоним</c> / <c>Alias</c>.</summary>
+    public static bool IsAliasKeyword(string text)
+        => text.Equals("Псевдоним", StringComparison.OrdinalIgnoreCase)
+           || text.Equals("Alias", StringComparison.OrdinalIgnoreCase);
 
     private FuncDeclAst BuildFuncDecl(
         ParserRuleContext spanCtx,

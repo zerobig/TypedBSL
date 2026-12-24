@@ -117,6 +117,13 @@ public sealed class TypeRefResolver
         if (tref is not NamedTypeRef named) return null;
 
         var name = named.Name.ToString();
+
+        // P-6: Self-тип Record'а (`ЭтотТип`) вне объявления Record'а уже
+        // диагностирован проходом SelfTypeSubstitutePass — здесь только гасим
+        // каскад «Неизвестный тип 'ЭтотТип'». Внутри Record'а имя подставлено
+        // до семантики, сюда оно не доходит.
+        if (SelfType.IsName(name)) return Type.Unknown;
+
         if (typeVars is not null && typeVars.Contains(name))
         {
             var bound = typeVarBounds is not null && typeVarBounds.TryGetValue(name, out var b)

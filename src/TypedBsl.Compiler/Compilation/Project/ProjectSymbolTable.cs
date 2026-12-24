@@ -216,7 +216,7 @@ public sealed class ProjectSymbolTable
                     {
                         if (f.Type is null) continue;
                         newFields.Add(new RecordField(
-                            f.Name, Resolve(f.Type, m.Name, null)));
+                            f.Name, Resolve(SelfType.Substitute(f.Type, r.Name), m.Name, null)));
                     }
 
                     // P3-7: хвостовые поля со значением по умолчанию можно не
@@ -233,7 +233,7 @@ public sealed class ProjectSymbolTable
                 foreach (var r in m.Ast.RecordsOrEmpty)
                 {
                     if (!r.IsAlias) continue;
-                    if (Resolve(r.AliasType, m.Name, null) is not RecordType source)
+                    if (Resolve(SelfType.Substitute(r.AliasType, r.Name), m.Name, null) is not RecordType source)
                         continue;   // правая часть не Record — семантика модуля отчитается сама
 
                     var qualified = $"{m.Name}.{r.Name}";
@@ -272,12 +272,14 @@ public sealed class ProjectSymbolTable
                 {
                     foreach (var md in r.Methods)
                     {
+                        // P-6: `ЭтотТип` в сигнатуре метода — Self-тип Record'а
+                        // (схема едет через границу модуля из «сырого» AST).
                         var paramTypes = md.Params
-                            .Select(p => Resolve(p.Type, m.Name, null))
+                            .Select(p => Resolve(SelfType.Substitute(p.Type, r.Name), m.Name, null))
                             .ToArray();
                         var returnType = md.ReturnType is null
                             ? BslType.Undefined
-                            : Resolve(md.ReturnType, m.Name, null);
+                            : Resolve(SelfType.Substitute(md.ReturnType, r.Name), m.Name, null);
                         methods[md.Name] = new FunctionType(paramTypes, returnType);
                         methodParamNames[md.Name] = md.Params.Select(p => p.Name).ToArray();
                     }
@@ -326,11 +328,13 @@ public sealed class ProjectSymbolTable
                                     mTypeVarBounds[bname] = Resolve(boundRef, m.Name, typeVars: null);
                             }
                             var paramTypes = md.Params
-                                .Select(p => Resolve(p.Type, m.Name, mTypeVars, mTypeVarBounds))
+                                .Select(p => Resolve(SelfType.Substitute(p.Type, r.Name),
+                                    m.Name, mTypeVars, mTypeVarBounds))
                                 .ToArray();
                             var returnType = md.ReturnType is null
                                 ? BslType.Undefined
-                                : Resolve(md.ReturnType, m.Name, mTypeVars, mTypeVarBounds);
+                                : Resolve(SelfType.Substitute(md.ReturnType, r.Name),
+                                    m.Name, mTypeVars, mTypeVarBounds);
                             methods[md.Name] = new FunctionType(paramTypes, returnType);
                             methodParamNames[md.Name] = md.Params.Select(p => p.Name).ToArray();
                         }

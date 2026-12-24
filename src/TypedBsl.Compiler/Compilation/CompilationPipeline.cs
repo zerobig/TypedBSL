@@ -75,6 +75,9 @@ public sealed class CompilationPipeline
         {
             new LetDesugarPass(),
             new UfcsDesugarPass(),
+            // P-6: Self-тип Record'а (`ЭтотТип`) → имя самого Record'а. До
+            // RecordDesugarPass: helper метода получает уже подставленные типы.
+            new SelfTypeSubstitutePass(),
             new RecordDesugarPass(),
             new ResolveModuleContextPass(),
             new SemanticAnalyzePass(lint: lint),

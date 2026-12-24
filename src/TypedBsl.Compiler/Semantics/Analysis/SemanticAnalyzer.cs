@@ -456,6 +456,14 @@ public sealed partial class SemanticAnalyzer
                 Error(a.Span, $"Имя типа '{a.Name}' уже занято Record'ом.");
                 continue;
             }
+            // P-6: `ЭтотТип` — зарезервированное имя Self-типа Record'а.
+            if (SelfType.IsName(a.Name))
+            {
+                Error(a.Span,
+                    $"Имя типа '{a.Name}' зарезервировано за Self-типом Record'а " +
+                    "(ЭтотТип внутри объявления Record'а).");
+                continue;
+            }
             if (!_moduleAliases.TryAdd(a.Name, Type.Unknown))
             {
                 Error(a.Span, $"Дублирующийся тип '{a.Name}'.");
@@ -471,6 +479,13 @@ public sealed partial class SemanticAnalyzer
         var plans = new List<RecordPlan>();
         foreach (var r in module.RecordsOrEmpty)
         {
+            // P-6: `ЭтотТип` зарезервирован за Self-типом Record'а.
+            if (SelfType.IsName(r.Name))
+            {
+                Error(r.Span,
+                    $"Имя Record'а '{r.Name}' зарезервировано за Self-типом " +
+                    "(ЭтотТип внутри объявления Record'а).");
+            }
             if (r.IsAlias) continue;
             var validFields = new List<ParamAst>();
             var seenFieldNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

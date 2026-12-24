@@ -30,9 +30,9 @@ AstBuilder  — дерево разбора → AST (TypedBsl.Compiler.Ast)
          ResolveModuleContext → SemanticAnalyze → MatchDesugar → UfcsDesugar →
          SemanticRecheck → Defunctionalize → ContextValidate
        ↓
-       Lowering (Lowering/): LetDesugar → InlineArray/Struct → RecordDesugar →
-         RecordMethodCallDesugar → RecordResolve → EscapeAnalysis →
-         RewriteHoFBodies → LambdaMaterializer
+       Lowering (Lowering/): LetDesugar → SelfTypeSubstitute → RecordDesugar →
+         InlineArray/Struct → RecordMethodCallDesugar → RecordResolve →
+         EscapeAnalysis → RewriteHoFBodies → LambdaMaterializer
        ↓
        BslCodeGenerator (Codegen) — AST → BSL-текст
 ```
@@ -72,10 +72,11 @@ AstBuilder  — дерево разбора → AST (TypedBsl.Compiler.Ast)
   `RuntimeModuleGenerator`, загрузка/валидация модулей.
 
 ### `Lowering/` — понижение AST (сахар → примитивы)
-`LetDesugar`, `InlineArray/StructDesugar`, `RecordDesugar`/`RecordMethodCallDesugar`/
-`RecordResolve`, `RecordAliasMaterialize` (поля именованного производного Record'а
-`Рекорд Имя = <тип>` из семантики — в AST), `EscapeAnalysis`, `RewriteHoFBodies`,
-`LambdaMaterializer`.
+`LetDesugar`, `SelfTypeSubstitute` (P-6: Self-тип Record'а `ЭтотТип` → имя самого
+Record'а, до семантики), `InlineArray/StructDesugar`, `RecordDesugar`/
+`RecordMethodCallDesugar`/`RecordResolve`, `RecordAliasMaterialize` (поля
+именованного производного Record'а `Рекорд Имя = <тип>` из семантики — в AST),
+`EscapeAnalysis`, `RewriteHoFBodies`, `LambdaMaterializer`.
 
 ### `Semantics/` — типы, анализ, данные
 - `Types/` — определения типов: `Type` (базовый + `PrimitiveType`, `NamedType`,

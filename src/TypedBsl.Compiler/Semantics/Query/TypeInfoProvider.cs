@@ -29,6 +29,10 @@ public sealed partial class TypeInfoProvider
     {
         new LetDesugarPass(),
         new UfcsDesugarPass(),
+        // P-6: Self-тип Record'а (`ЭтотТип`) → имя самого Record'а, иначе поля
+        // и сигнатуры с ним в LSP не резолвятся (`RecordDesugarPass` сюда не
+        // входит — он ещё и строит helper'ы методов).
+        new SelfTypeSubstitutePass(),
         // MatchDesugarPass НЕ включаем: он превращает CaseExprAst в If-цепочку
         // ДО Analyze, и тогда TypeOfCase/CheckCaseExhaustive не вызываются —
         // exhaustive checking в LSP не работает. TypeOfCase сам обрабатывает

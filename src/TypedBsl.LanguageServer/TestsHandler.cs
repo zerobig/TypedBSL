@@ -80,6 +80,14 @@ public sealed class TestRunCaseDto
     public string Suite { get; set; } = "";
     public string Case { get; set; } = "";
     public bool Passed { get; set; }
+
+    /// <summary>
+    /// Кейс пропущен (<c>Тесты.Пропустить</c>): в Test Explorer он помечается
+    /// серым, а не красным. <see cref="Passed"/> при этом <c>false</c>.
+    /// </summary>
+    public bool Skipped { get; set; }
+
+    /// <summary>Текст провала или причина пропуска.</summary>
     public string Message { get; set; } = "";
 }
 
@@ -244,6 +252,7 @@ public sealed class TestsRunHandler : IJsonRpcRequestHandler<TestsRunParams, Tes
                     Suite = outcome.Suite,
                     Case = outcome.Case,
                     Passed = outcome.Status == TestCaseStatus.Passed,
+                    Skipped = outcome.Status == TestCaseStatus.Skipped,
                     Message = outcome.Message,
                 });
             }

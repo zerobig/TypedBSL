@@ -45,6 +45,8 @@ export interface TestRunCaseDto {
     suite: string;
     case: string;
     passed: boolean;
+    /// Кейс пропущен (`Тесты.Пропустить`): помечается серым, а не красным.
+    skipped: boolean;
     message: string;
 }
 
@@ -195,6 +197,10 @@ export function registerTestExplorer(
             }
             if (outcome.passed) {
                 run.passed(item, duration);
+                continue;
+            }
+            if (outcome.skipped) {
+                run.skipped(item);
                 continue;
             }
             const message = new vscode.TestMessage(outcome.message || 'Кейс провален');

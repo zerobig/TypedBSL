@@ -153,6 +153,51 @@ public class TestProjectRunnerTests
     }
 
     [Fact]
+    public void Run_Reports_Skipped_Case()
+    {
+        if (OscriptLocator.Find() is null) return;
+
+        using var p = new TempProject("""
+        { "version": 1, "name": "proj", "modules": [
+            { "file": "ТестыПропуск.tbsl", "kind": "server-common", "name": "ТестыПропуск" }
+        ], "tests": ["smoke.os"] }
+        """);
+        p.Write("ТестыПропуск.tbsl", """
+        Процедура Зарегистрировать() Экспорт
+            Тесты.Набор("Пропуск");
+            Тесты.Кейс("Проходит", () => {
+                Утверждения.Равно(2, 1 + 1);
+            });
+            Тесты.Кейс("Пропущен", () => {
+                ЕстьДанные: Булево = Ложь;
+                Если Не ЕстьДанные Тогда
+                    Тесты.Пропустить("нет тестовых данных");
+                КонецЕсли;
+                Утверждения.Равно(1, 2);
+            });
+        КонецПроцедуры
+        """);
+        File.Copy(
+            Path.Combine(RepoRoot(), "tools", "onescript", "smoke.os"),
+            Path.Combine(p.Root, "smoke.os"));
+
+        var run = TestProjectRunner.Run(p.ManifestPath);
+
+        // Пропуск — не провал: сценарий завершается с кодом 0, провалов нет.
+        Assert.Equal(TestProjectRunStatus.Ok, run.Status);
+        var script = Assert.Single(run.Scripts);
+        Assert.True(script.Passed);
+        Assert.True(script.Report.Completed);
+        Assert.Equal(2, script.Report.Total);
+        Assert.Equal(0, script.Report.Failed);
+        Assert.Equal(1, script.Report.Skipped);
+        Assert.Equal(TestCaseStatus.Passed, script.Report.Cases[0].Status);
+        var skipped = script.Report.Cases[1];
+        Assert.Equal(TestCaseStatus.Skipped, skipped.Status);
+        Assert.Equal("нет тестовых данных", skipped.Message);
+    }
+
+    [Fact]
     public void Run_Filters_By_Suite_And_Case()
     {
         if (OscriptLocator.Find() is null) return;

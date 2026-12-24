@@ -7,22 +7,28 @@ public enum TestCaseStatus
 {
     Passed,
     Failed,
+
+    /// <summary>Кейс пропущен (<c>Тесты.Пропустить</c>): не провал, код выхода 0.</summary>
+    Skipped,
 }
 
-/// <summary>Результат одного кейса: набор, имя и (для провала) текст ошибки.</summary>
+/// <summary>Результат одного кейса: набор, имя и (для провала/пропуска) текст.</summary>
 public sealed record TestCaseOutcome(string Suite, string Case, TestCaseStatus Status, string Message);
 
 /// <summary>
 /// Разобранный вывод одного сценария: кейсы и итоговая строка
-/// <c>Кейсов: N, провалов: M</c>. <see cref="Completed"/> = <c>false</c>, если
-/// итоговой строки нет: сценарий упал до её печати (ошибка компиляции,
-/// исключение в коде сценария, таймаут).
+/// <c>Кейсов: N, провалов: M, пропущено: K</c> (часть <c>, пропущено</c> —
+/// необязательна: вывод старого раннера её не содержит). <see cref="Total"/>
+/// включает пропущенные кейсы, <see cref="Failed"/> — нет.
+/// <see cref="Completed"/> = <c>false</c>, если итоговой строки нет: сценарий
+/// упал до её печати (ошибка компиляции, исключение в коде сценария, таймаут).
 /// </summary>
 public sealed record TestRunReport(
     IReadOnlyList<TestCaseOutcome> Cases,
     int Total,
     int Failed,
-    bool Completed)
+    bool Completed,
+    int Skipped = 0)
 {
     public static readonly TestRunReport Empty = new([], 0, 0, false);
 }
@@ -34,33 +40,40 @@ public sealed record TestRunReport(
 /// ok   ИмяКейса
 /// FAIL ИмяКейса
 ///        текст ошибки
-/// Кейсов: N, провалов: M
+/// skip ИмяКейса
+///        причина пропуска
+/// Кейсов: N, провалов: M, пропущено: K
 /// </code>
 /// Прочие строки (вывод пользовательского кода, приветствия) игнорируются, а
-/// строки после <c>FAIL</c> до следующего маркера считаются текстом ошибки.
+/// строки после <c>FAIL</c>/<c>skip</c> до следующего маркера считаются текстом
+/// ошибки (пропуска).
 /// </summary>
 public static class TestOutputParser
 {
     private const string SuitePrefix = "== ";
     private const string PassedPrefix = "ok   ";
     private const string FailedPrefix = "FAIL ";
+    private const string SkippedPrefix = "skip ";
 
     private static readonly Regex Summary = new(
-        @"^Кейсов:\s*(\d+),\s*провалов:\s*(\d+)", RegexOptions.Compiled);
+        @"^Кейсов:\s*(\d+),\s*провалов:\s*(\d+)(?:,\s*пропущено:\s*(\d+))?",
+        RegexOptions.Compiled);
 
     public static TestRunReport Parse(IReadOnlyList<string> lines)
     {
         var cases = new List<TestCaseOutcome>();
         var suite = "";
         string? pendingCase = null;
+        var pendingStatus = TestCaseStatus.Failed;
         var message = new List<string>();
         var total = -1;
         var failed = -1;
+        var skipped = -1;
 
         void Flush()
         {
             if (pendingCase is null) return;
-            cases.Add(new TestCaseOutcome(suite, pendingCase, TestCaseStatus.Failed, JoinMessage()));
+            cases.Add(new TestCaseOutcome(suite, pendingCase, pendingStatus, JoinMessage()));
             pendingCase = null;
             message.Clear();
         }
@@ -76,6 +89,7 @@ public static class TestOutputParser
                 Flush();
                 total = int.Parse(summary.Groups[1].Value);
                 failed = int.Parse(summary.Groups[2].Value);
+                skipped = summary.Groups[3].Success ? int.Parse(summary.Groups[3].Value) : 0;
                 continue;
             }
 
@@ -98,6 +112,15 @@ public static class TestOutputParser
             {
                 Flush();
                 pendingCase = line[FailedPrefix.Length..].Trim();
+                pendingStatus = TestCaseStatus.Failed;
+                continue;
+            }
+
+            if (line.StartsWith(SkippedPrefix, StringComparison.Ordinal))
+            {
+                Flush();
+                pendingCase = line[SkippedPrefix.Length..].Trim();
+                pendingStatus = TestCaseStatus.Skipped;
                 continue;
             }
 
@@ -106,8 +129,13 @@ public static class TestOutputParser
         Flush();
 
         if (total < 0)
-            return new TestRunReport(cases, cases.Count, cases.Count(c => c.Status == TestCaseStatus.Failed), false);
+            return new TestRunReport(
+                cases,
+                cases.Count,
+                cases.Count(c => c.Status == TestCaseStatus.Failed),
+                false,
+                cases.Count(c => c.Status == TestCaseStatus.Skipped));
 
-        return new TestRunReport(cases, total, failed, true);
+        return new TestRunReport(cases, total, failed, true, skipped < 0 ? 0 : skipped);
     }
 }

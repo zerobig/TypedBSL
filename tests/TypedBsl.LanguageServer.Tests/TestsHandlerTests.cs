@@ -131,6 +131,38 @@ public class TestsHandlerTests
     }
 
     [Fact]
+    public async Task Run_Reports_Skipped_Case()
+    {
+        if (OscriptLocator.Find() is null) return;
+
+        using var p = new TempProject();
+        File.WriteAllText(Path.Combine(p.Root, "ТестыАрифметика.tbsl"), """
+        Процедура Зарегистрировать() Экспорт
+            Тесты.Набор("Арифметика");
+            Тесты.Кейс("Деление", () => {
+                ЕстьДанные: Булево = Ложь;
+                Если Не ЕстьДанные Тогда
+                    Тесты.Пропустить("нет данных для деления");
+                КонецЕсли;
+                Утверждения.Равно(2, 4 / 2);
+            });
+        КонецПроцедуры
+        """);
+        var handler = new TestsRunHandler(new TypedBslSettings { Strict = false, Lint = false });
+
+        var result = await handler.Handle(
+            new TestsRunParams { Manifest = p.ManifestPath }, CancellationToken.None);
+
+        // Пропуск — не провал: прогон успешен, а кейс помечен `Skipped` с причиной
+        // (расширение красит его серым через `run.skipped`).
+        Assert.Equal("ok", result.Status);
+        var outcome = Assert.Single(result.Cases);
+        Assert.False(outcome.Passed);
+        Assert.True(outcome.Skipped);
+        Assert.Equal("нет данных для деления", outcome.Message);
+    }
+
+    [Fact]
     public async Task Run_Filters_By_Case_Name()
     {
         if (OscriptLocator.Find() is null) return;

@@ -488,4 +488,67 @@ public class SignatureHelpTests
         Assert.Contains("Y: Число", signature.Label);
     }
 
+    [Fact]
+    public async Task Signature_Inside_Unclosed_Paren_Shows_Params()
+    {
+        // Недописанный вызов — `(` без `)`. ANTLR теряет такой вызов целиком
+        // (в AST остаётся incompleteAccess), поэтому handler дописывает `)` в
+        // позицию курсора и разбирает исходник заново.
+        const string callLine = "    Возврат СтрДлина(";
+        var h = new LspTestHarness();
+        h.Open($"Функция F(): Число\n{callLine}\nКонецФункции\n");
+
+        var sig = await h.SignatureHelpAtAsync(1, callLine.Length);
+
+        Assert.NotNull(sig);
+        var signature = sig!.Signatures?.First();
+        Assert.NotNull(signature);
+        Assert.Contains("СтрДлина", signature!.Label);
+        Assert.Contains("Строка", signature.Label);
+    }
+
+    [Fact]
+    public async Task Signature_Inside_Unclosed_Paren_After_Comma_Shows_Second_Param()
+    {
+        const string callLine = "    Возврат Сложить(1, ";
+        var h = new LspTestHarness();
+        h.Open(
+            "Функция Сложить(А: Число, Б: Число): Число\n" +
+            "    Возврат А + Б;\n" +
+            "КонецФункции\n" +
+            "\n" +
+            "Функция F(): Число\n" +
+            callLine + "\n" +
+            "КонецФункции\n");
+
+        var sig = await h.SignatureHelpAtAsync(5, callLine.Length);
+
+        Assert.NotNull(sig);
+        Assert.Contains("Сложить", sig!.Signatures!.First().Label);
+        Assert.Equal(1, sig.ActiveParameter);
+    }
+
+    [Fact]
+    public async Task Signature_Inside_Unclosed_Paren_Ignores_Parens_In_Strings()
+    {
+        // Скобка в строковом литерале — не скобка вызова: при дописывании `)`
+        // она не должна сбивать подсчёт открытых скобок.
+        const string callLine = "    Возврат Сложить(1, \"(\"";
+        var h = new LspTestHarness();
+        h.Open(
+            "Функция Сложить(А: Число, Б: Строка): Число\n" +
+            "    Возврат А;\n" +
+            "КонецФункции\n" +
+            "\n" +
+            "Функция F(): Число\n" +
+            callLine + "\n" +
+            "КонецФункции\n");
+
+        var sig = await h.SignatureHelpAtAsync(5, callLine.Length);
+
+        Assert.NotNull(sig);
+        Assert.Contains("Сложить", sig!.Signatures!.First().Label);
+        Assert.Equal(1, sig.ActiveParameter);
+    }
+
 }

@@ -48,27 +48,40 @@ public sealed class AnalysisCache
         if (_cache.TryGetValue(uri, out var existing) && existing.Version == doc.Version)
             return existing.Provider;
 
-        if (doc.Ast is null) return null;
+        if (doc.Ast is not { } ast) return null;
 
         // P3-19: создание провайдера — это семантический анализ всего модуля
         // (плюс pre-lowering проходы). На файле в тысячи строк именно он
         // «холодный старт»: без замера не отличить его от разбора.
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        var module = ModuleFor(uri, project);
-        var provider = new TypeInfoProvider(
-            doc.Ast,
-            strict: _strict?.Invoke() ?? false,
-            project: project,
-            dispatcherModuleName: DispatcherFor(module, project),
-            knownPlatformNames: _knownNames,
-            moduleKind: module?.Kind ?? ModuleKind.Server,
-            objectModuleName: ObjectModuleName(module));
+        var provider = CreateForAst(uri, doc, project, ast);
         sw.Stop();
         _cache[uri] = new Entry(doc.Version, provider);
 
         LspLog.Stage("AnalysisCache", "семантический анализ", sw.ElapsedMilliseconds,
             $"версия: {doc.Version}, диагностик: {provider.Diagnostics.Count}");
         return provider;
+    }
+
+    /// <summary>
+    /// Провайдер по готовому AST — мимо кэша. Нужен <c>SignatureHelpHandler</c>,
+    /// когда исходник недописан (незакрытая скобка вызова) и приходится разбирать
+    /// «подремонтированный» текст: AST документа там не годится, а тип модуля
+    /// (kind, имя объекта, диспетчер) должен остаться тот же — он берётся из
+    /// проекта, а не из AST.
+    /// </summary>
+    public TypeInfoProvider CreateForAst(
+        Uri uri, DocumentStore.Entry doc, ProjectContext? project, ModuleAst ast)
+    {
+        var module = ModuleFor(uri, project);
+        return new TypeInfoProvider(
+            ast,
+            strict: _strict?.Invoke() ?? false,
+            project: project,
+            dispatcherModuleName: DispatcherFor(module, project),
+            knownPlatformNames: _knownNames,
+            moduleKind: module?.Kind ?? ModuleKind.Server,
+            objectModuleName: ObjectModuleName(module));
     }
 
     /// <summary>

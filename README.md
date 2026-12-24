@@ -1207,6 +1207,7 @@ typedbsl test --filter "Скидки"                     # кейсы одно�
 typedbsl test --filter "Скидки/Мелкая сумма"        # один кейс
 typedbsl test --timeout 60                          # снять сценарий по таймауту
 typedbsl test --keep                                # оставить временный каталог прогона
+typedbsl test --junit report.xml                    # машинный отчёт для CI (JUnit XML)
 ```
 
 В VS Code то же дерево доступно в панели **Testing** (Test Explorer): наборы и
@@ -1289,6 +1290,7 @@ typedbsl [options] [input.tbsl]
 typedbsl --project typedbsl.json --out-dir <dir> [options]
 typedbsl --init [--project <dir|typedbsl.json>]
 typedbsl test [--project <dir|typedbsl.json>] [--strict] [--lint] [--keep]
+              [--filter <Набор[/Кейс]>] [--timeout <сек>] [--junit <file>]
 ```
 
 | Опция | Описание |
@@ -1298,6 +1300,7 @@ typedbsl test [--project <dir|typedbsl.json>] [--strict] [--lint] [--keep]
 | `--project <path>` | Project mode: путь к `typedbsl.json` (с `--init` — каталог или файл манифеста) |
 | `--init` | Создать/дополнить `typedbsl.json` по `*.tbsl`/`*.d.tbsl` в каталоге проекта |
 | `--keep` | `test`: не удалять временный каталог прогона (путь печатается в stderr) |
+| `--junit <file>` | `test`: отчёт о прогоне в формате JUnit XML (для CI-панелей); пишется для любого статуса — при ошибке компиляции/запуска в отчёте `<error>` |
 | `--module-type <t>` | `server`, `client`, `server-common`, `client-common`, `object-module`, `form` |
 | `--no-directives` | Не эмитить `&НаКлиенте` / `&НаСервере` |
 | `--strict` | Несовместимые типы — ошибка (по умолчанию warning) |

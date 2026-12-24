@@ -63,6 +63,12 @@ public sealed record TestScriptRun(
     bool TimedOut)
 {
     public bool Passed => ExitCode == 0 && !TimedOut;
+
+    /// <summary>
+    /// Сколько шёл процесс сценария. Нужно для атрибута <c>time</c> в
+    /// JUnit-отчёте (<see cref="JUnitReport"/>): по кейсам таймеров нет.
+    /// </summary>
+    public TimeSpan Duration { get; init; }
 }
 
 /// <summary>Итог прогона: вердикт, диагностики компиляции, сгенерированные модули и прогоны сценариев.</summary>
@@ -191,13 +197,18 @@ public static class TestProjectRunner
             foreach (var script in scripts)
             {
                 cancel.ThrowIfCancellationRequested();
+                var watch = System.Diagnostics.Stopwatch.StartNew();
                 var run = RunOscript(oscript, script.FileName, workDir, args, settings.Timeout, cancel);
+                watch.Stop();
                 // Путь временного каталога вычищаем: OneScript печатает ошибку как
                 // «{Модуль <путь> / Ошибка в строке: N / текст}», и случайный
                 // typedbsl-test-a9599b2e в сообщении только мешает.
                 var output = run.Output.Select(line => Sanitize(line, workDir)).ToList();
                 runs.Add(new TestScriptRun(
-                    script.FileName, run.ExitCode, output, TestOutputParser.Parse(output), run.TimedOut));
+                    script.FileName, run.ExitCode, output, TestOutputParser.Parse(output), run.TimedOut)
+                {
+                    Duration = watch.Elapsed,
+                });
             }
 
             var failed = runs.Any(r => !r.Passed);

@@ -46,6 +46,9 @@ dotnet src\TypedBsl.Cli\bin\Debug\net8.0\TypedBsl.Cli.dll test --project example
   (отбор уходит лаунчеру аргументами → `Тесты.Отбор`);
 - `--timeout <сек>` — сценарий, который идёт дольше, снимается (процесс
   `oscript` убивается), это провал;
+- `--junit <file>` — отчёт о прогоне в формате JUnit XML (одна `testsuite` на
+  сценарий, `testcase` на кейс, `<failure>`/`<skipped>`/`<error>`); пишется для
+  любого статуса, путь печатается в stderr;
 - `--strict`, `--lint`, `--keep`, `--timings` — как у остальных режимов.
 
 В VS Code то же дерево показывает панель **Testing** (Test Explorer): сервер

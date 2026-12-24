@@ -1,7 +1,7 @@
 # 13. Тестирование
 
-Актуально на: **v0.7.0-beta** (команда `typedbsl test` — ветка
-`experiment/onescript-runtime`).
+Актуально на: **v0.8.0-beta** (команда `typedbsl test` — ветка
+`experiment/onescript-runtime`; пропуск кейсов и `--junit` — v0.8.0).
 
 ## Задача
 
@@ -128,6 +128,42 @@ typedbsl test --timeout 60                       # сценарий дольше
 `TestProjectRunner` (`src/TypedBsl.Testing`): им пользуются и `typedbsl test`, и
 LSP-сервер для Test Explorer в VS Code (см. ниже). CLI остаётся тонким —
 разбор аргументов, печать и код выхода.
+
+### Машинный отчёт для CI: `--junit <file>`
+
+```bash
+typedbsl test --junit reports/junit.xml
+```
+
+`--junit` пишет JUnit XML — стандартный формат, который читают панели CI
+(GitLab — `reports:junit`, GitHub Actions, Jenkins, Azure DevOps). `testsuite` —
+сценарий из поля `tests`, `classname` — набор (`== Набор` в выводе раннера),
+`name` — кейс:
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<testsuites name="typedbsl test" tests="2" failures="1" errors="0" skipped="0">
+  <testsuite name="smoke.os" tests="2" failures="1" errors="0" skipped="0" time="0.442">
+    <testcase classname="Скидки" name="Скидка при сумме больше тысячи" />
+    <testcase classname="Скидки" name="Мелкая сумма — без скидки">
+      <failure message="ожидается 0, получено 0.05">ожидается 0, получено 0.05</failure>
+    </testcase>
+  </testsuite>
+</testsuites>
+```
+
+- **Пропуск** — `<skipped message="причина"/>` (код выхода при этом остаётся `0`),
+  **провал** — `<failure message="…">`, время — на сценарий (по кейсам таймеров
+  нет), поэтому `time` есть только у `testsuite`.
+- **Поломка видна в отчёте.** Сценарий, упавший до итоговой строки раннера или
+  снятый по таймауту, даёт синтетический кейс `name="сценарий"` с `<error>` и
+  своим выводом; ошибка компиляции и ошибка запуска — по одному `<error>`-кейсу
+  в наборах «Компиляция» / «Запуск». Файл пишется для любого статуса прогона,
+  поэтому CI-панель показывает причину, а не пустой зелёный отчёт.
+- **Код выхода не меняется**: отчёт — дополнение, а не замена вердикту. Если
+  файл записать не удалось (нет прав, каталог занят) — `Ошибка: не удалось
+  записать отчёт JUnit…` в stderr и код `2`; при успехе — строка `Отчёт JUnit
+  записан: <путь>` в stderr (stdout остаётся выводом сценариев).
 
 ## После: кейсы и утверждения (`TypedBsl.Testing`)
 
@@ -371,7 +407,7 @@ OneScript нечем, а `Вычислить` не видит чужой мод�
   адаптер YaxUnit), P5-33/P5-34 — фреймворк `TypedBsl.Testing` (аналог xUnit,
   API на русском, исходники на TypedBSL) и наборы вместо одного сценария,
   P5-35 — фикстуры по конструкциям, P5-36 — `--filter`, таймаут и раздельные
-  коды выхода, P5-41 — Test Explorer в VS Code, P5-37 — `--junit`, P5-38 —
-  решение по `ФиксированныйМассив`.
+  коды выхода, P5-41 — Test Explorer в VS Code, P5-37 — `--junit` (сделан),
+  P5-38 — решение по `ФиксированныйМассив`.
 
 

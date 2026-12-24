@@ -43,6 +43,7 @@ public static class ArgumentParser
         var keep = false;
         string? testFilter = null;
         int? timeoutSeconds = null;
+        string? junitPath = null;
         var moduleKind = ModuleKind.Server;
         var warnings = new List<string>();
 
@@ -162,6 +163,12 @@ public static class ArgumentParser
                     showTimings = true;
                     break;
 
+                case "--junit":
+                    if (!TryTakeValue(args, ref i, inlineValue, out var junit, out var jerr))
+                        return Fail(jerr);
+                    junitPath = junit;
+                    break;
+
                 case "-h":
                 case "--help":
                     showHelp = true;
@@ -193,7 +200,7 @@ public static class ArgumentParser
             sourcePath, outputPath, projectPath, outputDir, genExternInput,
             showTree, showTokens, diagnosticsOnly, force, strict, lint,
             noDirectives, moduleKind, showVersion, showHelp,
-            warnings, null, init, showTimings, test, keep, testFilter, timeoutSeconds);
+            warnings, null, init, showTimings, test, keep, testFilter, timeoutSeconds, junitPath);
     }
 
     public static string Version

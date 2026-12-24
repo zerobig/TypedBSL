@@ -64,6 +64,33 @@ public static class TestCommand
                 Timeout = args.TimeoutSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : null,
             });
 
+        var code = Report(run, args, stdout, stderr);
+
+        // JUnit-отчёт пишется для любого статуса: и для прогона, и для ошибок
+        // компиляции/запуска (иначе CI-панель показала бы пустой зелёный отчёт).
+        if (!string.IsNullOrWhiteSpace(args.JUnitPath))
+        {
+            try
+            {
+                JUnitReport.Write(run, args.JUnitPath!);
+                stderr.WriteLine($"Отчёт JUnit записан: {Path.GetFullPath(args.JUnitPath!)}");
+            }
+            catch (Exception ex) when (ex is System.IO.IOException
+                or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+            {
+                stderr.WriteLine(
+                    $"Ошибка: не удалось записать отчёт JUnit в '{args.JUnitPath}': {ex.Message}");
+                return ExitRunError;
+            }
+        }
+
+        return code;
+    }
+
+    /// <summary>Печать прогона (диагностики, вывод сценариев, итог) и код выхода — без JUnit-отчёта.</summary>
+    private static int Report(
+        TestProjectRun run, ParsedArgs args, TextWriter stdout, TextWriter stderr)
+    {
         foreach (var d in run.Diagnostics)
             stderr.WriteLine(
                 $"{CliFormat.SeverityText(d.Severity)} ({d.Span.Line}:{d.Span.Column}): {d.Message}");

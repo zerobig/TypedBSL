@@ -404,7 +404,7 @@ static void PrintHelp()
     Console.WriteLine("  typedbsl --project typedbsl.json --out-dir <dir> [опции]");
     Console.WriteLine("  typedbsl --init [--project <dir|typedbsl.json>]");
     Console.WriteLine("  typedbsl test [--project <dir|typedbsl.json>] [--strict] [--lint] [--keep]");
-    Console.WriteLine("                [--filter <Набор[/Кейс]>] [--timeout <сек>]");
+    Console.WriteLine("                [--filter <Набор[/Кейс]>] [--timeout <сек>] [--junit <file>]");
     Console.WriteLine();
     Console.WriteLine("Опции:");
     Console.WriteLine("  --out <path>          Режим одного файла: записать сгенерированный BSL в файл");
@@ -418,6 +418,7 @@ static void PrintHelp()
     Console.WriteLine("  --timeout <сек>       (test) Снять сценарий, если он идёт дольше указанного времени");
     Console.WriteLine("                        Коды выхода test: 0 — прошло, 1 — провал теста,");
     Console.WriteLine("                        2 — ошибка запуска, 3 — ошибка компиляции");
+    Console.WriteLine("  --junit <file>        (test) Записать отчёт о прогоне в формате JUnit XML (для CI)");
     Console.WriteLine("  --gen-extern <file>   Декларация .d.tbsl: из .tbsl (типы из исходника), из .bsl (из bsldoc)");
     Console.WriteLine("                        Вместе с --out и --project прописывает её в typedbsl.json");
     Console.WriteLine($"  --module-type <t>     {ModuleKindExtensions.ValidKindNames}");

@@ -18,9 +18,20 @@ public sealed record AliasDeclAst(
     bool IsExport = false,
     SourceSpan? NameSpan = null,
     IReadOnlyList<string>? GenericParams = null,
-    bool HasAliasKeyword = true) : AstNode(Span)
+    bool HasAliasKeyword = true,
+    IReadOnlyDictionary<string, TypeRef>? GenericParamBounds = null) : AstNode(Span)
 {
-    /// <summary>P3-12: параметры типа (<c>Псевдоним X&lt;T&gt; = ...</c>) — пока не поддержаны.</summary>
+    /// <summary>P3-12: параметры типа (<c>Псевдоним X&lt;T&gt; = ...</c>).</summary>
     public IReadOnlyList<string> GenericParamsOrEmpty
         => GenericParams ?? Array.Empty<string>();
+
+    /// <summary>
+    /// P3-12: bounds параметров типа (<c>Псевдоним X&lt;T: Число&gt; = ...</c> →
+    /// <c>{ "T" → Число }</c>) — как у generic-Record'а.
+    /// </summary>
+    public IReadOnlyDictionary<string, TypeRef> GenericParamBoundsOrEmpty
+        => GenericParamBounds ?? EmptyBounds;
+
+    private static readonly IReadOnlyDictionary<string, TypeRef> EmptyBounds =
+        new Dictionary<string, TypeRef>(StringComparer.Ordinal);
 }

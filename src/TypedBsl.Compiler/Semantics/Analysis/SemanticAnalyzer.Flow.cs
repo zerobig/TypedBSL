@@ -1024,14 +1024,22 @@ public sealed partial class SemanticAnalyzer
             return result;
         }
 
-        // P-2: `Новый Схема(...)`, где Схема — union-алиас типа: конструктора с
-        // таким именем в рантайме нет (альтернативы — разные функции-хелперы).
-        // Явная диагностика вместо молчаливого `Новый Схема(...)` в BSL.
+        // P-2 / P3-12: `Новый Схема(...)`, где Схема — алиас типа: конструктора с
+        // таким именем в рантайме нет (у альтернатив union'а — разные хелперы, у
+        // алиаса на Record — хелпер с именем самого Record'а). Явная диагностика
+        // вместо молчаливого `Новый Схема(...)` в BSL.
         if (IsAliasTypeName(typeName))
         {
+            var alias = FindAlias(typeName);
             TypeErrorOrWarnOnce(n.TypeNameSpan ?? n.Span,
-                $"'{typeName}' — union-алиас типа: 'Новый' по алиасу невозможен. " +
-                "Создайте конкретный Record из альтернатив алиаса.");
+                alias?.Body is RecordType bodyRecord
+                    ? $"'{typeName}' — алиас типа, а не Record: 'Новый' по алиасу невозможен. " +
+                      $"Напишите имя Record'а напрямую — '{bodyRecord.Name}'."
+                    : alias?.Body is UnionType
+                        ? $"'{typeName}' — union-алиас типа: 'Новый' по алиасу невозможен. " +
+                          "Создайте конкретный Record из альтернатив алиаса."
+                        : $"'{typeName}' — алиас типа: 'Новый' по алиасу невозможен. " +
+                          "Напишите конкретный тип явно.");
             foreach (var a in n.Arguments)
                 if (a is not null) TypeOf(a, scope);
             return Type.Unknown;
@@ -1455,6 +1463,15 @@ public sealed partial class SemanticAnalyzer
     /// </summary>
     private RecordType? ResolveRecordType(string name, Scope scope)
     {
+        // P-2 / P3-12: алиас — прозрачное имя типа, а не Record, даже когда его
+        // тело — Record (в type-namespace тело алиаса лежит под именем самого
+        // алиаса, см. `TryDeclareType(a.Name, Body)` в `AnalyzeModule`). Без этой
+        // проверки `Новый Алиас(...)`, `ЭтоТипЗнч(X, Алиас)` и `Когда Алиас =>`
+        // приняли бы алиас за Record и сгенерировали BSL с несуществующим
+        // конструктором/маркером `__typedbsl_record_<Алиас>`.
+        if (IsAliasTypeName(name))
+            return null;
+
         // P1-6: Records — в type-namespace, поэтому одноимённая переменная/
         // параметр/функция Record в позиции типа больше не затеняет.
         if (scope.LookupType(name)?.Type is RecordType local)
@@ -1483,13 +1500,21 @@ public sealed partial class SemanticAnalyzer
     /// разные конструкторы и разные маркеры типа, а кодогенератор разворачивает
     /// имена Record'ов по их собственным именам.
     /// </summary>
-    private bool IsAliasTypeName(string name)
+    private bool IsAliasTypeName(string name) => FindAlias(name) is not null;
+
+    /// <summary>
+    /// P-2 / P3-12: алиас типа по имени из исходника — локальный
+    /// (<c>Схема</c>) или квалифицированный (<c>Модуль.Схема</c>).
+    /// <c>null</c>, если имя — не алиас.
+    /// </summary>
+    private TypeAlias? FindAlias(string name)
     {
-        if (_moduleAliases.ContainsKey(name)) return true;
+        if (_moduleAliases.TryGetValue(name, out var local)) return local;
 
         var dot = name.LastIndexOf('.');
         return dot > 0
-            && _projectContext?.Symbols?.ResolveAlias(name[..dot], name[(dot + 1)..]) is not null;
+            ? _projectContext?.Symbols?.ResolveAlias(name[..dot], name[(dot + 1)..])
+            : null;
     }
 
     private Type HandleCrossModuleCall(

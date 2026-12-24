@@ -190,17 +190,27 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
         var nameCtx = ids[1];
         if (context.typeExpr() is not { } te || Visit(te) is not TypeRef type) return null;
 
+        // P3-12: generic-параметры алиаса и их bounds (`Псевдоним X<T: Число> = ...`).
         var genericParams = new List<string>();
+        var genericBounds = new Dictionary<string, TypeRef>(StringComparer.Ordinal);
         if (context.typeParams() is { } tp)
+        {
             foreach (var p in tp.typeParam())
-                genericParams.Add(p.IDENTIFIER().GetText());
+            {
+                var paramName = p.IDENTIFIER().GetText();
+                genericParams.Add(paramName);
+                if (p.typeExpr() is { } boundCtx && Visit(boundCtx) is TypeRef bound)
+                    genericBounds[paramName] = bound;
+            }
+        }
 
         return new AliasDeclAst(
             SpanOf(context), nameCtx.GetText(), type,
             IsExport: context.EXPORT_KEYWORD() is not null,
             NameSpan: SpanOf(nameCtx.Symbol),
             GenericParams: genericParams.Count > 0 ? genericParams : null,
-            HasAliasKeyword: IsAliasKeyword(ids[0].GetText()));
+            HasAliasKeyword: IsAliasKeyword(ids[0].GetText()),
+            GenericParamBounds: genericBounds.Count > 0 ? genericBounds : null);
     }
 
     /// <summary>Мягкое ключевое слово объявления алиаса: <c>Псевдоним</c> / <c>Alias</c>.</summary>

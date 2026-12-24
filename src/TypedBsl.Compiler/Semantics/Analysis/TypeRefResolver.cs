@@ -32,8 +32,8 @@ public sealed class TypeRefResolver
 
     private readonly Func<string, RecordType?>? _lookupLocalRecord;
     private readonly Func<string, RecordType?>? _lookupQualifiedRecord;
-    private readonly Func<string, Type?>? _lookupLocalAlias;
-    private readonly Func<string, Type?>? _lookupQualifiedAlias;
+    private readonly Func<string, TypeAlias?>? _lookupLocalAlias;
+    private readonly Func<string, TypeAlias?>? _lookupQualifiedAlias;
     private readonly Func<string, Type?>? _resolveDefinedType;
     private readonly Action<SourceSpan, string> _report;
     private readonly Func<TypeRef?, Type, Type>? _finalize;
@@ -44,8 +44,8 @@ public sealed class TypeRefResolver
         Func<string, Type?>? resolveDefinedType = null,
         Action<SourceSpan, string>? report = null,
         Func<TypeRef?, Type, Type>? finalize = null,
-        Func<string, Type?>? lookupLocalAlias = null,
-        Func<string, Type?>? lookupQualifiedAlias = null)
+        Func<string, TypeAlias?>? lookupLocalAlias = null,
+        Func<string, TypeAlias?>? lookupQualifiedAlias = null)
     {
         _lookupLocalRecord = lookupLocalRecord;
         _lookupQualifiedRecord = lookupQualifiedRecord;
@@ -216,17 +216,24 @@ public sealed class TypeRefResolver
                 arg => Resolve(arg, typeVars, typeVarBounds));
         }
 
-        // P-2: union-алиас типа (`Псевдоним Схема = Zod_Объект | Zod_Массив;`) —
-        // прозрачное имя: возвращается уже развёрнутое выражение типа. Проверяется
-        // после встроенных контейнеров (Массив/Соответствие/ТаблицаЗначений) и до
-        // Records: имя алиаса не может совпадать с именем Record'а (семантика
-        // модуля это проверяет), а алиас с именем встроенного контейнера не должен
-        // перекрывать `Массив<T>`.
+        // P-2, P3-12: алиас типа (`Псевдоним Схема = Zod_Объект | Zod_Массив;`,
+        // `Псевдоним X<T> = T | Неопределено;`) — прозрачное имя: возвращается уже
+        // развёрнутое выражение типа (для generic-алиаса — с подстановкой
+        // аргументов ссылки). Проверяется после встроенных контейнеров
+        // (Массив/Соответствие/ТаблицаЗначений) и до Records: имя алиаса не может
+        // совпадать с именем Record'а (семантика модуля это проверяет), а алиас с
+        // именем встроенного контейнера не должен перекрывать `Массив<T>`.
         if (named.Name.Parts.Count >= 2
             && _lookupQualifiedAlias?.Invoke(named.Name.ToString()) is { } qualifiedAlias)
-            return CheckAliasTypeArgs(qualifiedAlias, named, name);
+        {
+            return ResolveAliasRef(qualifiedAlias, named, name,
+                arg => Resolve(arg, typeVars, typeVarBounds));
+        }
         if (_lookupLocalAlias?.Invoke(name) is { } localAlias)
-            return CheckAliasTypeArgs(localAlias, named, name);
+        {
+            return ResolveAliasRef(localAlias, named, name,
+                arg => Resolve(arg, typeVars, typeVarBounds));
+        }
 
         // P1-5: квалифицированное имя A.Point → cross-module RecordType.
         // Без этого "A.Point" уходит в локальный поиск (unqualified) → null,
@@ -244,16 +251,54 @@ public sealed class TypeRefResolver
     }
 
     /// <summary>
-    /// P-2: ссылка на алиас — развёрнутый тип как есть. Параметров типа у алиасов
-    /// пока нет (P3-12: generic-алиасы не поддержаны), поэтому `Схема&lt;Число&gt;`
-    /// диагностируется, но тип остаётся развёрнутым (без каскада ошибок).
+    /// P-2, P3-12: ссылка на алиас типа.
+    ///
+    /// Не-generic алиас (`Псевдоним Схема = A | B`) — прозрачное имя: возвращается
+    /// развёрнутый тип как есть, аргументы типа диагностируются (тип остаётся
+    /// развёрнутым — без каскада ошибок). Generic-алиас
+    /// (`Псевдоним X&lt;T&gt; = T | Неопределено`) — шаблон: аргументы ссылки
+    /// подставляются в тело (<see cref="TypeAlias.Instantiate"/>), ровно как
+    /// инстанс generic-Record'а. «Сырая» ссылка на generic-алиас без аргументов —
+    /// диагностика и <see cref="Type.Unknown"/>: в рантайме имени алиаса нет,
+    /// подставлять в шаблон нечего.
     /// </summary>
-    private Type CheckAliasTypeArgs(Type alias, NamedTypeRef named, string name)
+    private Type ResolveAliasRef(
+        TypeAlias alias, NamedTypeRef named, string name, Func<TypeRef, Type> resolveArg)
     {
-        if (named.TypeArgsOrEmpty.Count > 0)
+        var argsRef = named.TypeArgsOrEmpty;
+
+        if (!alias.IsGeneric)
+        {
+            if (argsRef.Count > 0)
+                _report(named.Span,
+                    $"Алиас типа '{name}' не имеет параметров типа: передано {argsRef.Count}.");
+            return alias.Body;
+        }
+
+        var parameters = alias.TypeParams!;
+        if (argsRef.Count != parameters.Count)
+        {
             _report(named.Span,
-                $"Алиас типа '{name}' не имеет параметров типа: передано {named.TypeArgsOrEmpty.Count}.");
-        return alias;
+                $"Алиас типа '{name}' ожидает параметров типа: {parameters.Count}, передано: {argsRef.Count}.");
+            return Type.Unknown;
+        }
+
+        var args = new Type[argsRef.Count];
+        for (var i = 0; i < argsRef.Count; i++)
+        {
+            args[i] = resolveArg(argsRef[i]);
+            // Bound: `Псевдоним X<T: Число>` — аргумент должен быть совместим с Число.
+            if (alias.TypeParamBounds is not null
+                && alias.TypeParamBounds.TryGetValue(parameters[i], out var bound)
+                && !TypeCompat.IsCompatible(bound, args[i]))
+            {
+                _report(argsRef[i].Span,
+                    $"Аргумент типа '{args[i]}' не удовлетворяет ограничению '{bound}' " +
+                    $"параметра '{parameters[i]}' алиаса '{alias.Name}'.");
+            }
+        }
+
+        return alias.Instantiate(args) ?? Type.Unknown;
     }
 
     private Type ResolveFallback(

@@ -71,6 +71,18 @@ public class TypedBslDeclarationTests
     }
 
     [Fact]
+    public void Exported_Generic_Alias_Keeps_Type_Params()
+    {
+        // P3-12: `Псевдоним X<T: Число> = T | Неопределено Экспорт;` —
+        // потребитель декларации должен увидеть параметры типа и bounds.
+        var decl = Declare("""
+        Псевдоним X<T: Число> = T | Неопределено Экспорт;
+        """);
+
+        Assert.Contains("Псевдоним X<T: Число> = T | Неопределено Экспорт;", decl);
+    }
+
+    [Fact]
     public void Record_Methods_Keep_Signatures_Without_Bodies()
     {
         var decl = Declare("""

@@ -26,22 +26,24 @@ public sealed class ProjectSymbolTable
     private readonly Dictionary<string, Dictionary<string, BslType>> _records;
     private readonly Dictionary<string, HashSet<string>> _exports;
 
-    // P-2: union-алиасы типов (`Псевдоним Схема = A | B`) — в том же
-    // type-namespace, что и Records.
-    private readonly Dictionary<string, Dictionary<string, BslType>> _aliases;
+    // P-2, P3-12: алиасы типов (`Псевдоним Схема = A | B`,
+    // `Псевдоним X<T> = T | Неопределено`) — в том же type-namespace, что и
+    // Records. Значение — шаблон <see cref="TypeAlias"/>: у generic-алиаса при
+    // ссылке `A.X<Число>` подставляются аргументы.
+    private readonly Dictionary<string, Dictionary<string, TypeAlias>> _aliases;
 
     public ProjectSymbolTable(
         Dictionary<string, Dictionary<string, BslType>> byModule,
         Dictionary<string, HashSet<string>> exports,
         Dictionary<string, Dictionary<string, BslType>>? functions = null,
         Dictionary<string, Dictionary<string, BslType>>? records = null,
-        Dictionary<string, Dictionary<string, BslType>>? aliases = null)
+        Dictionary<string, Dictionary<string, TypeAlias>>? aliases = null)
     {
         _byModule = byModule;
         _exports = exports;
         _functions = functions ?? byModule;
         _records = records ?? byModule;
-        _aliases = aliases ?? new Dictionary<string, Dictionary<string, BslType>>(
+        _aliases = aliases ?? new Dictionary<string, Dictionary<string, TypeAlias>>(
             StringComparer.OrdinalIgnoreCase);
     }
 
@@ -67,10 +69,12 @@ public sealed class ProjectSymbolTable
            && syms.TryGetValue(name, out var t) ? t as RecordType : null;
 
     /// <summary>
-    /// P-2: экспортированный union-алиас типа модуля (`Псевдоним Схема = A | B`) —
-    /// уже развёрнутый тип. <c>null</c> — алиаса нет (или он не Экспорт).
+    /// P-2, P3-12: экспортированный алиас типа модуля (`Псевдоним Схема = A | B`,
+    /// `Псевдоним X&lt;T&gt; = T | Неопределено`) — шаблон, у которого при ссылке
+    /// подставляются аргументы (<see cref="TypeAlias.Instantiate"/>).
+    /// <c>null</c> — алиаса нет (или он не Экспорт).
     /// </summary>
-    public BslType? ResolveAlias(string module, string name)
+    public TypeAlias? ResolveAlias(string module, string name)
         => _aliases.TryGetValue(module, out var syms)
            && syms.TryGetValue(name, out var t) ? t : null;
 
@@ -117,7 +121,7 @@ public sealed class ProjectSymbolTable
         var byModule = new Dictionary<string, Dictionary<string, BslType>>(StringComparer.OrdinalIgnoreCase);
         var functions = new Dictionary<string, Dictionary<string, BslType>>(StringComparer.OrdinalIgnoreCase);
         var records = new Dictionary<string, Dictionary<string, BslType>>(StringComparer.OrdinalIgnoreCase);
-        var aliases = new Dictionary<string, Dictionary<string, BslType>>(StringComparer.OrdinalIgnoreCase);
+        var aliases = new Dictionary<string, Dictionary<string, TypeAlias>>(StringComparer.OrdinalIgnoreCase);
         var exports = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
 
         // ─── Проход 1: собрать заглушки всех RecordType (qualified) ───
@@ -153,10 +157,13 @@ public sealed class ProjectSymbolTable
         // это Unknown: рекурсивный алиас (`Псевдоним Схема = ... | Zod_Массив`,
         // `Рекорд Zod_Массив(Элемент: Схема)`) не должен получать «неизвестный тип».
 
-        var aliasesByQualified = new Dictionary<string, BslType>(StringComparer.OrdinalIgnoreCase);
+        // P3-12: параметры типа у заглушки уже есть — иначе `A.X<Число>` на первой
+        // итерации получил бы «алиас не имеет параметров типа».
+        var aliasesByQualified = new Dictionary<string, TypeAlias>(StringComparer.OrdinalIgnoreCase);
         foreach (var m in context.Modules)
             foreach (var a in m.Ast.AliasesOrEmpty)
-                aliasesByQualified[$"{m.Name}.{a.Name}"] = BslType.Unknown;
+                aliasesByQualified[$"{m.Name}.{a.Name}"] =
+                    new TypeAlias(a.Name, BslType.Unknown, a.GenericParams);
 
         // ─── Хелпер: резолвинг TypeRef с учётом records ───
         // currentModule: для поиска локальных records (квалифицированные
@@ -243,12 +250,33 @@ public sealed class ProjectSymbolTable
                 }
             }
 
-            // ─── Проход 2a″ (P-2): тела union-алиасов ───
+            // ─── Проход 2a″ (P-2, P3-12): тела union-алиасов ───
             foreach (var m in context.Modules)
             {
                 foreach (var a in m.Ast.AliasesOrEmpty)
                 {
-                    aliasesByQualified[$"{m.Name}.{a.Name}"] = Resolve(a.Type, m.Name, null);
+                    // P3-12: generic-алиас — шаблон: его параметры резолвятся в
+                    // TypeVarType (как поля generic-Record'а), bounds — в типы.
+                    // Bounds резолвятся в каждой итерации: bound может ссылаться
+                    // на Record, поля которого ещё разворачиваются fixpoint'ом.
+                    IReadOnlySet<string>? typeVars = null;
+                    Dictionary<string, BslType>? typeVarBounds = null;
+                    if (a.GenericParamsOrEmpty.Count > 0)
+                    {
+                        typeVars = new HashSet<string>(a.GenericParamsOrEmpty, StringComparer.Ordinal);
+                        if (a.GenericParamBoundsOrEmpty.Count > 0)
+                        {
+                            typeVarBounds = new Dictionary<string, BslType>(StringComparer.Ordinal);
+                            foreach (var (bname, boundRef) in a.GenericParamBoundsOrEmpty)
+                                typeVarBounds[bname] = Resolve(boundRef, m.Name, typeVars: null);
+                        }
+                    }
+
+                    aliasesByQualified[$"{m.Name}.{a.Name}"] = new TypeAlias(
+                        a.Name,
+                        Resolve(a.Type, m.Name, typeVars, typeVarBounds),
+                        a.GenericParams,
+                        typeVarBounds);
                 }
             }
         }
@@ -350,7 +378,7 @@ public sealed class ProjectSymbolTable
         {
             var moduleSyms = new Dictionary<string, BslType>(StringComparer.OrdinalIgnoreCase);
             var moduleRecords = new Dictionary<string, BslType>(StringComparer.OrdinalIgnoreCase);
-            var moduleAliases = new Dictionary<string, BslType>(StringComparer.OrdinalIgnoreCase);
+            var moduleAliases = new Dictionary<string, TypeAlias>(StringComparer.OrdinalIgnoreCase);
             var moduleFunctions = new Dictionary<string, BslType>(StringComparer.OrdinalIgnoreCase);
             var exp = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -365,11 +393,13 @@ public sealed class ProjectSymbolTable
             }
 
             // P-2: union-алиасы типов (как Records — только Экспорт).
+            // В value-namespace (moduleSyms) попадает развёрнутый тип: алиас —
+            // прозрачное имя, в системе типов его нет.
             foreach (var a in m.Ast.AliasesOrEmpty)
             {
                 if (!a.IsExport) continue;
                 var qualified = $"{m.Name}.{a.Name}";
-                moduleSyms[a.Name] = aliasesByQualified[qualified];
+                moduleSyms[a.Name] = aliasesByQualified[qualified].Body;
                 moduleAliases[a.Name] = aliasesByQualified[qualified];
                 exp.Add(a.Name);
             }

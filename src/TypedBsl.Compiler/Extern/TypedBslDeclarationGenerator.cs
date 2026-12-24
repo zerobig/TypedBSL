@@ -221,7 +221,10 @@ public sealed class TypedBslDeclarationGenerator
     private static void EmitAlias(StringBuilder sb, AliasDeclAst alias)
     {
         var export = alias.IsExport ? " Экспорт" : "";
-        sb.AppendLine($"Псевдоним {alias.Name} = {RenderType(alias.Type)}{export};");
+        // P3-12: параметры типа алиаса печатаются как есть (`Псевдоним X<T: Число> = ...`).
+        var generic = RenderGenericParams(
+            alias.GenericParamsOrEmpty, alias.GenericParamBoundsOrEmpty);
+        sb.AppendLine($"Псевдоним {alias.Name}{generic} = {RenderType(alias.Type)}{export};");
     }
 
     private static void EmitFunction(StringBuilder sb, FuncDeclAst f)

@@ -193,14 +193,138 @@ public class AliasTests
         Assert.Contains("Дублирующийся тип 'X'", diag.Message);
     }
 
+    // ───────────── P3-12: generic-алиасы ─────────────
+
     [Fact]
-    public void Generic_Alias_Is_Not_Supported()
+    public void Generic_Alias_Substitutes_Argument()
+    {
+        Assert.Empty(Analyze("""
+        Псевдоним X<T> = T | Неопределено;
+
+        Процедура Тест()
+            А: X<Число> = 5;
+            Б: X<Число> = Неопределено;
+            В: X<Строка> = "текст";
+        КонецПроцедуры
+        """));
+    }
+
+    [Fact]
+    public void Generic_Alias_Rejects_Argument_Outside_Body()
     {
         var errors = Errors("""
         Псевдоним X<T> = T | Неопределено;
+
+        Процедура Тест()
+            А: X<Число> = "текст";
+        КонецПроцедуры
         """);
         var diag = Assert.Single(errors);
-        Assert.Contains("Generic-алиас типа 'X' не поддерживается", diag.Message);
+        Assert.Contains("Number | Undefined", diag.Message);
+    }
+
+    [Fact]
+    public void Generic_Alias_Body_May_Be_Generic_Record()
+    {
+        Assert.Empty(Analyze("""
+        Рекорд Pair<T>(First: T, Second: T) КонецРекорда
+        Псевдоним Пара<T> = Pair<T>;
+
+        Процедура Тест()
+            П: Пара<Число> = Новый Pair<Число>(1, 2);
+        КонецПроцедуры
+        """));
+    }
+
+    [Fact]
+    public void Nested_Generic_Alias_Works()
+    {
+        Assert.Empty(Analyze("""
+        Псевдоним X<T> = T | Неопределено;
+        Псевдоним Y = X<Число>;
+
+        Процедура Тест()
+            А: Y = 5;
+        КонецПроцедуры
+        """));
+    }
+
+    [Fact]
+    public void Generic_Alias_Is_Usable_In_Record_Field()
+    {
+        Assert.Empty(Analyze("""
+        Псевдоним X<T> = T | Неопределено;
+        Рекорд Обёртка(Значение: X<Число>) КонецРекорда
+
+        Функция Ф(О: Обёртка): Число | Неопределено
+            Возврат О.Значение;
+        КонецФункции
+        """));
+    }
+
+    [Fact]
+    public void Generic_Alias_Bound_Is_Checked()
+    {
+        var errors = Errors("""
+        Псевдоним X<T: Число> = T | Неопределено;
+
+        Процедура Тест()
+            А: X<Строка> = "текст";
+        КонецПроцедуры
+        """);
+        var diag = Assert.Single(errors);
+        Assert.Contains("не удовлетворяет ограничению 'Number'", diag.Message);
+        Assert.Contains("параметра 'T'", diag.Message);
+    }
+
+    [Fact]
+    public void Generic_Alias_Bound_Satisfied_Is_Ok()
+    {
+        Assert.Empty(Analyze("""
+        Псевдоним X<T: Число> = T | Неопределено;
+
+        Процедура Тест()
+            А: X<Число> = 5;
+        КонецПроцедуры
+        """));
+    }
+
+    [Fact]
+    public void Generic_Alias_Wrong_Args_Count_Is_Error()
+    {
+        var errors = Errors("""
+        Псевдоним X<T> = T | Неопределено;
+
+        Процедура Тест()
+            А: X<Число, Строка> = 5;
+        КонецПроцедуры
+        """);
+        var diag = Assert.Single(errors);
+        Assert.Contains("Алиас типа 'X' ожидает параметров типа: 1, передано: 2", diag.Message);
+    }
+
+    [Fact]
+    public void Generic_Alias_Without_TypeArgs_Is_Error()
+    {
+        var errors = Errors("""
+        Псевдоним X<T> = T | Неопределено;
+
+        Процедура Тест()
+            А: X = 5;
+        КонецПроцедуры
+        """);
+        var diag = Assert.Single(errors);
+        Assert.Contains("Алиас типа 'X' ожидает параметров типа: 1, передано: 0", diag.Message);
+    }
+
+    [Fact]
+    public void Cyclic_Generic_Alias_Is_Error()
+    {
+        var errors = Errors("""
+        Псевдоним X<T> = X<T>;
+        """);
+        var diag = Assert.Single(errors);
+        Assert.Contains("Циклический алиас типа 'X'", diag.Message);
     }
 
     [Fact]
@@ -320,6 +444,102 @@ public class AliasTests
         Assert.Contains("__typedbsl_record_A(1)", code);
     }
 
+    [Fact]
+    public void Generic_Alias_With_Two_Params()
+    {
+        Assert.Empty(Analyze("""
+        Псевдоним X<T, U> = T | U;
+
+        Процедура Тест()
+            А: X<Число, Строка> = "текст";
+            Б: X<Число, Строка> = 5;
+        КонецПроцедуры
+        """));
+    }
+
+    [Fact]
+    public void Generic_Alias_May_Recurse_Via_Container()
+    {
+        Assert.Empty(Analyze("""
+        Псевдоним JSON<T> = T | Массив<JSON<T>>;
+
+        Процедура Тест()
+            А: JSON<Число> = 5;
+            Б: JSON<Число> = [5];
+        КонецПроцедуры
+        """));
+    }
+
+    [Fact]
+    public void New_By_Generic_Alias_Is_An_Error()
+    {
+        // Алиас — прозрачное имя: конструктора `Новый Пара<…>` не существует даже
+        // когда в теле generic-Record; диагностика та же, что и у обычного алиаса.
+        var errors = Errors("""
+        Рекорд Pair<T>(First: T, Second: T) КонецРекорда
+        Псевдоним Пара<T> = Pair<T>;
+
+        Процедура Тест()
+            П: Пара<Число> = Новый Пара<Число>(1, 2);
+        КонецПроцедуры
+        """);
+        var diag = Assert.Single(errors);
+        Assert.Contains("'Пара' — алиас типа, а не Record", diag.Message);
+        Assert.Contains("'Pair'", diag.Message);
+    }
+
+    [Fact]
+    public void EtoTipZnch_By_Record_Alias_Is_Error()
+    {
+        // Алиас на единственный Record — не Record: маркер `__typedbsl_type`
+        // в рантайме равен имени самого Record'а.
+        var errors = Errors("""
+        Рекорд Pair<T>(First: T, Second: T) КонецРекорда
+        Псевдоним Пара<T> = Pair<T>;
+
+        Функция Ф(З: Любое): Число
+            Если ЭтоТипЗнч(З, Пара) Тогда
+                Возврат 1;
+            КонецЕсли;
+            Возврат 0;
+        КонецФункции
+        """);
+        var diag = Assert.Single(errors);
+        Assert.Contains("алиас типа, а не Record", diag.Message);
+    }
+
+    [Fact]
+    public void Match_Pattern_By_Record_Alias_Is_Error()
+    {
+        var errors = Errors("""
+        Рекорд Point(X: Число) КонецРекорда
+        Псевдоним Точка = Point;
+
+        Функция Ф(З: Точка): Число
+            Возврат Выбор З
+                Когда Точка => 1
+                Иначе => 2
+            КонецВыбора;
+        КонецФункции
+        """);
+        var diag = Assert.Single(errors);
+        Assert.Contains("алиас типа, а не Record", diag.Message);
+    }
+
+    [Fact]
+    public void Generic_Alias_Produces_No_Bsl_Helpers()
+    {
+        var code = Compile("""
+        Псевдоним X<T> = T | Неопределено;
+
+        Процедура Тест()
+            А: X<Число> = 5;
+        КонецПроцедуры
+        """);
+        Assert.DoesNotContain("X<", code);
+        Assert.DoesNotContain("Псевдоним", code);
+    }
+
     // ───────────── Мягкое ключевое слово ─────────────
 
     [Fact]
@@ -381,6 +601,39 @@ public class AliasTests
                 КонецЕсли;
                 Возврат 0;
             КонецФункции
+            """);
+
+            var result = new ProjectPipeline().Run(Path.Combine(root, "typedbsl.json"));
+            Assert.False(result.HasErrors, string.Join("; ", result.Diagnostics));
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void Exported_Generic_Alias_Is_Usable_From_Another_Module()
+    {
+        // `Псевдоним X<T> = T | Неопределено Экспорт;` из A читается в B как
+        // `A.X<Число>` — аргумент подставляется в тело шаблона.
+        var root = Path.Combine(Path.GetTempPath(), "typedbsl-gal-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            File.WriteAllText(Path.Combine(root, "typedbsl.json"), """
+            { "version": 1, "name": "genaliasproj", "modules": [
+                { "file": "A.tbsl", "name": "A", "kind": "server-common" },
+                { "file": "B.tbsl", "name": "B", "kind": "server-common" }
+            ] }
+            """);
+            File.WriteAllText(Path.Combine(root, "A.tbsl"), """
+            Псевдоним X<T> = T | Неопределено Экспорт;
+            """);
+            File.WriteAllText(Path.Combine(root, "B.tbsl"), """
+            Процедура Принять(З: A.X<Число>) Экспорт
+                А: Число | Неопределено = З;
+            КонецПроцедуры
             """);
 
             var result = new ProjectPipeline().Run(Path.Combine(root, "typedbsl.json"));

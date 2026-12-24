@@ -69,17 +69,18 @@ public sealed partial class SemanticAnalyzer
         new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// P-2 (zod): развёрнутые union-алиасы модуля
-    /// (<c>Псевдоним Схема = Zod_Объект | Zod_Массив;</c>).
-    /// До первой итерации fixpoint'а — заглушки <see cref="Type.Unknown"/>:
+    /// P-2, P3-12: алиасы типов модуля
+    /// (<c>Псевдоним Схема = Zod_Объект | Zod_Массив;</c>,
+    /// <c>Псевдоним X&lt;T&gt; = T | Неопределено;</c>).
+    /// До первой итерации fixpoint'а — заглушки с телом <see cref="Type.Unknown"/>:
     /// Record, объявленный выше алиаса, может ссылаться на него в поле
     /// (<c>Рекорд Zod_Массив(Элемент: Схема)</c>), и «Неизвестный тип 'Схема'»
     /// на первой итерации был бы ложным. Дальше каждая итерация разворачивает
-    /// алиас на один уровень глубже (как и поля Record'ов).
+    /// тело алиаса на один уровень глубже (как и поля Record'ов).
     /// </summary>
-    public IReadOnlyDictionary<string, Type> ModuleAliases => _moduleAliases;
+    public IReadOnlyDictionary<string, TypeAlias> ModuleAliases => _moduleAliases;
 
-    private readonly Dictionary<string, Type> _moduleAliases =
+    private readonly Dictionary<string, TypeAlias> _moduleAliases =
         new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
@@ -425,12 +426,27 @@ public sealed partial class SemanticAnalyzer
                 r.IsAlias ? 0 : CountOptionalRecordFields(r.Fields));
         }
 
-        // Фаза A′ (P-2): union-алиасы типов (`Псевдоним Схема = A | B;`).
+        // Фаза A′ (P-2, P3-12): union-алиасы типов (`Псевдоним Схема = A | B;`)
+        // и generic-алиасы (`Псевдоним X<T> = T | Неопределено;`).
         // Заглушка Unknown регистрируется сразу — см. <see cref="_moduleAliases"/>.
         var aliasList = new List<AliasDeclAst>();
         var recordNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var r in module.RecordsOrEmpty)
             recordNames.Add(r.Name);
+
+        // P3-12: generic-параметры алиасов — как у generic-Record'ов: тело
+        // резолвится с T как TypeVarType (шаблон), а аргументы ссылки
+        // (`X<Строка>`) подставляются в шаблон при резолве ссылки.
+        var aliasGenerics = new Dictionary<string, (IReadOnlySet<string>? Vars,
+            IReadOnlyDictionary<string, Type>? Bounds)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var a in module.AliasesOrEmpty)
+        {
+            if (a.GenericParamsOrEmpty.Count == 0) continue;
+            aliasGenerics[a.Name] = (
+                new HashSet<string>(a.GenericParamsOrEmpty, StringComparer.Ordinal),
+                ResolveGenericBounds(a.GenericParamBoundsOrEmpty));
+        }
+
         foreach (var a in module.AliasesOrEmpty)
         {
             // «Псевдоним» — мягкое ключевое слово: в лексере это IDENTIFIER,
@@ -440,15 +456,6 @@ public sealed partial class SemanticAnalyzer
                 Error(a.Span,
                     "Ожидается ключевое слово 'Псевдоним' перед именем алиаса типа " +
                     "(например: Псевдоним Схема = A | B;).");
-                continue;
-            }
-            // P3-12: generic-алиасы (`Псевдоним X<T> = ...`) пока не поддержаны:
-            // подстановка аргументов в RHS — отдельная задача (инстанцирование
-            // выражения типа, а не только имени).
-            if (a.GenericParamsOrEmpty.Count > 0)
-            {
-                Error(a.Span,
-                    $"Generic-алиас типа '{a.Name}' не поддерживается — объявите алиас без параметров типа.");
                 continue;
             }
             if (recordNames.Contains(a.Name))
@@ -464,7 +471,15 @@ public sealed partial class SemanticAnalyzer
                     "(ЭтотТип внутри объявления Record'а).");
                 continue;
             }
-            if (!_moduleAliases.TryAdd(a.Name, Type.Unknown))
+            // P3-12: те же правила параметров типа, что и у generic-Record'а.
+            var seenTypeParams = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var tp in a.GenericParamsOrEmpty)
+                if (!seenTypeParams.Add(tp))
+                    Error(a.Span, $"Дублирующийся параметр типа '{tp}' в алиасе '{a.Name}'.");
+
+            aliasGenerics.TryGetValue(a.Name, out var aliasGen);
+            if (!_moduleAliases.TryAdd(
+                    a.Name, new TypeAlias(a.Name, Type.Unknown, a.GenericParams, aliasGen.Bounds)))
             {
                 Error(a.Span, $"Дублирующийся тип '{a.Name}'.");
                 continue;
@@ -682,14 +697,19 @@ public sealed partial class SemanticAnalyzer
                 recordMap[r.Name].FillMethodsInPlace(null, null);
             }
 
-            // Фаза C.2 (P-2): тела union-алиасов. Входят в тот же fixpoint: RHS
-            // может ссылаться на Record'ы (в том числе на те, что сами ссылаются
-            // на этот алиас полем), и каждая итерация разворачивает алиас на
-            // уровень глубже.
+            // Фаза C.2 (P-2, P3-12): тела union-алиасов. Входят в тот же fixpoint:
+            // RHS может ссылаться на Record'ы (в том числе на те, что сами
+            // ссылаются на этот алиас полем), и каждая итерация разворачивает
+            // алиас на уровень глубже. Generic-алиас резолвится с его параметрами
+            // как TypeVarType — шаблон, в который подставляются аргументы ссылки.
             foreach (var a in aliasList)
             {
-                _moduleAliases[a.Name] = ResolveTypeRefWithRecords(
-                    a.Type, _moduleScope, null, recordMap);
+                aliasGenerics.TryGetValue(a.Name, out var gen);
+                _moduleAliases[a.Name] = new TypeAlias(
+                    a.Name,
+                    ResolveTypeRefWithRecords(a.Type, _moduleScope, gen.Vars, recordMap, gen.Bounds),
+                    a.GenericParams,
+                    gen.Bounds);
             }
         }
 
@@ -704,7 +724,7 @@ public sealed partial class SemanticAnalyzer
         // `ЭтоТипЗнч(X, Схема)` в позиции значения через LookupType).
         foreach (var a in aliasList)
         {
-            if (!_moduleScope.TryDeclareType(a.Name, _moduleAliases[a.Name]))
+            if (!_moduleScope.TryDeclareType(a.Name, _moduleAliases[a.Name].Body))
                 Error(a.Span, $"Дублирующийся тип '{a.Name}'.");
         }
 
@@ -749,7 +769,8 @@ public sealed partial class SemanticAnalyzer
     /// P-2: обнаружение прямых циклов среди union-алиасов модуля.
     ///
     /// Ребро графа — ссылка на алиас в «верхней» позиции RHS: само имя
-    /// (<c>Псевдоним A = B;</c>) или альтернатива union'а. Ссылки внутри
+    /// (<c>Псевдоним A = B;</c>), альтернатива union'а или имя с аргументами типа
+    /// (<c>Псевдоним X&lt;T&gt; = X&lt;T&gt;</c> — тоже цикл). Ссылки внутри
     /// аргументов контейнеров (<c>Массив&lt;JSON&gt;</c>,
     /// <c>Соответствие&lt;Строка, JSON&gt;</c>) рёбрами НЕ считаются:
     /// <c>Псевдоним JSON = Число | Массив&lt;JSON&gt;</c> — законная рекурсия
@@ -786,7 +807,9 @@ public sealed partial class SemanticAnalyzer
 
         static IEnumerable<string> DirectAliasRefs(TypeRef? tref) => tref switch
         {
-            NamedTypeRef n when n.TypeArgsOrEmpty.Count == 0 => new[] { n.Name.ToString() },
+            // P3-12: и ссылка без аргументов, и `X<T>` — ребро: тело шаблона
+            // ссылается само на себя, разворачивать его некуда.
+            NamedTypeRef n => new[] { n.Name.ToString() },
             UnionTypeRef u => u.Alternatives.SelectMany(DirectAliasRefs),
             _ => Array.Empty<string>(),
         };
@@ -1609,15 +1632,15 @@ public sealed partial class SemanticAnalyzer
             .Resolve(tref, typeVars, typeVarBounds);
 
     /// <summary>
-    /// P-2: union-алиас типа этого модуля. <see cref="_moduleAliases"/> — единый
+    /// P-2, P3-12: алиас типа этого модуля. <see cref="_moduleAliases"/> — единый
     /// источник и во время fixpoint'а (<c>Псевдоним Схема = A | B</c> виден полям
     /// Record'ов, объявленных выше), и после него (аннотации, поля, возвраты).
     /// </summary>
-    private Type? ResolveLocalAlias(string name)
+    private TypeAlias? ResolveLocalAlias(string name)
         => _moduleAliases.TryGetValue(name, out var alias) ? alias : null;
 
     /// <summary>P-2: кросс-модульный алиас по квалифицированному имени `Схемы.Zod_Схема`.</summary>
-    private Type? ResolveQualifiedAlias(string qualifiedName)
+    private TypeAlias? ResolveQualifiedAlias(string qualifiedName)
     {
         if (_projectContext?.Symbols is null) return null;
         var dot = qualifiedName.IndexOf('.');
@@ -1663,6 +1686,13 @@ public sealed partial class SemanticAnalyzer
     /// </summary>
     private Dictionary<string, Type>? ResolveGenericBounds(RecordDeclAst r)
         => ResolveGenericBounds(r.GenericParamBoundsOrEmpty);
+
+    /// <summary>
+    /// P3-12: bounds generic-параметров алиаса типа
+    /// (<c>Псевдоним X&lt;T: Число&gt;</c>).
+    /// </summary>
+    private Dictionary<string, Type>? ResolveGenericBounds(AliasDeclAst a)
+        => ResolveGenericBounds(a.GenericParamBoundsOrEmpty);
 
     private Dictionary<string, Type>? ResolveGenericBounds(IReadOnlyDictionary<string, TypeRef> bounds)
     {

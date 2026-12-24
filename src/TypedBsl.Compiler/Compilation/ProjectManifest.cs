@@ -60,6 +60,15 @@ public sealed class ProjectManifest
     {
         WriteIndented = true,
         PropertyNameCaseInsensitive = true,
+        // Манифест правит человек, а не только `--init`: комментарии (`//`,
+        // `/* … */`) и висячая запятая после последнего элемента списка —
+        // обычная правка (как в `tsconfig.json`). По умолчанию
+        // JsonSerializer падает на них, и весь проект «не загружается»
+        // (LoadProjectPass → «Не удалось загрузить typedbsl.json»).
+        // Пишется манифест при этом как строгий JSON — комментарии не
+        // переносятся (Serialize их не порождает).
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
         // Кириллица в путях/именах модулей — как есть, а не \uXXXX: манифест
         // пишется для людей (его создаёт `--init` и правит разработчик).
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,

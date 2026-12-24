@@ -36,6 +36,26 @@ public class ProjectManifestTests
     }
 
     [Fact]
+    public void Comments_And_Trailing_Commas_Are_Tolerated()
+    {
+        // typedbsl.json правит человек (`typedbsl --init` — только первый шаг):
+        // комментарии (`//`, `/* … */`) и висячая запятая — как в tsconfig.json —
+        // не должны ронять загрузку проекта целиком.
+        var m = ProjectManifest.Parse("""
+        // конфигурация проекта
+        {
+            "version": 1,   /* формат манифеста */
+            "modules": [
+                { "file": "common/Коллекции.tbsl", "name": "Коллекции", },
+            ],
+        }
+        """);
+        Assert.Single(m.Modules);
+        Assert.Equal("common/Коллекции.tbsl", m.Modules[0].File);
+        Assert.Equal("Коллекции", m.Modules[0].Name);
+    }
+
+    [Fact]
     public void Config_Path_Parsed_For_Forms()
     {
         var m = ProjectManifest.Parse("""

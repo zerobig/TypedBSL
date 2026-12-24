@@ -67,8 +67,12 @@ public class RuntimeModeInfraTests
         var code = N(r.Code);
         Assert.Contains("__typedbsl_make_lambda_Коллекции__0", code);
         Assert.Contains("__typedbsl_lambda_Коллекции__0", code);
-        Assert.Contains("\"Module, Name\"", code);
+        Assert.Contains("\"Module, Name, Dispatcher\"", code);
         Assert.Contains("\"Коллекции\"", code);
+        // Поле Dispatcher — имя runtime-модуля проекта-создателя (для
+        // кросс-проектного вызова значения из чужого проекта).
+        Assert.Contains("Новый Структура(\"Module, Name, Dispatcher\", \"Коллекции\", " +
+            "\"__typedbsl_lambda_Коллекции__0\", \"__typedbsl_runtime_server\")", code);
         // Экспорт на make и body
         Assert.Contains("Функция __typedbsl_make_lambda_Коллекции__0() Экспорт", code);
         Assert.Contains("Функция __typedbsl_lambda_Коллекции__0(__a_0) Экспорт", code);
@@ -107,7 +111,7 @@ public class RuntimeModeInfraTests
         Assert.True(r.Success, string.Join("; ", r.Diagnostics));
 
         var code = N(r.Code);
-        Assert.Contains("\"Module, Name, Cap0\"", code);
+        Assert.Contains("\"Module, Name, Dispatcher, Cap0\"", code);
         Assert.Contains("__typedbsl_make_lambda_Коллекции__0(K)", code);
         Assert.Contains("Функция __typedbsl_lambda_Коллекции__0(__cap_0, __a_0) Экспорт", code);
     }

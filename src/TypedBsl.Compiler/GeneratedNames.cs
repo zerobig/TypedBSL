@@ -150,6 +150,26 @@ public static class GeneratedNames
     /// <summary>Имя локальной переменной лямбды в диспетчере.</summary>
     public const string LambdaVariable = "__lambda";
 
+    // ── поля структуры-значения функции (её собирает LambdaMaterializer) ──
+
+    /// <summary>Поле «модуль-владелец лямбды» (<c>Module</c>).</summary>
+    public const string LambdaModuleField = "Module";
+
+    /// <summary>Поле «имя body-функции лямбды» (<c>Name</c>).</summary>
+    public const string LambdaNameField = "Name";
+
+    /// <summary>
+    /// Поле «runtime-модуль-диспетчер проекта, создавшего значение»
+    /// (<c>Dispatcher</c> — <see cref="ServerRuntimeModule"/>/<see cref="ClientRuntimeModule"/>
+    /// без суффикса, с суффиксом проекта). Нужно для кросс-проектного вызова:
+    /// диспетчер чужого проекта по нему находит, кому передать вызов.
+    /// В single-file / модулях форм (локальный диспетчер) поля нет.
+    /// </summary>
+    public const string LambdaDispatcherField = "Dispatcher";
+
+    /// <summary>Поле-захват: <c>Cap0</c>, <c>Cap1</c>, ...</summary>
+    public static string LambdaCaptureField(int index) => $"Cap{index}";
+
     // ── фабрики составных имён ─────────────────────────────────────────────
 
     /// <summary><c>__typedbsl_map_0</c>, <c>__typedbsl_filter_1</c>, ...</summary>

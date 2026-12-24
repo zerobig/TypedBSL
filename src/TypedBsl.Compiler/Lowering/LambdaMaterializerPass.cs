@@ -39,9 +39,13 @@ public sealed class LambdaMaterializerPass : ILoweringPass
 ///
 /// Runtime-режим для общих модулей (dispatcherModuleName != null):
 ///   __typedbsl_make_lambda_<Module>__N(...) Экспорт → 
-///       Структура("Module, Name, Cap0, ...", "<Module>", "__typedbsl_lambda_<Module>__N", ...)
+///       Структура("Module, Name, Dispatcher, Cap0, ...",
+///                 "<Module>", "__typedbsl_lambda_<Module>__N",
+///                 "<runtime-модуль проекта>", ...)
 ///   __typedbsl_lambda_<Module>__N(caps, args) Экспорт → тело
 ///   диспетчер НЕ генерируется — его соберёт RuntimeModuleGenerator.
+///   Поле Dispatcher — для кросс-проектного вызова: лямбду, созданную в
+///   другом проекте, чужой диспетчер передаёт диспетчеру проекта-создателя.
 /// </summary>
 internal sealed class LambdaMaterializer
 {
@@ -393,11 +397,20 @@ internal sealed class LambdaMaterializer
         // ─── Make-функция ───
 
         var keyParts = new List<string>();
-        if (_runtimeMode) keyParts.Add("Module");
-        keyParts.Add("Name");
+        if (_runtimeMode)
+        {
+            keyParts.Add(GeneratedNames.LambdaModuleField);
+            keyParts.Add(GeneratedNames.LambdaNameField);
+            keyParts.Add(GeneratedNames.LambdaDispatcherField);
+        }
+        else
+        {
+            keyParts.Add(GeneratedNames.LambdaNameField);
+        }
         if (syntheticCaptures.Count > 0)
         {
-            var capKeys = Enumerable.Range(0, syntheticCaptures.Count).Select(i => $"Cap{i}");
+            var capKeys = Enumerable.Range(0, syntheticCaptures.Count)
+                .Select(GeneratedNames.LambdaCaptureField);
             keyParts.AddRange(capKeys);
         }
         var keyList = string.Join(", ", keyParts);
@@ -407,8 +420,17 @@ internal sealed class LambdaMaterializer
             StringLit(lam.Span, keyList),
         };
         if (_runtimeMode)
+        {
             makeArgs.Add(StringLit(lam.Span, _module.ModuleName!));
-        makeArgs.Add(StringLit(lam.Span, bodyName));
+            makeArgs.Add(StringLit(lam.Span, bodyName));
+            // Проект-создатель значения: по этому имени чужой диспетчер
+            // передаёт вызов (кросс-проектный вызов, см. DispatcherAstBuilder).
+            makeArgs.Add(StringLit(lam.Span, _dispatcherModuleName!));
+        }
+        else
+        {
+            makeArgs.Add(StringLit(lam.Span, bodyName));
+        }
         foreach (var cap in syntheticCaptures)
             makeArgs.Add(new IdentifierExprAst(lam.Span, cap));
 

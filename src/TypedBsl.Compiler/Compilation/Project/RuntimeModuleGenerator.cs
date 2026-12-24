@@ -35,6 +35,12 @@ namespace TypedBsl.Compiler.Compilation.Project;
 /// <c>__typedbsl_runtime_server_zod_1c</c>. Так диспетчеры двух отдельно
 /// скомпилированных проектов в одной конфигурации 1С не перезаписывают друг
 /// друга: таблица диспетчера знает лямбды только своего проекта.
+///
+/// Кросс-проектный вызов: значение функции несёт поле <c>Dispatcher</c> — имя
+/// runtime-модуля проекта-создателя; если лямбды в таблице нет, диспетчер
+/// передаёт вызов туда (поздним связыванием через <c>Вычислить</c>, см.
+/// <see cref="DispatcherAstBuilder"/>). Поэтому диспетчеры строятся на все
+/// арности 0..max (<see cref="PadArities"/>), а не только на используемые.
 /// </summary>
 public static class RuntimeModuleGenerator
 {
@@ -71,6 +77,8 @@ public static class RuntimeModuleGenerator
         var result = new List<RuntimeModuleAst>();
         // Лямбд может не быть, а вызовы диспетчера — быть: ссылка на модуль
         // должна разрешаться (см. шапку класса).
+        PadArities(serverArities);
+        PadArities(clientArities);
         if (serverLambdas.Count > 0 || serverArities.Count > 0)
         {
             var name = GeneratedNames.ServerRuntimeModule(projectSuffix);
@@ -86,6 +94,22 @@ public static class RuntimeModuleGenerator
             result.Add(new RuntimeModuleAst(name, ModuleKind.ClientCommon, ast));
         }
         return result;
+    }
+
+    /// <summary>
+    /// Диспетчеры на все арности 0..max (а не только на реально используемые):
+    /// значение функции вызывают и из чужого проекта, а там своя таблица арностей.
+    /// Лямбда с двумя параметрами, вызванная с одним аргументом (`Ф(1)` —
+    /// недостающие слоты добираются <c>Неопределено</c>), требует диспетчера
+    /// своей арности в проекте-создателе — иначе кросс-проектный вызов не найдёт,
+    /// кого звать.
+    /// </summary>
+    private static void PadArities(SortedSet<int> arities)
+    {
+        if (arities.Count == 0) return;
+        var max = arities.Max;
+        for (int a = 0; a <= max; a++)
+            arities.Add(a);
     }
 
     /// <summary>
@@ -175,7 +199,8 @@ public static class RuntimeModuleGenerator
         foreach (var arity in arities.OrderBy(a => a))
             dispatchers.Add(DispatcherAstBuilder.Build(
                 span, GeneratedNames.InvokeName(arity), ctx, arity, entries,
-                isExport: true, runtimeStyle: true));
+                isExport: true, runtimeStyle: true,
+                ownDispatcherModuleName: moduleName));
 
         return new ModuleAst(
             span,

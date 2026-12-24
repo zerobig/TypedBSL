@@ -19,13 +19,92 @@ public sealed partial class SemanticAnalyzer
             && !KnownOpaqueTypes.Contains(nt.QualifiedName))
         {
             var span = tref?.Span ?? SourceSpan.None;
-            var msg = $"Неизвестный тип '{nt.QualifiedName}'.";
+            var msg = UnknownTypeMessage(nt.QualifiedName);
             // Дедуп: params резолвятся дважды (CollectModuleDeclarations + CheckFunction).
             if (!_diagnostics.Any(d => d.Span == span && d.Message == msg))
                 Error(span, msg);
             return Type.Unknown;
         }
         return resolved;
+    }
+
+    /// <summary>
+    /// Текст «Неизвестный тип» — с подсказкой, если имя на самом деле объявлено
+    /// в другом модуле проекта (<c>Рекорд</c>/<c>Псевдоним</c>). Без подсказки
+    /// «Неизвестный тип 'СхемаЭксп'» ставит в тупик: тип объявлен и даже с
+    /// <c>Экспорт</c>, а компилятор его «не знает» — не хватает имени модуля
+    /// (<c>Схемы.СхемаЭксп</c>), импортов в языке нет.
+    /// </summary>
+    private string UnknownTypeMessage(string name)
+    {
+        var hint = CrossModuleTypeHint(name);
+        return hint is null
+            ? $"Неизвестный тип '{name}'."
+            : $"Неизвестный тип '{name}'. {hint}";
+    }
+
+    /// <summary>
+    /// Подсказка к неизвестному типу: имя объявлено в модуле проекта как
+    /// <c>Рекорд</c> или <c>Псевдоним</c>. Квалифицированное имя
+    /// (<c>A.Схема</c>) — модуль назван явно: подсказка только про отсутствие
+    /// <c>Экспорт</c>. Простое имя (<c>Схема</c>) — модуль ищем по всем модулям
+    /// проекта (кроме текущего): либо не хватает квалификации, либо и экспорта.
+    /// <c>null</c> — в других модулях такого имени нет (обычная опечатка).
+    /// </summary>
+    private string? CrossModuleTypeHint(string name)
+    {
+        if (_projectContext is null) return null;
+
+        var dot = name.LastIndexOf('.');
+        if (dot > 0)
+        {
+            var moduleName = name[..dot];
+            var typeName = name[(dot + 1)..];
+            if (!DeclaresType(moduleName, typeName, out var exported) || exported) return null;
+            return $"Тип '{typeName}' в модуле '{moduleName}' не экспортирован — " +
+                "добавьте 'Экспорт' в объявление.";
+        }
+
+        foreach (var m in _projectContext.Modules)
+        {
+            if (string.Equals(m.Name, _currentModuleName, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (!DeclaresType(m.Name, name, out var exported)) continue;
+            return exported
+                ? $"Тип объявлен в модуле '{m.Name}' — обращайтесь как '{m.Name}.{name}'."
+                : $"Тип объявлен в модуле '{m.Name}', но не экспортирован — " +
+                  $"добавьте 'Экспорт' и обращайтесь как '{m.Name}.{name}'.";
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Объявлен ли тип (<c>Рекорд</c> или <c>Псевдоним</c>) в модуле проекта —
+    /// включая неэкспортированные: символьная таблица проекта хранит только
+    /// экспорт, поэтому смотрим в AST модулей.
+    /// </summary>
+    private bool DeclaresType(string moduleName, string typeName, out bool exported)
+    {
+        exported = false;
+        if (_projectContext is null) return false;
+        foreach (var m in _projectContext.Modules)
+        {
+            if (!string.Equals(m.Name, moduleName, StringComparison.OrdinalIgnoreCase)) continue;
+            foreach (var a in m.Ast.AliasesOrEmpty)
+            {
+                if (!string.Equals(a.Name, typeName, StringComparison.OrdinalIgnoreCase)) continue;
+                exported = a.IsExport;
+                return true;
+            }
+            foreach (var r in m.Ast.RecordsOrEmpty)
+            {
+                if (!string.Equals(r.Name, typeName, StringComparison.OrdinalIgnoreCase)) continue;
+                exported = r.IsExport;
+                return true;
+            }
+            return false;
+        }
+        return false;
     }
 
     // ───────────── Narrowing (flow analysis) ─────────────

@@ -1425,6 +1425,9 @@ Inlay hints с типом неявной переменной (`X = 5` → `X: �
   (исходник: [`docs/articles/infostart-typedbsl.md`](docs/articles/infostart-typedbsl.md))
 - [Backlog](docs/backlog.md) — план развития
 - [Ограничения](docs/limitations.md) — что не поддерживается и почему
+- [Находки портирования zod-1c](docs/zod-1c-findings.md) — воспроизводимые
+  баги и ограничения, найденные на реальном проекте (Z1–Z9): минимальный
+  пример, вывод компилятора, файл:строка, где чинить
 - [Примеры](examples/) — рабочий пример с Records, generics, лямбдами
   (`examples/src` — код и его проект `typedbsl.json`, `examples/tests` — тесты
   примеров в OneScript: наборы кейсов и фикстуры)

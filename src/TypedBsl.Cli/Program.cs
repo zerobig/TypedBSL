@@ -107,7 +107,21 @@ if (parsed.GenExternInput is not null)
 
     var bslSource = File.ReadAllText(parsed.GenExternInput);
     var moduleName = InferModuleName(parsed.GenExternInput);
-    var gen = new ExternDeclarationGenerator().Generate(bslSource, moduleName);
+    // P-7: `.tbsl` — исходник TypedBSL (типы уже в AST: Record'ы, алиасы,
+    // сигнатуры; bsldoc не нужен). `.bsl` — скомпилированный модуль, типы из
+    // bsldoc-комментариев (как было).
+    ExternDeclarationGenerator.Result gen;
+    try
+    {
+        gen = parsed.GenExternInput.EndsWith(".tbsl", StringComparison.OrdinalIgnoreCase)
+            ? new TypedBslDeclarationGenerator().Generate(bslSource, moduleName)
+            : new ExternDeclarationGenerator().Generate(bslSource, moduleName);
+    }
+    catch (InvalidOperationException ex)
+    {
+        Console.Error.WriteLine($"Ошибка: {ex.Message}");
+        return 2;
+    }
 
     foreach (var u in gen.UnknownTypes)
         Console.Error.WriteLine($"Неизвестный тип (оставлен без аннотации): {u}");
@@ -404,7 +418,7 @@ static void PrintHelp()
     Console.WriteLine("  --timeout <сек>       (test) Снять сценарий, если он идёт дольше указанного времени");
     Console.WriteLine("                        Коды выхода test: 0 — прошло, 1 — провал теста,");
     Console.WriteLine("                        2 — ошибка запуска, 3 — ошибка компиляции");
-    Console.WriteLine("  --gen-extern <file>   Сгенерировать декларацию .d.tbsl из BSL-модуля (читает bsldoc)");
+    Console.WriteLine("  --gen-extern <file>   Декларация .d.tbsl: из .tbsl (типы из исходника), из .bsl (из bsldoc)");
     Console.WriteLine("                        Вместе с --out и --project прописывает её в typedbsl.json");
     Console.WriteLine($"  --module-type <t>     {ModuleKindExtensions.ValidKindNames}");
     Console.WriteLine("                        (по умолчанию: server). Только режим одного файла.");

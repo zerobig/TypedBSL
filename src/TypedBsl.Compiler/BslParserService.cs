@@ -12,11 +12,50 @@ public sealed record ParseResult(
     IReadOnlyList<ParseError> Errors)
 {
     public bool Success => Errors.Count == 0;
+
+    /// <summary>
+    /// Дерево разобрано по тексту с дописанными <c>)</c>
+    /// (см. <see cref="ParenRecovery"/>): позиции в дереве — по отремонтированному
+    /// тексту, ошибки — от исходного ввода плюс «незакрытая скобка».
+    /// </summary>
+    public bool Recovered { get; init; }
 }
 
 public sealed class BslParserService
 {
-    public ParseResult Parse(string source, string sourceName = "<input>")
+    /// <param name="recoverUnclosedParens">
+    /// Включить восстановление незакрытых скобок вызова (<see cref="ParenRecovery"/>):
+    /// при ошибке разбора текст «ремонтируется» и разбирается заново, чтобы AST не
+    /// терял вызов целиком. Ошибка при этом остаётся — одна внятная диагностика
+    /// вместо каскада ANTLR. Включается редактором (LSP): компилятору нужен строгий
+    /// разбор (он не должен принимать недописанный код за валидный).
+    /// </param>
+    public ParseResult Parse(
+        string source, string sourceName = "<input>", bool recoverUnclosedParens = false)
+    {
+        var strict = ParseStrict(source, sourceName);
+        if (!recoverUnclosedParens || strict.Errors.Count == 0) return strict;
+
+        if (ParenRecovery.TryClose(source) is not { } repair) return strict;
+
+        var patched = ParseStrict(repair.Text, sourceName);
+        // Ремонт принимается, только если он действительно помог: иначе
+        // возвращается строгий разбор (и его ошибки «как есть»).
+        if (patched.Errors.Count >= strict.Errors.Count) return strict;
+
+        var errors = new List<ParseError>(repair.Insertions.Count + patched.Errors.Count);
+        foreach (var insertion in repair.Insertions)
+            errors.Add(new ParseError(insertion.Line, insertion.Column,
+                "Незакрытая скобка вызова: нет закрывающей ')'."));
+        errors.AddRange(patched.Errors);
+
+        return new ParseResult(patched.Tree, patched.Tokens, patched.TreeText, errors)
+        {
+            Recovered = true,
+        };
+    }
+
+    private static ParseResult ParseStrict(string source, string sourceName)
     {
         var input = CharStreams.fromString(source);
         var lexer = new BSLLexer(input);

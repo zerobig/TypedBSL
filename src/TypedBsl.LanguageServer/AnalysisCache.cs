@@ -64,13 +64,11 @@ public sealed class AnalysisCache
     }
 
     /// <summary>
-    /// Провайдер по готовому AST — мимо кэша. Нужен <c>SignatureHelpHandler</c>,
-    /// когда исходник недописан (незакрытая скобка вызова) и приходится разбирать
-    /// «подремонтированный» текст: AST документа там не годится, а тип модуля
-    /// (kind, имя объекта, диспетчер) должен остаться тот же — он берётся из
-    /// проекта, а не из AST.
+    /// Провайдер по готовому AST. Тип модуля (kind, имя объекта, диспетчер)
+    /// берётся из проекта, а не из AST — поэтому AST можно подменить (например,
+    /// разобранным по «отремонтированному» тексту в <c>DocumentStore</c>).
     /// </summary>
-    public TypeInfoProvider CreateForAst(
+    private TypeInfoProvider CreateForAst(
         Uri uri, DocumentStore.Entry doc, ProjectContext? project, ModuleAst ast)
     {
         var module = ModuleFor(uri, project);

@@ -28,7 +28,11 @@ public sealed class DocumentStore
     public Entry Set(Uri uri, int version, string source, string? moduleName)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        var parse = new BslParserService().Parse(source);
+        // Незакрытая скобка вызова (`Схема.Метод(`) — штатное состояние
+        // недописанного кода в редакторе: разбор с восстановлением даёт
+        // полноценный AST (вызов на месте), иначе вызов терялся целиком и
+        // hover/completion/signature help/диагностики следующих строк молчали.
+        var parse = new BslParserService().Parse(source, recoverUnclosedParens: true);
 
         // P5-22: AstBuilder терпим к incomplete, но не идеально — на
         // некоторых incomplete (trailing dot в type annotation) бросает.
@@ -54,7 +58,8 @@ public sealed class DocumentStore
         sw.Stop();
         LspLog.Stage("DocumentStore", "разбор+AST", sw.ElapsedMilliseconds,
             $"строк: {source.AsSpan().Count('\n') + 1}, версия: {version}, " +
-            $"ошибок разбора: {parse.Errors.Count}");
+            $"ошибок разбора: {parse.Errors.Count}" +
+            (parse.Recovered ? ", незакрытые скобки: восстановлены" : ""));
         return entry;
     }
 

@@ -686,7 +686,21 @@ internal sealed class NavigationIndexBuilder
         var baseType = ResolveBaseType(m.Target, container);
         if (baseType is RecordType rt)
             return ResolveRecordMember(rt, m.Member);
+        if (baseType is PlatformType pt)
+            return ResolveObjectModuleMember(pt, m.Member);
         return null;
+    }
+
+    /// <summary>
+    /// P-1: метод модуля объекта 1С (<c>Обработки.X.Создать().МойМетод()</c>,
+    /// <c>ЭтотОбъект.МойМетод()</c>): в XML-выгрузке методов нет, объявление —
+    /// в AST модуля объекта проекта, переход ведёт в его файл. <c>null</c> —
+    /// член платформенный либо модуля объекта в проекте нет.
+    /// </summary>
+    private NavigationSymbol? ResolveObjectModuleMember(PlatformType pt, string member)
+    {
+        var module = _analyzer.FindObjectModuleOf(pt);
+        return module is null ? null : FindModuleMember(module.Name, member);
     }
 
     private static bool IsThis(string name)

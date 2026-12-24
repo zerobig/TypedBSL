@@ -1,7 +1,9 @@
 ﻿using System.Text;
 using TypedBsl.Compiler.Ast;
 using TypedBsl.Compiler.Codegen;
+using TypedBsl.Compiler.Compilation;
 using TypedBsl.Compiler.Compilation.Project;
+using TypedBsl.Compiler.Semantics.Metadata;
 using TypedBsl.Compiler.Semantics.Platform;
 using TypedBsl.Compiler.Semantics.Query;
 using static TypedBsl.Compiler.Semantics.Types.TypeCompat;
@@ -510,28 +512,168 @@ public sealed partial class SemanticAnalyzer
     };
 
     /// <summary>
+    /// Префиксы платформенных типов-объектов, у которых бывает модуль объекта
+    /// (<c>ОбработкаОбъект</c> — вид <c>DataProcessor</c>). Из таблицы видов
+    /// (<see cref="MetadataKind.All"/>), чтобы не хардкодить имя в анализаторе.
+    /// </summary>
+    private static readonly HashSet<string> _objectTypePrefixes = new(
+        MetadataKind.All.Where(k => k.Kind == "DataProcessor").Select(k => k.Prefix + "Объект"),
+        StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Кэш «объект 1С + методы его модуля» (<c>ОбработкаОбъект.X</c>).
+    /// <c>null</c> — модуля объекта у этого объекта нет (поиск запомнен).
+    /// </summary>
+    private readonly Dictionary<string, PlatformType?> _objectModuleTypes =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// P2-12: обогащает wildcard-RecordType (СправочникСсылка.X и т.п.)
-    /// реквизитами из metadata. <c>null</c> metadata / не платформенный
-    /// RecordType → возвращает как есть.
+    /// реквизитами из metadata, а объект 1С (<c>ОбработкаОбъект.X</c>) — ещё и
+    /// методами его модуля объекта (<see cref="AddObjectModuleMethods"/>).
+    /// <c>null</c> metadata / не платформенный RecordType → возвращает как есть.
     /// </summary>
     private Type EnrichWithMetadata(Type wildcard)
     {
         var metadata = _projectContext?.Metadata;
-        if (metadata is null) return wildcard;
 
-        if (wildcard is PlatformType pt)
-            return metadata.Enrich(pt.Name, pt) ?? wildcard;
-
-        if (wildcard is NamedType nt)
+        if (metadata is not null)
         {
-            var stub = new PlatformType(
-                nt.QualifiedName,
-                Array.Empty<RecordField>(),
-                new Dictionary<string, FunctionType>(StringComparer.OrdinalIgnoreCase));
-            return metadata.Enrich(nt.QualifiedName, stub) ?? wildcard;
+            if (wildcard is PlatformType pt)
+                return AddObjectModuleMethods(metadata.Enrich(pt.Name, pt) ?? wildcard);
+
+            if (wildcard is NamedType nt)
+            {
+                var stub = new PlatformType(
+                    nt.QualifiedName,
+                    Array.Empty<RecordField>(),
+                    new Dictionary<string, FunctionType>(StringComparer.OrdinalIgnoreCase));
+                return AddObjectModuleMethods(metadata.Enrich(nt.QualifiedName, stub) ?? wildcard);
+            }
         }
-        return wildcard;
+
+        return AddObjectModuleMethods(wildcard);
     }
+
+    /// <summary>
+    /// P-1/P2-12: методы объекта 1С, объявленные в модуле объекта проекта
+    /// (<c>kind: object-module</c>, <c>Экспорт</c>). В XML-выгрузке их нет —
+    /// без слияния после обогащения метаданными (<c>HasUnknownFields = false</c>)
+    /// любой вызов своего метода даёт ложную ошибку «Платформенный тип … не имеет
+    /// метода»: и в самом модуле (<c>ЭтотОбъект.Инициализировать()</c>), и извне
+    /// (<c>Обработки.X.Создать().Инициализировать()</c>). Сигнатура — из
+    /// <see cref="ProjectSymbolTable"/> (аннотации параметров модуля);
+    /// одноимённые платформенные методы приоритетнее, реквизиты не трогаются.
+    /// </summary>
+    private Type AddObjectModuleMethods(Type type)
+    {
+        if (type is not PlatformType pt || _projectContext is null) return type;
+        if (!IsObjectTypeName(pt.Name)) return type;
+
+        if (_objectModuleTypes.TryGetValue(pt.Name, out var cached)) return cached ?? type;
+
+        var module = FindObjectModuleOf(pt);
+        var exported = module is null
+            ? null
+            : _projectContext.Symbols?.ExportedSymbols(module.Name);
+
+        Dictionary<string, FunctionType>? methods = null;
+        Dictionary<string, PlatformMethod>? methodInfo = null;
+
+        if (module is not null && exported is not null)
+        {
+            foreach (var (name, symbol) in exported)
+            {
+                if (symbol is not FunctionType fn) continue;
+                if (pt.GetMethod(name) is not null) continue;
+
+                methods ??= new Dictionary<string, FunctionType>(
+                    pt.Methods, StringComparer.OrdinalIgnoreCase);
+                methods[name] = fn;
+
+                // Имена параметров — из объявления модуля: иначе LSP показывал бы
+                // позиционные a0, a1, ... (см. BuildModuleMethodInfo).
+                var decl = module.Ast.Declarations.FirstOrDefault(
+                    d => d.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+                if (decl is null) continue;
+                methodInfo ??= pt.MethodInfo is null
+                    ? new Dictionary<string, PlatformMethod>(StringComparer.OrdinalIgnoreCase)
+                    : new Dictionary<string, PlatformMethod>(
+                        pt.MethodInfo, StringComparer.OrdinalIgnoreCase);
+                methodInfo[name] = BuildModuleMethodInfo(decl, fn);
+            }
+        }
+
+        var result = methods is null
+            ? null
+            : pt with { Methods = methods, MethodInfo = methodInfo ?? pt.MethodInfo };
+        _objectModuleTypes[pt.Name] = result;
+        return result ?? type;
+    }
+
+    /// <summary>P-1: <c>ОбработкаОбъект.X</c> — платформенный тип объекта 1С, у которого бывает модуль объекта?</summary>
+    private static bool IsObjectTypeName(string typeName)
+    {
+        var dot = typeName.IndexOf('.');
+        return dot > 0 && _objectTypePrefixes.Contains(typeName[..dot]);
+    }
+
+    /// <summary>
+    /// P-1: модуль объекта проекта для платформенного типа объекта
+    /// (<c>ОбработкаОбъект.X</c> → модуль <c>kind: object-module</c> с именем
+    /// объекта <c>X</c>). <c>null</c> — тип не объект 1С или модуля объекта в
+    /// проекте нет. Общий для слияния методов (<see cref="AddObjectModuleMethods"/>)
+    /// и навигации (F12 в модуль объекта — <c>NavigationIndexBuilder</c>).
+    /// </summary>
+    internal ModuleInfo? FindObjectModuleOf(PlatformType type)
+    {
+        if (_projectContext is null || !IsObjectTypeName(type.Name)) return null;
+        var entityName = type.Name[(type.Name.IndexOf('.') + 1)..];
+        return _projectContext.Modules.FirstOrDefault(m =>
+            m.Kind == ModuleKind.ObjectModule
+            && string.Equals(m.ObjectName, entityName, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// <see cref="PlatformMethod"/> для экспортного метода модуля объекта: имена
+    /// и значения по умолчанию — из AST объявления, типы — из символа
+    /// (<see cref="FunctionType"/>), чтобы completion/hover/signature help
+    /// показывали <c>Инициализировать(ТипСхемы: Строка, ...)</c>.
+    /// </summary>
+    private static PlatformMethod BuildModuleMethodInfo(FuncDeclAst decl, FunctionType fn)
+    {
+        var ps = decl.Params
+            .Select((p, i) =>
+            {
+                var type = i < fn.Parameters.Count ? fn.Parameters[i] : Type.Unknown;
+                return new PlatformParameter(
+                    p.Name,
+                    PlatformTypeRegistry.TypeDisplayName(type),
+                    type,
+                    IsOptional: p.DefaultValue is not null,
+                    Default: DefaultLiteralText(p.DefaultValue),
+                    IsVariadic: false);
+            })
+            .ToList();
+
+        var returnType = fn.Return;
+        var returnTypeName = PlatformTypeRegistry.TypeDisplayName(returnType);
+        var parts = ps.Select(p => p.IsOptional
+            ? $"{p.Name}: {p.TypeName} = {p.Default ?? "Неопределено"}"
+            : $"{p.Name}: {p.TypeName}");
+        var signature = $"{decl.Name}({string.Join(", ", parts)}): {returnTypeName}";
+        return new PlatformMethod(decl.Name, null, fn, ps, returnTypeName, returnType, signature);
+    }
+
+    /// <summary>Текст значения по умолчанию для подписи параметра.</summary>
+    private static string? DefaultLiteralText(ExprAst? e) => e switch
+    {
+        LiteralExprAst { Kind: LiteralKind.Undefined } => "Неопределено",
+        LiteralExprAst { Kind: LiteralKind.Null } => "Null",
+        LiteralExprAst { Kind: LiteralKind.Boolean, Value: bool b } => b ? "Истина" : "Ложь",
+        LiteralExprAst { Value: not null } lit => lit.Value.ToString(),
+        _ => null,
+    };
 
     /// <summary>
     /// Тип элемента итерации: для <c>Массив&lt;T&gt;</c> — <c>T</c>,

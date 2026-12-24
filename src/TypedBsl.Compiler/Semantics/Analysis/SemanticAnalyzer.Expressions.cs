@@ -1094,7 +1094,11 @@ public sealed partial class SemanticAnalyzer
             {
                 var methodType = platform.GetMethod(m.Member);
                 if (methodType is not null)
-                    return CheckFunctionCallArgs(methodType, c.Arguments, scope, c.Span);
+                    // P2-12: результат — тоже платформенный тип (`Обработки.X.Создать()`
+                    // → `ОбработкаОбъект.X`), поэтому обогащаем его метаданными:
+                    // `Обработки.X.Создать().Реквизит` типизирован.
+                    return EnrichWithMetadata(
+                        CheckFunctionCallArgs(methodType, c.Arguments, scope, c.Span));
 
                 if (platform.GetField(m.Member) is not null)
                 {

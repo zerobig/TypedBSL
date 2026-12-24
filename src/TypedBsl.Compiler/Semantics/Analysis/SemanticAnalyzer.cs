@@ -385,8 +385,11 @@ public sealed partial class SemanticAnalyzer
         if (string.IsNullOrEmpty(objectName)) return;
 
         var resolved = PlatformTypeFactory.ResolveDataProcessorObject(objectName);
-        _moduleScope.TryDeclare(
-            "ЭтотОбъект", (Type?)resolved ?? Type.Unknown, SymbolKind.Variable);
+        // Обогащение — как при доступе к членам (`TypeOf`): иначе у переменной
+        // «сырой» тип без реквизитов из метаданных и без методов модуля объекта,
+        // и `ЭтотОбъект.Метод(` не получает signature help/дополнения.
+        var thisType = resolved is null ? Type.Unknown : EnrichWithMetadata(resolved);
+        _moduleScope.TryDeclare("ЭтотОбъект", thisType, SymbolKind.Variable);
     }
 
     private void CollectModuleDeclarations(ModuleAst module)

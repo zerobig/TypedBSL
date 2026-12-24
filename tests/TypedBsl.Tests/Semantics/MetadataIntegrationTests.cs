@@ -775,6 +775,18 @@ public class MetadataIntegrationTests
     // ───────────── Обработки / Отчеты (P2-12) ─────────────
 
     [Fact]
+    public void DataProcessor_ManagerCreate_ReturnsObject()
+    {
+        // Обработки.ЗагрузкаДанных.Создать() → ОбработкаОбъект.ЗагрузкаДанных.
+        var diags = AnalyzeWithMetadata("""
+    Функция F(): ОбработкаОбъект.ЗагрузкаДанных
+        Возврат Обработки.ЗагрузкаДанных.Создать();
+    КонецФункции
+    """, withMetadata: true);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
     public void DataProcessorObject_CustomAttribute_Available()
     {
         // Источник: Строка — реквизит из DataProcessors/ЗагрузкаДанных.xml.
@@ -831,6 +843,18 @@ public class MetadataIntegrationTests
     Функция F(Т: ОбработкаТабличнаяЧасть.ЗагрузкаДанных.Параметры): Строка
         Стр = Т.Добавить();
         Возврат Стр.Имя;
+    КонецФункции
+    """, withMetadata: true);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Report_ManagerCreate_ReturnsObject()
+    {
+        // Отчеты.Продажи.Создать() → ОтчетОбъект.Продажи.
+        var diags = AnalyzeWithMetadata("""
+    Функция F(): ОтчетОбъект.Продажи
+        Возврат Отчеты.Продажи.Создать();
     КонецФункции
     """, withMetadata: true);
         Assert.Empty(diags);

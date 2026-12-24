@@ -33,7 +33,11 @@ public class ObjectModuleKindTests
         }
 
         public void Write(string rel, string content)
-            => File.WriteAllText(Path.Combine(Root, rel), content);
+        {
+            var full = Path.Combine(Root, rel);
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            File.WriteAllText(full, content);
+        }
 
         public void Dispose()
         {
@@ -314,5 +318,162 @@ public class ObjectModuleKindTests
         var parsed = ArgumentParser.Parse(new[] { "--module-type=object-module", "f.tbsl" });
         Assert.Equal(ModuleKind.ObjectModule, parsed.ModuleKind);
     }
+
+    // ───────────── методы модуля объекта + метаданные (P-1 / P2-12) ─────────────
+    //
+    // С обогащением метаданными (HasUnknownFields = false) методы объекта,
+    // объявленные в модуле объекта (`object-module`, `Экспорт`), должны
+    // резолвиться: `Обработки.X.Создать().Инициализировать()` и
+    // `ЭтотОбъект.Инициализировать()` — не ошибка, а опечатка — ошибка.
+
+    private const string MetadataConfigXml = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.18">
+            <Configuration uuid="00000000-0000-0000-0000-000000000000">
+                <Properties><Name>Zod</Name></Properties>
+                <ChildObjects/>
+            </Configuration>
+        </MetaDataObject>
+        """;
+
+    private const string MetadataDataProcessorXml = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses"
+                        xmlns:v8="http://v8.1c.ru/8.1/data/core" version="2.18">
+            <DataProcessor uuid="11111111-2222-3333-4444-555555555555">
+                <Properties><Name>Zod_Схема</Name></Properties>
+                <ChildObjects>
+                    <Attribute uuid="11111111-0000-0000-0000-000000000001">
+                        <Properties>
+                            <Name>Источник</Name>
+                            <Type><v8:Type>xs:string</v8:Type></Type>
+                        </Properties>
+                    </Attribute>
+                </ChildObjects>
+            </DataProcessor>
+        </MetaDataObject>
+        """;
+
+    private const string ZodObjectModule = """
+        Перем Состояние: Строка;
+
+        Процедура Инициализировать(ТипСхемы: Строка, Ошибка: Любое = Неопределено, Приведение: Булево = Ложь) Экспорт
+            Состояние = ТипСхемы;
+        КонецПроцедуры
+
+        Процедура Служебная()
+        КонецПроцедуры
+        """;
+
+    /// <summary>
+    /// Проект из манифеста: обработка <c>Zod_Схема</c> (модуль объекта, метаданные
+    /// из папки <c>md</c>) и серверный модуль <c>Zod</c> — его фасад.
+    /// </summary>
+    private static TempProject CreateZodProject(string objectModule, string facade)
+    {
+        var p = new TempProject("""
+        { "version": 1, "name": "zod", "metadata": "md", "modules": [
+            { "file": "Zod_Схема.tbsl", "name": "Zod_Схема", "kind": "object-module",
+              "config-path": "DataProcessor.Zod_Схема" },
+            { "file": "Zod.tbsl", "name": "Zod", "kind": "server-common" }
+        ] }
+        """);
+        p.Write("Zod_Схема.tbsl", objectModule);
+        p.Write("Zod.tbsl", facade);
+        p.Write("md/Configuration.xml", MetadataConfigXml);
+        p.Write("md/DataProcessors/Zod_Схема.xml", MetadataDataProcessorXml);
+        return p;
+    }
+
+    [Fact]
+    public void Project_Metadata_Exported_ObjectModule_Method_Is_Callable_From_Facade()
+    {
+        // `Обработки.Zod_Схема.Создать()` → ОбработкаОбъект.Zod_Схема: реквизиты
+        // из XML, а `Инициализировать` — Экспорт-метод модуля объекта.
+        using var p = CreateZodProject(ZodObjectModule, """
+        Функция СоздатьСхему(ТипСхемы: Строка): ОбработкаОбъект.Zod_Схема
+            Схема = Обработки.Zod_Схема.Создать();
+            Схема.Инициализировать(ТипСхемы);
+            Возврат Схема;
+        КонецФункции
+        """);
+
+        var result = new ProjectPipeline().Run(p.ManifestPath, isStrict: true);
+
+        Assert.False(result.HasErrors, string.Join("; ", result.Diagnostics));
+    }
+
+    [Fact]
+    public void Project_Metadata_Exported_ObjectModule_Method_Is_Callable_Via_ThisObject()
+    {
+        using var p = CreateZodProject(ZodObjectModule + """
+
+
+            Процедура Тест() Экспорт
+                ЭтотОбъект.Инициализировать("Строка");
+                Х = ЭтотОбъект.Источник;
+            КонецПроцедуры
+            """, "Функция Ф(): Число\n    Возврат 1;\nКонецФункции");
+
+        var result = new ProjectPipeline().Run(p.ManifestPath, isStrict: true);
+
+        Assert.False(result.HasErrors, string.Join("; ", result.Diagnostics));
+    }
+
+    [Fact]
+    public void Project_Metadata_Unknown_ObjectModule_Method_Is_Error()
+    {
+        // Реквизиты и методы объекта теперь известны полностью → опечатка в имени
+        // метода даёт ошибку (а не Unknown, как без метаданных).
+        using var p = CreateZodProject(ZodObjectModule, """
+        Процедура Тест()
+            Схема = Обработки.Zod_Схема.Создать();
+            Схема.НетТакогоМетода();
+        КонецПроцедуры
+        """);
+
+        var result = new ProjectPipeline().Run(p.ManifestPath, isStrict: true);
+
+        Assert.Contains(result.Diagnostics, d =>
+            d.Severity == DiagnosticSeverity.Error
+            && d.Message.Contains("не имеет метода")
+            && d.Message.Contains("НетТакогоМетода"));
+    }
+
+    [Fact]
+    public void Project_Metadata_NonExported_ObjectModule_Method_Is_Not_Callable()
+    {
+        // Без Экспорт процедура модуля объекта методом объекта 1С не становится.
+        using var p = CreateZodProject(ZodObjectModule, """
+        Процедура Тест()
+            Схема = Обработки.Zod_Схема.Создать();
+            Схема.Служебная();
+        КонецПроцедуры
+        """);
+
+        var result = new ProjectPipeline().Run(p.ManifestPath, isStrict: true);
+
+        Assert.Contains(result.Diagnostics, d =>
+            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Служебная"));
+    }
+
+    [Fact]
+    public void Project_Metadata_ObjectModule_Method_Arguments_Are_TypeChecked()
+    {
+        // Сигнатура метода объекта берётся из аннотаций модуля объекта.
+        using var p = CreateZodProject(ZodObjectModule, """
+        Процедура Тест()
+            Схема = Обработки.Zod_Схема.Создать();
+            Схема.Инициализировать(42);
+        КонецПроцедуры
+        """);
+
+        var result = new ProjectPipeline().Run(p.ManifestPath, isStrict: true);
+
+        Assert.Contains(result.Diagnostics, d =>
+            d.Severity == DiagnosticSeverity.Error
+            && d.Message.Contains("Аргумент 1: ожидается"));
+    }
 }
+
 

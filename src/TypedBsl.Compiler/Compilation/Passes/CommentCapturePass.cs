@@ -129,8 +129,8 @@ public sealed class CommentCapturePass : IAstPass
 
             diagnostics.Add(new Diagnostic(
                 new SourceSpan(firstLine, block[0].Column, lastLine, 0),
-                $"Comment block at line {firstLine} is separated from the next " +
-                $"AST node (line {nn.Line}) by a blank line; dropping.",
+                $"Блок комментариев в строке {firstLine} отделён пустой строкой от " +
+                $"следующего узла AST (строка {nn.Line}) и отброшен.",
                 DiagnosticSeverity.Warning));
         }
 
@@ -294,6 +294,8 @@ public sealed class CommentCapturePass : IAstPass
         int firstDeclLine = int.MaxValue;
         if (module.Variables.Count > 0)
             firstDeclLine = Math.Min(firstDeclLine, module.Variables[0].Span.Line);
+        if (module.AliasesOrEmpty.Count > 0)
+            firstDeclLine = Math.Min(firstDeclLine, module.AliasesOrEmpty[0].Span.Line);
         if (module.RecordsOrEmpty.Count > 0)
             firstDeclLine = Math.Min(firstDeclLine, module.RecordsOrEmpty[0].Span.Line);
         if (module.Declarations.Count > 0)
@@ -318,6 +320,15 @@ public sealed class CommentCapturePass : IAstPass
             all.Add(anchor);
             decls.Add(anchor);
             stmts.Add(anchor);
+        }
+        // Z2: алиас типа (`Псевдоним X = A | B;`) — такое же объявление: без него
+        // комментарий над ним искал «следующий узел AST» через всё объявление
+        // и падал с предупреждением «отделён пустой строкой … и отброшен».
+        foreach (var a in module.AliasesOrEmpty)
+        {
+            all.Add(a.Span);
+            decls.Add(a.Span);
+            stmts.Add(a.Span);
         }
         foreach (var r in module.RecordsOrEmpty)
         {

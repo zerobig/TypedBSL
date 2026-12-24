@@ -100,6 +100,37 @@ public class CommentTests
     }
 
     [Fact]
+    public void CommentBeforeAlias_Attached_Without_SeparatedWarning()
+    {
+        // Z2: `Псевдоним` не входил в список узлов для CommentCapturePass —
+        // комментарий над ним искал следующий узел (рекорд ниже) через пустую
+        // строку и падал с предупреждением «отделён пустой строкой … и отброшен».
+        var source = """
+        // Правило схемы — функциональное значение.
+        Псевдоним Правило = (Любое) => Любое Экспорт;
+
+        // Общие поля схемы любого вида.
+        Record ОсноваСхемы(Поле: Строка) Экспорт
+        КонецРекорда
+        """;
+        var parse = new BslParserService().Parse(source);
+        Assert.True(parse.Success, string.Join("; ", parse.Errors));
+        var module = new AstBuilder().Build(parse.Tree);
+        var result = CompilationPipeline.CreateDefault()
+            .Run(module, isStrict: true, sourceText: source);
+
+        Assert.False(result.HasErrors, string.Join("; ", result.Diagnostics));
+        Assert.DoesNotContain(result.Diagnostics,
+            d => d.Message.Contains("отделён пустой строкой"));
+        // Комментарий прикреплён к самому алиасу (leading), а не к рекорду.
+        var aliasSpan = result.FinalModule.AliasesOrEmpty[0].Span;
+        Assert.Contains(result.Comments.At(aliasSpan),
+            c => c.Text.Contains("Правило схемы"));
+        Assert.Contains(result.Comments.At(result.FinalModule.RecordsOrEmpty[0].Span),
+            c => c.Text.Contains("Общие поля схемы"));
+    }
+
+    [Fact]
     public void CommentBeforeModuleVar_Preserved()
     {
         var code = Compile("""

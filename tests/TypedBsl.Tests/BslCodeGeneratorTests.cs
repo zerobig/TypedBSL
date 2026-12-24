@@ -903,6 +903,95 @@ public class BslCodeGeneratorTests
     }
 
     [Fact]
+    public void Struct_Spread_With_Spread_Array_Field_Works()
+    {
+        // Z1: поле `Проверки` — массив со spread. Пролог массива должен попасть
+        // в statement ДО литерала структуры, а в struct_set — temp (раньше
+        // литерал структуры не заходил в поля, и массив молча становился
+        // `Неопределено`).
+        var r = Generate("""
+    Record Проба(Проверки: Массив<Число>, Имя: Строка = "п") Экспорт
+    КонецРекорда
+
+    Record Контейнер(Проба: Проба) Экспорт
+    КонецРекорда
+
+    Функция Расширить(К: Контейнер, Ф: Число): Контейнер Экспорт
+        Возврат Новый Контейнер({...К.Проба, Проверки: [...К.Проба.Проверки, Ф]});
+    КонецФункции
+    """);
+        Assert.True(r.Success, string.Join("; ", r.Diagnostics));
+        AssertContainsAll(r.Code,
+            "__arr_0 = Новый Массив;",
+            "__typedbsl_append(__arr_0, К.Проба.Проверки);",
+            "__arr_0.Добавить(Ф);",
+            "__typedbsl_struct_set(__struct_0, \"Проверки\", __arr_0);",
+            "Возврат __typedbsl_record_Контейнер(__struct_0);");
+        Assert.DoesNotContain("Неопределено", r.Code);
+        // Порядок: пролог массива раньше литерала структуры
+        Assert.True(
+            r.Code.IndexOf("__arr_0 = Новый Массив;", StringComparison.Ordinal)
+                < r.Code.IndexOf("__struct_0 = Новый Структура;", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Struct_Literal_With_Array_Field_Works()
+    {
+        // Z1 (частный случай без spread): массив внутри литерала структуры
+        // вообще не разворачивался — `Новый Структура("A", Неопределено)`.
+        var r = Generate("""
+    Перем X;
+    X = {A: [1, 2]};
+    """);
+        Assert.True(r.Success, string.Join("; ", r.Diagnostics));
+        Assert.Contains("X = Новый Структура(\"A\", __typedbsl_array_2(1, 2));", r.Code);
+        Assert.DoesNotContain("Неопределено", r.Code);
+    }
+
+    [Fact]
+    public void Array_With_Struct_With_Spread_Array_Works()
+    {
+        // Z1: три уровня — массив → структура → массив со spread.
+        var r = Generate("""
+    Перем Arr, X;
+    Arr = [1];
+    X = [{A: [...Arr, 2]}];
+    """);
+        Assert.True(r.Success, string.Join("; ", r.Diagnostics));
+        AssertContainsAll(r.Code,
+            "__arr_0 = Новый Массив;",
+            "__typedbsl_append(__arr_0, Arr);",
+            "__arr_0.Добавить(2);",
+            "X = __typedbsl_array_1(Новый Структура(\"A\", __arr_0));");
+        Assert.DoesNotContain("Неопределено", r.Code);
+    }
+
+    [Fact]
+    public void Spread_Array_In_Lambda_Expression_Body_Reports_Error()
+    {
+        // Пролог в лямбду-выражение вставить некуда — не молчим, а просим блок.
+        var r = Generate("""
+    Перем Arr;
+    Arr = [1];
+    Ф = x => [...Arr, x];
+    """);
+        Assert.False(r.Success);
+        Assert.Contains(r.Diagnostics, d => d.Message.Contains("лямбде-выражении"));
+    }
+
+    [Fact]
+    public void Spread_Struct_In_Lambda_Expression_Body_Reports_Error()
+    {
+        var r = Generate("""
+    Перем Base;
+    Base = {a: 1};
+    Ф = x => {...Base, b: x};
+    """);
+        Assert.False(r.Success);
+        Assert.Contains(r.Diagnostics, d => d.Message.Contains("лямбде-выражении"));
+    }
+
+    [Fact]
     public void Array_Literal_Type_Is_Checked_Before_Desugar()
     {
         // Семантика видит ArrayLiteral до InlineArrayDesugar — проверяем,

@@ -17,12 +17,20 @@ namespace TypedBsl.Compiler.Semantics.Analysis;
 /// (функция принимает данные — код/имя правила — вместо функции-значения).
 /// Тип определяется по синтаксической аннотации (<c>(…) => …</c> в любом
 /// месте сигнатуры), поэтому проход не зависит от семантики и lowering'а.
+/// Z8: <c>Псевдоним Правило = (Любое) =&gt; Любое</c> разворачивается по имени
+/// (<c>Ф: Правило</c> — тот же функциональный тип, что и явная запись);
+/// алиасы чужого модуля (<c>Модуль.Алиас</c>) не видны — проход идёт по AST
+/// одного модуля, до `ProjectSymbolTable`.
 /// </summary>
 public static class BslApiLint
 {
     public static IReadOnlyList<Diagnostic> Check(ModuleAst module)
     {
         var diagnostics = new List<Diagnostic>();
+
+        var aliases = new Dictionary<string, AliasDeclAst>(StringComparer.OrdinalIgnoreCase);
+        foreach (var a in module.AliasesOrEmpty)
+            aliases[a.Name] = a;
 
         foreach (var f in module.Declarations)
         {
@@ -32,7 +40,7 @@ public static class BslApiLint
 
             foreach (var p in f.Params)
             {
-                if (!HasFunctionType(p.Type)) continue;
+                if (!HasFunctionType(p.Type, aliases)) continue;
                 diagnostics.Add(new Diagnostic(p.Span,
                     $"{Subject(f)} принимает функциональное значение (параметр '{p.Name}'): " +
                     "из обычного BSL такой вызов не записать — функцию-значение нельзя " +
@@ -41,7 +49,7 @@ public static class BslApiLint
                     DiagnosticSeverity.Warning, LintRuleCodes.BslApiFunctionValue));
             }
 
-            if (HasFunctionType(f.ReturnType))
+            if (HasFunctionType(f.ReturnType, aliases))
             {
                 diagnostics.Add(new Diagnostic(f.Span,
                     $"{Subject(f)} возвращает функциональное значение: из обычного BSL " +
@@ -57,14 +65,59 @@ public static class BslApiLint
     private static string Subject(FuncDeclAst f)
         => $"{(f.IsFunction ? "Экспортная функция" : "Экспортная процедура")} '{f.Name}'";
 
-    /// <summary>Есть ли <c>(…) =&gt; …</c> в типе (в т.ч. внутри <c>Массив&lt;…&gt;</c>, union, структуры).</summary>
-    private static bool HasFunctionType(TypeRef? type) => type switch
+    /// <summary>
+    /// Есть ли <c>(…) =&gt; …</c> в типе (в т.ч. внутри <c>Массив&lt;…&gt;</c>, union,
+    /// структуры, через <c>Псевдоним</c>).
+    /// <paramref name="expanding"/> — раскрываемые сейчас алиасы (прямые циклы уже
+    /// ловит семантика, здесь важно не зациклиться), <paramref name="typeParams"/> —
+    /// параметры типа раскрываемого generic-алиаса: одноимённый <c>NamedTypeRef</c>
+    /// в теле — это параметр, а не алиас модуля.
+    /// </summary>
+    private static bool HasFunctionType(
+        TypeRef? type,
+        IReadOnlyDictionary<string, AliasDeclAst> aliases,
+        HashSet<string>? expanding = null,
+        IReadOnlyCollection<string>? typeParams = null) => type switch
     {
         null => false,
         FunctionTypeRef => true,
-        NamedTypeRef n => n.TypeArgsOrEmpty.Any(HasFunctionType),
-        UnionTypeRef u => u.Alternatives.Any(HasFunctionType),
-        StructTypeRef s => s.Fields.Values.Any(HasFunctionType),
+        NamedTypeRef n => n.TypeArgsOrEmpty.Any(a => HasFunctionType(a, aliases, expanding, typeParams))
+            || HasFunctionTypeThroughAlias(n, aliases, expanding, typeParams),
+        UnionTypeRef u => u.Alternatives.Any(a => HasFunctionType(a, aliases, expanding, typeParams)),
+        StructTypeRef s => s.Fields.Values.Any(v => HasFunctionType(v, aliases, expanding, typeParams)),
         _ => false,
     };
+
+    private static bool HasFunctionTypeThroughAlias(
+        NamedTypeRef n,
+        IReadOnlyDictionary<string, AliasDeclAst> aliases,
+        HashSet<string>? expanding,
+        IReadOnlyCollection<string>? typeParams)
+    {
+        // `Модуль.Алиас` — чужой модуль: его алиасов в AST этого модуля нет.
+        if (n.Name.Parts.Count != 1) return false;
+        var name = n.Name.Parts[0];
+        if (typeParams is not null && typeParams.Contains(name, StringComparer.OrdinalIgnoreCase))
+            return false;
+        if (!aliases.TryGetValue(name, out var alias)) return false;
+        // Арность — забота семантики: `Правило<Число>` при алиасе без параметров
+        // там уже ошибка, разворачивать тело «как попало» не нужно.
+        if (n.TypeArgsOrEmpty.Count != alias.GenericParamsOrEmpty.Count) return false;
+
+        expanding ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!expanding.Add(name)) return false;
+        try
+        {
+            var inner = alias.GenericParamsOrEmpty;
+            IReadOnlyCollection<string>? innerParams =
+                inner.Count == 0 ? typeParams
+                : typeParams is null ? inner
+                : typeParams.Concat(inner).ToList();
+            return HasFunctionType(alias.Type, aliases, expanding, innerParams);
+        }
+        finally
+        {
+            expanding.Remove(name);
+        }
+    }
 }

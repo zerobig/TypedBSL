@@ -231,10 +231,18 @@ internal sealed class InlineStructDesugarer
                 return DesugarStructLiteral(s, prologue);
 
             case ArrayLiteralExprAst arr:
-                // Array-литерал к этому моменту уже развёрнут InlineArrayDesugarPass.
-                // Заходим только для случая вложенных структур в аргументах
-                // (на всякий случай; на практике элементов-литералов не остаётся).
-                return arr;
+                // Литерал массива к этому моменту уже развёрнут
+                // InlineArrayDesugarPass — в том числе внутри полей литералов
+                // структур (Z1: `{...X, Поле: [...X.Поле, Ф]}`). Оставшийся
+                // литерал — дыра в InlineArrayDesugar: кодогенератор скажет об
+                // этом internal-диагностикой. Но в элементы всё равно заходим:
+                // внутри массива может остаться структура со spread.
+                return arr with
+                {
+                    Elements = arr.Elements
+                        .Select(e => e with { Value = RewriteExpr(e.Value, prologue) })
+                        .ToList(),
+                };
 
             case MemberAccessExprAst m:
                 return m with { Target = RewriteExpr(m.Target, prologue) };
@@ -303,8 +311,16 @@ internal sealed class InlineStructDesugarer
                         var newBlock = RewriteBlock(lam.BlockBody);
                         return lam with { BlockBody = newBlock };
                     }
-                    var _prologue = new List<StmtAst>();
-                    return lam with { Body = RewriteExpr(lam.Body, _prologue) };
+                    // В лямбду-выражение пролог вставить некуда (`x => {...x, a: 1}`):
+                    // temp остался бы необъявленным. Диагностика — как для условий
+                    // и ветвей тернарника; лечится блочным телом.
+                    var bodyPrologue = new List<StmtAst>();
+                    var newBody = RewriteExpr(lam.Body, bodyPrologue);
+                    if (bodyPrologue.Count > 0)
+                        Error(lam.Span,
+                            "Spread-структура в лямбде-выражении не поддерживается. " +
+                            "Сделайте тело блочным: '(x) => { Возврат {...}; }'.");
+                    return lam with { Body = newBody };
                 }
 
             default:

@@ -201,6 +201,13 @@ internal sealed class InlineArrayDesugarer
                 return expr;
             case ArrayLiteralExprAst arr:
                 return DesugarArrayLiteral(arr, prologue);
+            case StructLiteralExprAst s:
+                // Z1: литерал структуры разворачивает InlineStructDesugarPass
+                // (он идёт после нас), но значения его полей могут содержать
+                // литералы массивов (`{...К.Проба, Проверки: [...К.Проба.Проверки, Ф]}`).
+                // Раньше структура проваливалась в default() вместе с вложенными
+                // выражениями, и массив со spread молча становился `Неопределено`.
+                return RewriteStructLiteralFields(s, prologue);
             case MemberAccessExprAst m:
                 return m with { Target = RewriteExpr(m.Target, prologue) };
             case IndexAccessExprAst ix:
@@ -253,18 +260,43 @@ internal sealed class InlineArrayDesugarer
                 return w with { Operand = RewriteExpr(w.Operand, prologue) };
             case LambdaExprAst lam:
                 {
-                    var _prologue = new List<StmtAst>();
                     if (lam.BlockBody is not null)
                     {
                         var newBlock = RewriteBlock(lam.BlockBody);
                         return lam with { BlockBody = newBlock };
                     }
-                    return lam with { Body = RewriteExpr(lam.Body, _prologue) };
+                    // В лямбду-выражение пролог вставить некуда (`x => [0, ...x]`):
+                    // temp остался бы необъявленным. Диагностика — как для условий
+                    // и ветвей тернарника; лечится блочным телом.
+                    var bodyPrologue = new List<StmtAst>();
+                    var newBody = RewriteExpr(lam.Body, bodyPrologue);
+                    if (bodyPrologue.Count > 0)
+                        Error(lam.Span,
+                            "Spread-литерал в лямбде-выражении не поддерживается. " +
+                            "Сделайте тело блочным: '(x) => { Возврат [...]; }'.");
+                    return lam with { Body = newBody };
                 }
             default:
                 return expr;
         }
     }
+
+    /// <summary>
+    /// Z1: поля литерала структуры — те же выражения, что и везде: литерал
+    /// массива (в т.ч. со spread) должен быть развёрнут до того, как до него
+    /// дойдёт <see cref="InlineStructDesugarPass"/>. Пролог уходит в тот же
+    /// statement (литерал — часть его выражения), порядок вычисления сохраняется.
+    /// </summary>
+    private ExprAst RewriteStructLiteralFields(StructLiteralExprAst s, List<StmtAst> prologue)
+        => s with
+        {
+            Fields = s.Fields.Select(f => f switch
+            {
+                NamedStructFieldAst nf => nf with { Value = RewriteExpr(nf.Value, prologue) },
+                SpreadStructFieldAst sf => sf with { Value = RewriteExpr(sf.Value, prologue) },
+                _ => f,
+            }).ToList(),
+        };
 
     private ExprAst DesugarArrayLiteral(ArrayLiteralExprAst arr, List<StmtAst> prologue)
     {

@@ -392,6 +392,15 @@ public sealed class BslCodeGenerator
             NewExprAst n => EmitNew(n, renames),
             WaitExprAst w => $"Ждать {EmitExpr(w.Operand, renames)}",
             LambdaExprAst lam => EmitStrayLambda(lam),
+            // Z1: необработанный lowering'ом литерал — всегда баг компилятора.
+            // Раньше оба уходили в `_ => "Неопределено"` без диагностики, и
+            // данные тихо терялись (`{...X, Поле: [...X.Поле, Ф]}`).
+            ArrayLiteralExprAst arr => EmitUnlowered(
+                arr, "Литерал массива", "Inline Array Desugar"),
+            StructLiteralExprAst s => EmitUnlowered(
+                s, "Литерал структуры", "Inline Struct Desugar"),
+            CaseExprAst c => EmitUnlowered(
+                c, "Выбор", "Match Desugar"),
             _ => "Неопределено",
         };
 
@@ -401,6 +410,14 @@ public sealed class BslCodeGenerator
             "[internal] Лямбда дошла до кодогенератора. " +
             "Проход Defunctionalizer должен был устранить все лямбды вне интринсиков.");
         return "/*stray-lambda*/";
+    }
+
+    private string EmitUnlowered(ExprAst expr, string what, string pass)
+    {
+        Error(expr.Span,
+            $"[internal] {what} дошёл до кодогенератора. " +
+            $"Проход {pass} должен был развернуть его раньше.");
+        return "/*unlowered*/";
     }
 
     private string EmitCall(CallExprAst c, Dictionary<string, string>? renames)

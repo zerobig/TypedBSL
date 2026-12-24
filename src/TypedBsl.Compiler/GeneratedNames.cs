@@ -117,6 +117,27 @@ public static class GeneratedNames
     public const string LambdaPrefix = "__typedbsl_lambda_";
     public const string MakeLambdaPrefix = "__typedbsl_make_lambda_";
 
+    /// <summary>
+    /// Метка модуля в именах лямбд runtime-режима: <c>Модуль__</c> (без общего
+    /// префикса — его добавляют <see cref="LambdaName"/> и
+    /// <see cref="MakeLambdaName"/>). <c>null</c> (у модуля нет имени) даёт
+    /// «<c>__</c>» — как и прежняя конкатенация.
+    /// </summary>
+    public static string LambdaModuleTag(string? moduleName)
+        => $"{moduleName}__";
+
+    /// <summary>
+    /// Имя body-функции лямбды: <c>__typedbsl_lambda_7</c> (локальный режим,
+    /// пустая метка) или <c>__typedbsl_lambda_Модуль__7</c> (runtime-режим,
+    /// метка из <see cref="LambdaModuleTag"/>).
+    /// </summary>
+    public static string LambdaName(int id, string moduleTag = "")
+        => $"{LambdaPrefix}{moduleTag}{id}";
+
+    /// <summary>Имя фабрики значения-функции (<c>__typedbsl_make_lambda_…</c>), парная к <see cref="LambdaName"/>.</summary>
+    public static string MakeLambdaName(int id, string moduleTag = "")
+        => $"{MakeLambdaPrefix}{moduleTag}{id}";
+
     // ── records ────────────────────────────────────────────────────────────
 
     public const string RecordPrefix = "__typedbsl_record_";
@@ -138,6 +159,14 @@ public static class GeneratedNames
 
     public const string EtoTipZnch = "__typedbsl_eto_tip_znch";
     public const string ImyaTipa = "__typedbsl_imya_tipa";
+
+    /// <summary><c>__typedbsl_eto_tip_znch</c> (+ контекстный суффикс).</summary>
+    public static string EtoTipZnchName(string contextSuffix = "")
+        => WithContextSuffix(EtoTipZnch, contextSuffix);
+
+    /// <summary><c>__typedbsl_imya_tipa</c> (+ контекстный суффикс).</summary>
+    public static string ImyaTipaName(string contextSuffix = "")
+        => WithContextSuffix(ImyaTipa, contextSuffix);
 
     // ── ABI лямбд (контракт между materializer'ом и runtime-диспетчером) ──
 
@@ -172,6 +201,17 @@ public static class GeneratedNames
 
     // ── фабрики составных имён ─────────────────────────────────────────────
 
+    /// <summary>
+    /// Контекстный вариант имени helper'а: <c>__typedbsl_record_Point</c> +
+    /// <c>_client</c> → <c>__typedbsl_record_Point_client</c>. Суффикс даёт
+    /// <see cref="Ast.MethodContextExtensions.Suffix"/>; пустой суффикс —
+    /// серверный вариант, имя не меняется. Собирать «константа + суффикс»
+    /// руками в кодогенераторе/lowering'е не нужно — только через эту фабрику
+    /// (или через <see cref="RecordHelperName"/> и подобные ей).
+    /// </summary>
+    public static string WithContextSuffix(string helperName, string contextSuffix)
+        => helperName + contextSuffix;
+
     /// <summary><c>__typedbsl_map_0</c>, <c>__typedbsl_filter_1</c>, ...</summary>
     public static string HoFHelperName(string intrinsicKind, int counter)
         => $"{Prefix}{intrinsicKind}_{counter}";
@@ -182,7 +222,7 @@ public static class GeneratedNames
 
     /// <summary><c>__typedbsl_record_Point</c> (+ контекстный суффикс).</summary>
     public static string RecordHelperName(string recordName, string contextSuffix)
-        => $"{RecordPrefix}{recordName}{contextSuffix}";
+        => WithContextSuffix($"{RecordPrefix}{recordName}", contextSuffix);
 
     /// <summary>
     /// <c>__typedbsl_record_Point_Sum</c> — helper метода record'а.
@@ -192,9 +232,9 @@ public static class GeneratedNames
     /// </summary>
     public static string RecordMethodHelperName(
         string recordName, string methodName, string contextSuffix = "")
-        => $"{RecordPrefix}{recordName}_{methodName}{contextSuffix}";
+        => WithContextSuffix($"{RecordPrefix}{recordName}_{methodName}", contextSuffix);
 
     /// <summary>Префикс body-функций лямбд одного модуля в runtime-режиме.</summary>
     public static string LambdaModulePrefix(string moduleName)
-        => $"{LambdaPrefix}{moduleName}__";
+        => $"{LambdaPrefix}{LambdaModuleTag(moduleName)}";
 }

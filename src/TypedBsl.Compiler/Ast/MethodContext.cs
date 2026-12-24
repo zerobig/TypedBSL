@@ -25,7 +25,7 @@ public static class MethodContextExtensions
     /// смешивались в одном диспетчере.
     /// </summary>
     public static string DispatcherName(this MethodContext ctx, int argCount)
-        => GeneratedNames.InvokeName(argCount) + ctx.Suffix();
+        => GeneratedNames.WithContextSuffix(GeneratedNames.InvokeName(argCount), ctx.Suffix());
 
     /// <summary>
     /// Текст директивы для эмита. <c>null</c> для Server — в модуле формы это

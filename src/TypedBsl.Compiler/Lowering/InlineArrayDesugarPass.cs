@@ -328,7 +328,8 @@ internal sealed class InlineArrayDesugarer
     {
         var key = (length, _currentContext);
         if (_helpersByKey.TryGetValue(key, out var existing)) return existing;
-        var helperName = $"{GeneratedNames.ArrayPrefix}{length}{_currentContext.Suffix()}";
+        var helperName = GeneratedNames.WithContextSuffix(
+            $"{GeneratedNames.ArrayPrefix}{length}", _currentContext.Suffix());
         _helpersByKey[key] = helperName;
         _newHelpers.Add(BuildArrayHelper(helperName, length, span, _currentContext));
         return helperName;
@@ -336,7 +337,8 @@ internal sealed class InlineArrayDesugarer
 
     private string GetOrCreateAppendHelper(SourceSpan span)
     {
-        var helperName = $"{GeneratedNames.Append}{_currentContext.Suffix()}";
+        var helperName = GeneratedNames.WithContextSuffix(
+            GeneratedNames.Append, _currentContext.Suffix());
         if (_appendHelperContexts.Add(_currentContext))
             _newHelpers.Add(BuildAppendHelper(helperName, span, _currentContext));
         return helperName;

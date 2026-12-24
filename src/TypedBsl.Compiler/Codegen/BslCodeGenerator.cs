@@ -901,7 +901,7 @@ public sealed class BslCodeGenerator
                 var moduleName = typeName[..dot];
                 var shortName = typeName[(dot + 1)..];
                 var argList = string.Join(", ", n.Arguments.Select(a => a is null ? "" : EmitExpr(a, r)));
-                return $"{moduleName}.{GeneratedNames.RecordPrefix}{shortName}({argList})";
+                return $"{moduleName}.{GeneratedNames.RecordHelperName(shortName, "")}({argList})";
             }
 
             var argList2 = string.Join(", ", n.Arguments.Select(a => a is null ? "" : EmitExpr(a, r)));
@@ -983,7 +983,7 @@ public sealed class BslCodeGenerator
 
     private string GetOrCreateEtoTipZnchHelper(SourceSpan span)
     {
-        var key = $"{GeneratedNames.EtoTipZnch}{_currentContext.Suffix()}";
+        var key = GeneratedNames.EtoTipZnchName(_currentContext.Suffix());
         if (_generatedHelpers.Contains(key)) return key;
         _generatedHelpers.Add(key);
 
@@ -1006,7 +1006,7 @@ public sealed class BslCodeGenerator
 
     private string GetOrCreateImyaTipaHelper(SourceSpan span)
     {
-        var key = $"{GeneratedNames.ImyaTipa}{_currentContext.Suffix()}";
+        var key = GeneratedNames.ImyaTipaName(_currentContext.Suffix());
         if (_generatedHelpers.Contains(key)) return key;
         _generatedHelpers.Add(key);
 

@@ -91,7 +91,7 @@ internal sealed class LambdaMaterializer
             throw new InvalidOperationException(
                 "LambdaMaterializer: runtime mode requires module.ModuleName.");
 
-        _modulePrefix = _runtimeMode ? module.ModuleName + "__" : "";
+        _modulePrefix = _runtimeMode ? GeneratedNames.LambdaModuleTag(module.ModuleName) : "";
 
         foreach (var v in module.Variables) _globalNames.Add(v.Name);
         foreach (var f in module.Declarations) _globalNames.Add(f.Name);
@@ -332,12 +332,8 @@ internal sealed class LambdaMaterializer
         var syntheticParams = Enumerable.Range(0, lam.Params.Count)
             .Select(i => $"{GeneratedNames.ArgParamPrefix}{i}").ToList();
 
-        var bodyName = _runtimeMode
-            ? $"{GeneratedNames.LambdaPrefix}{_modulePrefix}{id}"
-            : $"{GeneratedNames.LambdaPrefix}{id}";
-        var makeName = _runtimeMode
-            ? $"{GeneratedNames.MakeLambdaPrefix}{_modulePrefix}{id}"
-            : $"{GeneratedNames.MakeLambdaPrefix}{id}";
+        var bodyName = GeneratedNames.LambdaName(id, _modulePrefix);
+        var makeName = GeneratedNames.MakeLambdaName(id, _modulePrefix);
         var ownerContext = _currentContext;
         var isExport = _runtimeMode;
 

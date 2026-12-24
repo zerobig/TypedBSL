@@ -413,7 +413,8 @@ internal sealed class InlineStructDesugarer
 
     private string GetOrCreateStructSetHelper(SourceSpan span)
     {
-        var helperName = $"{GeneratedNames.StructSet}{_currentContext.Suffix()}";
+        var helperName = GeneratedNames.WithContextSuffix(
+            GeneratedNames.StructSet, _currentContext.Suffix());
         if (_structSetContexts.Add(_currentContext))
             _newHelpers.Add(BuildStructSetHelper(helperName, span, _currentContext));
         return helperName;

@@ -658,7 +658,7 @@ public sealed class RecordMethodCallDesugarPass : IAstPass
                         if (c.Target is IdentifierExprAst id
                             && helpers.TryGetValue(id.Name, out var helper))
                         {
-                            var clientName = id.Name + ctx.Suffix();
+                            var clientName = GeneratedNames.WithContextSuffix(id.Name, ctx.Suffix());
                             register(helper, ctx, clientName);
                             return c with
                             {

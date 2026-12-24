@@ -966,6 +966,7 @@ Z = A И B ИЛИ C;        // (A И B) ИЛИ C
 | `name` | нет | Имя проекта (например, `zod-1c`). Из него — суффикс имён runtime-модулей: `__typedbsl_runtime_server_zod_1c`. Если не задано — берётся имя каталога проекта (см. «Runtime-модули») |
 | `metadata` | нет | Путь к выгрузке конфигурации 1С (каталог с `Configuration.xml`) относительно `typedbsl.json`. Если не задан — поиск walk-up от каталога манифеста |
 | `modules` | да | Список модулей проекта |
+| `tests` | нет | Сценарии тестов для `typedbsl test`: скрипты OneScript (`.os`) относительно `typedbsl.json` (см. «Тестирование: `typedbsl test`») |
 
 > Версии проекта в манифесте нет: это свойство конфигурации/релиза (живёт в
 > `Configuration.xml` или в теге VCS), а не формата файла — дублировать её
@@ -1113,6 +1114,60 @@ generated/
     Форма.bsl
 ```
 
+### Тестирование: `typedbsl test`
+
+Сгенерированный BSL можно прогнать в [OneScript](https://oscript.io) — без
+1С:Предприятия. Сценарии тестов перечисляются в поле `tests` манифеста:
+
+```json
+{
+    "version": 1,
+    "name": "skidki",
+    "modules": [
+        { "file": "Скидки.tbsl", "kind": "server-common", "name": "Скидки" }
+    ],
+    "tests": ["smoke.os"]
+}
+```
+
+```bsl
+// smoke.os — обычный скрипт OneScript; lib/ — сгенерированные модули
+#Использовать "./lib"
+
+Ожидалось = 100;
+Факт = Скидки.Скидка(2000);
+Если Факт <> Ожидалось Тогда
+    ВызватьИсключение "Скидка(2000) = " + Факт + ", ожидалось " + Ожидалось;
+КонецЕсли;
+```
+
+```bash
+typedbsl test --project typedbsl.json
+```
+
+Команда компилирует проект тем же конвейером, что и `--project`, раскладывает
+модули в `lib/<Модуль>.os` временного каталога, запускает сценарии через
+`oscript` и возвращает `0`, если все прошли (подробности и границы —
+[глава 13 руководства](docs/guide/architecture/13-testing.md), инструмент и
+общий лаунчер — [`tools/onescript`](tools/onescript/README.md), рабочий пример —
+[`examples/tests`](examples/tests/README.md)).
+
+Кейсы пишутся на TypedBSL (модуль `Тесты<...>.tbsl` с `Тесты.Набор` /
+`Тесты.Кейс`, утверждения `Утверждения.*` — фреймворк `src/TypedBsl.Testing`), а
+запускаются тем же `typedbsl test`. Полезные флаги:
+
+```bash
+typedbsl test --filter "Скидки"                     # кейсы одного набора
+typedbsl test --filter "Скидки/Мелкая сумма"        # один кейс
+typedbsl test --timeout 60                          # снять сценарий по таймауту
+typedbsl test --keep                                # оставить временный каталог прогона
+```
+
+В VS Code то же дерево доступно в панели **Testing** (Test Explorer): наборы и
+кейсы находятся по AST, прогон идёт через LSP-сервер
+(`typedbsl/tests/list` / `typedbsl/tests/run`) тем же `TestProjectRunner`; путь к
+`oscript`, если его нет в `PATH` — настройка расширения `typedbsl.oscriptPath`.
+
 ## Развёртывание в 1С
 
 Сгенерированные файлы добавляются в конфигурацию как обычные модули 1С.
@@ -1160,6 +1215,7 @@ Runtime-модули компилятор связывает автоматич�
 typedbsl [options] [input.tbsl]
 typedbsl --project typedbsl.json --out-dir <dir> [options]
 typedbsl --init [--project <dir|typedbsl.json>]
+typedbsl test [--project <dir|typedbsl.json>] [--strict] [--lint] [--keep]
 ```
 
 | Опция | Описание |
@@ -1168,6 +1224,7 @@ typedbsl --init [--project <dir|typedbsl.json>]
 | `--out-dir <dir>` | Project mode: директория вывода |
 | `--project <path>` | Project mode: путь к `typedbsl.json` (с `--init` — каталог или файл манифеста) |
 | `--init` | Создать/дополнить `typedbsl.json` по `*.tbsl`/`*.d.tbsl` в каталоге проекта |
+| `--keep` | `test`: не удалять временный каталог прогона (путь печатается в stderr) |
 | `--module-type <t>` | `server`, `client`, `server-common`, `client-common`, `form` |
 | `--no-directives` | Не эмитить `&НаКлиенте` / `&НаСервере` |
 | `--strict` | Несовместимые типы — ошибка (по умолчанию warning) |
@@ -1217,6 +1274,7 @@ folding, semantic tokens, diagnostics и **навигацию**:
 | Расширить выделение (Shift+Alt+→) | `textDocument/selectionRange` | по AST |
 | Inlay hints | `textDocument/inlayHint` | поля в `Новый Рекорд(…)`; выведенный тип неявных переменных — по настройке `typedbsl.inlayHints.variableTypes` (по умолчанию выключено) |
 | CodeLens «N использований» | `textDocument/codeLens` | клик открывает врезку References |
+| Панель Testing (Test Explorer) | `typedbsl/tests/list` / `typedbsl/tests/run` (кастомные) | наборы `Тесты<...>.tbsl` и их кейсы по AST; прогон — тот же `typedbsl test` (нужен `oscript`) |
 
 Inlay hints с типом неявной переменной (`X = 5` → `X: Число`) по умолчанию
 выключены: длинные generic-типы (`ТаблицаЗначений<УправлениеКонтактнойИнформацией…>`)
@@ -1249,7 +1307,7 @@ Inlay hints с типом неявной переменной (`X = 5` → `X: �
 
 ## Демо
 
-Три короткие записи работы расширения в VS Code (сценарии и как переснять —
+Четыре короткие записи работы расширения в VS Code (сценарии и как переснять —
 [`docs/demo/README.md`](docs/demo/README.md)):
 
 ### `ТаблицаЗначений<Record>`: схема, completion, ошибка типа
@@ -1274,6 +1332,14 @@ Inlay hints с типом неявной переменной (`X = 5` → `X: �
 переименовывает в обоих модулях, `Shift+F12` собирает вызовы из `Report.tbsl`
 и объявление в `Types.tbsl`.
 
+### Test Explorer: дерево кейсов, прогон и вердикты
+
+![Test Explorer: дерево кейсов, прогон и вердикты](docs/demo/04-test-explorer.gif)
+
+Панель **Testing** строит дерево «набор → кейсы» по `Тесты.Набор(...)` /
+`Тесты.Кейс(...)`, запускает набор через `typedbsl test` и показывает вывод
+раннера в Test Results: два кейса прошли, третий — нет (с текстом утверждения).
+
 ## Документация
 
 - [Руководство](docs/guide/README.md) — для 1С-разработчика: архитектурные приёмы
@@ -1284,6 +1350,10 @@ Inlay hints с типом неявной переменной (`X = 5` → `X: �
 - [Backlog](docs/backlog.md) — план развития
 - [Ограничения](docs/limitations.md) — что не поддерживается и почему
 - [Примеры](examples/) — рабочий пример с Records, generics, лямбдами
+  (`examples/src` — код и его проект `typedbsl.json`, `examples/tests` — тесты
+  примеров в OneScript: наборы кейсов и фикстуры)
+- [Прогон в OneScript](tools/onescript/README.md) — общий инструмент тестов:
+  `run.ps1`, лаунчер `smoke.os`, устройство `typedbsl test`
 - [Демо](docs/demo/README.md) — сценарии GIF и как их переснять (`npm run demo:record`)
 - [Release notes](docs/release-notes/) — изменения по версиям
 

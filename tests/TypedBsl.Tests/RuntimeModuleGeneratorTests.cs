@@ -81,6 +81,30 @@ public class RuntimeModuleGeneratorTests
     // ───────────── Server runtime ─────────────
 
     [Fact]
+    public void Dispatcher_Call_Without_Lambdas_Still_Generates_Server_Runtime()
+    {
+        // Лямбд в проекте нет, а вызов диспетчера есть: функциональное значение
+        // пришло извне (например, из тестового фреймворка или отдельно
+        // скомпилированной библиотеки). Ссылка на runtime-модуль должна
+        // разрешаться, иначе сгенерированный BSL просто не запустится.
+        var ast = Finalize("""
+        Функция Применить(Ф: (Число) => Число): Число Экспорт
+            Возврат Ф(1);
+        КонецФункции
+        """, "A", ModuleKind.ServerCommon);
+
+        var runtimes = RuntimeModuleGenerator.Generate(
+            new[] { Info("A", ModuleKind.ServerCommon) },
+            new Dictionary<string, ModuleAst> { ["A"] = ast });
+
+        Assert.Single(runtimes);
+        var code = N(new BslCodeGenerator().Generate(runtimes[0].Ast, emitDirectives: false).Code);
+        Assert.Contains("Функция __typedbsl_invoke_1(", code);
+        Assert.Contains("__mod = __lambda.Module;", code);
+        Assert.Contains("Неизвестная лямбда: %1.%2.", code);
+    }
+
+    [Fact]
     public void Single_Server_Lambda_Generates_Server_Runtime()
     {
         var ast = Finalize("""

@@ -32,6 +32,7 @@ dotnet test  -c Debug          # тесты (~840 тестов, 2 проекта
 |---|---|
 | `src/TypedBsl.Compiler` | Ядро: парсинг → семантика → lowering → кодогенерация. |
 | `src/TypedBsl.Cli` | CLI `typedbsl` (single-file и project-режимы). |
+| `src/TypedBsl.Testing` | Тестовый фреймворк TypedBSL (`Утверждения.tbsl`, `Тесты.tbsl` — вшиты ресурсами) и общий прогон: `TestProjectRunner`, `TestDiscovery`, `TestOutputParser`, `OneScriptTestLayout`, `OscriptLocator`. Им пользуются `typedbsl test` (CLI) и LSP-сервер (Test Explorer в VS Code). |
 | `src/TypedBsl.LanguageServer` | LSP-сервер (diagnostics, completion, hover, signature help, folding). |
 | `src/TypedBsl.Playground` | WASM-демо (Blazor). |
 | `tests/TypedBsl.Tests` | Тесты компилятора (юнит + pipeline). |

@@ -17,9 +17,12 @@ public sealed class ProjectPipeline
 {
     /// <param name="timings">P3-19: замеры времени по фазам и проходам
     /// (<c>null</c> — не мерить).</param>
+    /// <param name="sourceModules">Модули, переданные текстом (см.
+    /// <see cref="SourceModule"/>): компилируются вместе с модулями манифеста.
+    /// Так <c>typedbsl test</c> подключает тестовый фреймворк TypedBsl.Testing.</param>
     public ProjectPipelineResult Run(
         string manifestPath, bool isStrict = false, bool lint = false,
-        PipelineTimings? timings = null)
+        PipelineTimings? timings = null, IReadOnlyList<SourceModule>? sourceModules = null)
     {
         var fullManifestPath = Path.GetFullPath(manifestPath);
         var manifestDir = Path.GetDirectoryName(fullManifestPath)
@@ -35,7 +38,7 @@ public sealed class ProjectPipeline
                     DiagnosticSeverity.Error),
             });
 
-        var ctx = new ProjectContext(isStrict, manifestDir);
+        var ctx = new ProjectContext(isStrict, manifestDir, sourceModules);
         var allDiags = new List<Diagnostic>();
 
         // Замер этапа: null-timings — просто вызов (без Stopwatch и аллокаций).
@@ -73,8 +76,10 @@ public sealed class ProjectPipeline
         {
             // Lint — про корректность тел; у external-декларации тел нет по
             // определению, поэтому её не линтим (иначе: «объявляет возврат, но
-            // в теле нет 'Возврат'» на каждой сигнатуре).
-            var (finalAst, comments, moduleDiags) = ProcessModule(m, ctx, lint && !m.External, timings);
+            // в теле нет 'Возврат'» на каждой сигнатуре). Модули, переданные
+            // текстом (тестовый фреймворк), тоже не линтуются — см. ModuleInfo.Lint.
+            var (finalAst, comments, moduleDiags) =
+                ProcessModule(m, ctx, lint && !m.External && m.Lint, timings);
             allDiags.AddRange(moduleDiags);
             if (HasErrors(moduleDiags))
                 return new ProjectPipelineResult(Array.Empty<CompiledModule>(), allDiags);
@@ -140,12 +145,8 @@ public sealed class ProjectPipeline
     /// <see cref="ProjectContext.ServerRuntimeModule"/>). <c>null</c> — у модуля
     /// локальный диспетчер (single-file-режим и модули форм).
     /// </summary>
-    private static string? DispatcherFor(ModuleKind kind, ProjectContext project) => kind switch
-    {
-        ModuleKind.ServerCommon => project.ServerRuntimeModule,
-        ModuleKind.ClientCommon => project.ClientRuntimeModule,
-        _ => null,
-    };
+    private static string? DispatcherFor(ModuleKind kind, ProjectContext project)
+        => project.DispatcherModuleName(kind);
 
     private static (ModuleAst Final, CommentAttachments Comments, IReadOnlyList<Diagnostic> Diags)
         ProcessModule(ModuleInfo module, ProjectContext project, bool lint, PipelineTimings? timings)

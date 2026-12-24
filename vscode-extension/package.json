@@ -21,6 +21,10 @@
     "Programming Languages"
   ],
   "main": "./out/extension.js",
+  "activationEvents": [
+    "onLanguage:typedbsl",
+    "workspaceContains:**/typedbsl.json"
+  ],
   "contributes": {
     "configuration": {
       "title": "TypedBSL",
@@ -39,6 +43,11 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "Проверки корректности (`--lint` в CLI): функция без типа возврата, объявленный возврат без `Возврат`, недостижимый код, пустой `Исключение`, сравнение с самим собой, bsldoc у экспортных методов и методов `Рекорд`ов и др. — всего 33 правила. По умолчанию включено: линтер считается вторым заходом в отдельном потоке, поверх уже показанных диагностик синтаксиса и типов, поэтому их появление не задерживает."
+        },
+        "typedbsl.oscriptPath": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Путь к `oscript` (OneScript 2.x) для запуска тестов в панели Testing. Пусто — поиск в `PATH` (как у `typedbsl test`)."
         }
       }
     },

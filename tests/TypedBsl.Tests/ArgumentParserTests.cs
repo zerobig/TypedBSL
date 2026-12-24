@@ -119,6 +119,73 @@ public class ArgumentParserTests
     }
 
     [Fact]
+    public void Test_Subcommand_Is_Parsed()
+    {
+        var r = ArgumentParser.Parse(new[] { "test" });
+        Assert.Null(r.Error);
+        Assert.True(r.Test);
+        Assert.Null(r.SourcePath);
+        Assert.False(r.Keep);
+    }
+
+    [Fact]
+    public void Test_Subcommand_Takes_Project_And_Keep()
+    {
+        var r = ArgumentParser.Parse(new[] { "test", "--project", "typedbsl.json", "--keep" });
+        Assert.Null(r.Error);
+        Assert.True(r.Test);
+        Assert.True(r.Keep);
+        Assert.Equal("typedbsl.json", r.ProjectPath);
+    }
+
+    [Fact]
+    public void Test_Subcommand_Takes_Filter_And_Timeout()
+    {
+        var r = ArgumentParser.Parse(new[]
+        {
+            "test", "--filter", "Арифметика/Сложение", "--timeout", "15",
+        });
+        Assert.Null(r.Error);
+        Assert.Equal("Арифметика/Сложение", r.TestFilter);
+        Assert.Equal(15, r.TimeoutSeconds);
+    }
+
+    [Fact]
+    public void Test_Timeout_Rejects_Non_Positive_Value()
+    {
+        var r = ArgumentParser.Parse(new[] { "test", "--timeout", "0" });
+        Assert.NotNull(r.Error);
+        Assert.Contains("--timeout", r.Error);
+    }
+
+    [Fact]
+    public void Test_Subcommand_Is_Case_Insensitive()
+    {
+        var r = ArgumentParser.Parse(new[] { "TEST" });
+        Assert.Null(r.Error);
+        Assert.True(r.Test);
+    }
+
+    [Fact]
+    public void File_Named_Test_Is_Source_Not_Subcommand()
+    {
+        // Подкоманда — только первый аргумент, ровно "test": файл test.tbsl
+        // остаётся исходником, а `--test` не флаг вовсе.
+        var r = ArgumentParser.Parse(new[] { "test.tbsl" });
+        Assert.Null(r.Error);
+        Assert.False(r.Test);
+        Assert.Equal("test.tbsl", r.SourcePath);
+    }
+
+    [Fact]
+    public void Test_Is_False_By_Default()
+    {
+        var r = ArgumentParser.Parse(new[] { "f.tbsl" });
+        Assert.False(r.Test);
+        Assert.False(r.Keep);
+    }
+
+    [Fact]
     public void Init_Is_False_By_Default()
     {
         var r = ArgumentParser.Parse(new[] { "f.tbsl" });

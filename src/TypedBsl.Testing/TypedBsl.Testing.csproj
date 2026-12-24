@@ -1,0 +1,25 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>TypedBsl.Testing</RootNamespace>
+    <AssemblyName>TypedBsl.Testing</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\TypedBsl.Compiler\TypedBsl.Compiler.csproj" />
+  </ItemGroup>
+
+  <!-- Тестовый фреймворк TypedBsl.Testing: исходники на TypedBSL вшиваются в сборку,
+       чтобы `typedbsl test` и LSP-сервер (Test Explorer) компилировали их тем же
+       конвейером, что и проект: версия фреймворка всегда совпадает с версией
+       кодогенерации, а функциональные значения кейсов и раннера живут в одном
+       диспетчере лямбд. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Утверждения.tbsl" LogicalName="TypedBsl.Testing.Утверждения.tbsl" />
+    <EmbeddedResource Include="Тесты.tbsl" LogicalName="TypedBsl.Testing.Тесты.tbsl" />
+  </ItemGroup>
+
+</Project>

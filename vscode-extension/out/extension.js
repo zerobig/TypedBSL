@@ -39,6 +39,7 @@ const path = __importStar(require("path"));
 const vscode = __importStar(require("vscode"));
 const node_1 = require("vscode-languageclient/node");
 const bsldocTemplate_1 = require("./bsldocTemplate");
+const testExplorer_1 = require("./testExplorer");
 let client;
 /// Целевая платформа vsce (совпадает с папками в bin/ и --target в vsce package).
 function platformTarget() {
@@ -84,6 +85,13 @@ function lintEnabled() {
         .getConfiguration('typedbsl')
         .get('lint', true);
 }
+/// Настройка `typedbsl.oscriptPath`: путь к `oscript` для прогона тестов из
+/// Test Explorer. Пусто — поиск в PATH (как у `typedbsl test`).
+function oscriptPath() {
+    return vscode.workspace
+        .getConfiguration('typedbsl')
+        .get('oscriptPath', '');
+}
 function activate(context) {
     // Self-contained сервер: бинарник лежит в bin/<rid>/, .NET Runtime не требуется.
     const serverOptions = {
@@ -99,6 +107,7 @@ function activate(context) {
             inlayHints: { variableTypes: inlayVariableTypes() },
             strict: strictTypeChecks(),
             lint: lintEnabled(),
+            oscriptPath: oscriptPath(),
         }),
         synchronize: {
         // Диагностики/hover/completion — через LSP-запросы, не через
@@ -123,7 +132,8 @@ function activate(context) {
     context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((e) => {
         if (!e.affectsConfiguration('typedbsl.inlayHints.variableTypes')
             && !e.affectsConfiguration('typedbsl.strict')
-            && !e.affectsConfiguration('typedbsl.lint'))
+            && !e.affectsConfiguration('typedbsl.lint')
+            && !e.affectsConfiguration('typedbsl.oscriptPath'))
             return;
         client?.sendNotification('workspace/didChangeConfiguration', {
             settings: {
@@ -131,15 +141,20 @@ function activate(context) {
                     inlayHints: { variableTypes: inlayVariableTypes() },
                     strict: strictTypeChecks(),
                     lint: lintEnabled(),
+                    oscriptPath: oscriptPath(),
                 },
             },
         }).catch(() => {
             // Сервер ещё не запущен — значение применится при старте.
         });
     }));
+    // Test Explorer (панель Testing): дерево наборов и кейсов строится по
+    // запросу typedbsl/tests/list, прогон идёт через typedbsl/tests/run —
+    // тем же конвейером, что и `typedbsl test`.
+    const testExplorer = (0, testExplorer_1.registerTestExplorer)(context, () => client);
     // Не await: activate() не может быть async. LanguageClient сам
     // делает handshake, hover/completion ждут готовности.
-    client.start();
+    void client.start().then(() => testExplorer.refresh());
 }
 // ───────────── Команда «вставить шаблон bsldoc» (std453) ─────────────
 /// Команда `typedbsl.insertBsldoc`: вставить над объявлением метода шаблон

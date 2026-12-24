@@ -1,7 +1,11 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
+  <!-- TypedBsl.Testing: тестовый фреймворк (исходники .tbsl вшиты ресурсами) и
+       общий раннер прогона — им пользуются и `typedbsl test`, и LSP-сервер
+       (Test Explorer в VS Code). -->
   <ItemGroup>
     <ProjectReference Include="..\TypedBsl.Compiler\TypedBsl.Compiler.csproj" />
+    <ProjectReference Include="..\TypedBsl.Testing\TypedBsl.Testing.csproj" />
   </ItemGroup>
 
   <PropertyGroup>

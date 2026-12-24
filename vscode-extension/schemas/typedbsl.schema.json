@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://raw.githubusercontent.com/zerobig/TypedBSL/main/vscode-extension/schemas/typedbsl.schema.json",
   "title": "Манифест проекта TypedBSL (typedbsl.json)",
-  "description": "Манифест проекта TypedBSL (typedbsl.json в корне проекта): список модулей, путь к выгрузке конфигурации 1С и версия формата. Создаётся командой 'typedbsl --init', правится руками; LSP-сервер перечитывает файл при изменении. Набор полей соответствует ProjectManifest/ModuleEntry — расхождение ловит тест ProjectManifestSchemaTests.",
+  "description": "Манифест проекта TypedBSL (typedbsl.json в корне проекта): список модулей, сценарии тестов, путь к выгрузке конфигурации 1С и версия формата. Создаётся командой 'typedbsl --init', правится руками; LSP-сервер перечитывает файл при изменении. Набор полей соответствует ProjectManifest/ModuleEntry — расхождение ловит тест ProjectManifestSchemaTests.",
   "type": "object",
   "additionalProperties": false,
   "required": ["modules"],
@@ -35,6 +35,17 @@
       "default": [],
       "markdownDescription": "Модули проекта. Импортов в языке нет: все модули видны друг другу по имени (`Модуль.Ф(...)`), поэтому имена модулей уникальны (без учёта регистра).",
       "items": { "$ref": "#/definitions/module" }
+    },
+    "tests": {
+      "type": "array",
+      "default": [],
+      "markdownDescription": "Сценарии тестов для команды `typedbsl test`: скрипты OneScript (`.os`) относительно каталога `typedbsl.json`. Команда компилирует проект, раскладывает модули как библиотеку OneScript (`lib/<Модуль>.os`) и запускает сценарии (в сценарии — `#Использовать \"./lib\"`): сценарий пройден, если вернул код 0. В обычной компиляции (`--project`) поле не участвует. Пример — `examples/tests/typedbsl.json`.",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "markdownDescription": "Путь к сценарию `.os` относительно каталога `typedbsl.json`. Файл должен существовать и иметь расширение `.os`; имена файлов сценариев должны различаться — в рабочем каталоге прогона они лежат плоско, рядом с `lib`."
+      },
+      "examples": [["smoke.os", "tests/smoke.os", "../../tools/onescript/smoke.os"]]
     }
   },
   "definitions": {

@@ -23,9 +23,13 @@ namespace TypedBsl.Compiler.Compilation.Project;
 ///       ВызватьИсключение СтрШаблон("Неизвестная лямбда: %1.%2", __mod, __lambda.Name);
 ///   КонецФункции
 ///
-/// Генерируется только если есть хоть одна лямбда соответствующего контекста;
-/// арности — из лямбд (их число аргументов) и из вызовов диспетчера в готовых
-/// AST модулей (включая runtime-хелперы интринсиков).
+/// Генерируется, если есть хоть одна лямбда соответствующего контекста или
+/// хотя бы один вызов диспетчера в готовых AST модулей (включая runtime-хелперы
+/// интринсиков): вызов <c>__typedbsl_invoke_&lt;N&gt;</c> без модуля — висячая
+/// ссылка, а функциональное значение может прийти извне (отдельно
+/// скомпилированная библиотека, тестовый фреймворк). Пустая таблица диспетчера
+/// честно отвечает «Неизвестная лямбда». Арности — из лямбд (их число
+/// аргументов) и из вызовов.
 ///
 /// Имя модуля — с суффиксом проекта (<paramref name="projectSuffix"/>):
 /// <c>__typedbsl_runtime_server_zod_1c</c>. Так диспетчеры двух отдельно
@@ -65,14 +69,16 @@ public static class RuntimeModuleGenerator
         }
 
         var result = new List<RuntimeModuleAst>();
-        if (serverLambdas.Count > 0)
+        // Лямбд может не быть, а вызовы диспетчера — быть: ссылка на модуль
+        // должна разрешаться (см. шапку класса).
+        if (serverLambdas.Count > 0 || serverArities.Count > 0)
         {
             var name = GeneratedNames.ServerRuntimeModule(projectSuffix);
             var ast = BuildDispatcherModule(name, MethodContext.Server,
                 serverLambdas, serverArities);
             result.Add(new RuntimeModuleAst(name, ModuleKind.ServerCommon, ast));
         }
-        if (clientLambdas.Count > 0)
+        if (clientLambdas.Count > 0 || clientArities.Count > 0)
         {
             var name = GeneratedNames.ClientRuntimeModule(projectSuffix);
             var ast = BuildDispatcherModule(name, MethodContext.Client,
@@ -168,7 +174,8 @@ public static class RuntimeModuleGenerator
         var dispatchers = new List<FuncDeclAst>();
         foreach (var arity in arities.OrderBy(a => a))
             dispatchers.Add(DispatcherAstBuilder.Build(
-                span, GeneratedNames.InvokeName(arity), ctx, arity, entries, isExport: true));
+                span, GeneratedNames.InvokeName(arity), ctx, arity, entries,
+                isExport: true, runtimeStyle: true));
 
         return new ModuleAst(
             span,

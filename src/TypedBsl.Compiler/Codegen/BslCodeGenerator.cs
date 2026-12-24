@@ -1,4 +1,5 @@
-﻿using System.Text;
+﻿using System.Globalization;
+using System.Text;
 using TypedBsl.Compiler.Ast;
 using TypedBsl.Compiler.Semantics;
 using TypedBsl.Compiler.Semantics.Analysis;
@@ -793,13 +794,27 @@ public sealed class BslCodeGenerator
 
     private string EmitLiteral(LiteralExprAst lit) => lit.Kind switch
     {
-        LiteralKind.Number => lit.Value?.ToString() ?? "0",
+        LiteralKind.Number => FormatNumber(lit.Value),
         LiteralKind.String => lit.Value?.ToString() ?? "\"\"",
         LiteralKind.Boolean => lit.Value is true ? "Истина" : "Ложь",
         LiteralKind.Undefined => "Неопределено",
         LiteralKind.Null => "NULL",
         LiteralKind.Date => lit.Value?.ToString() ?? "''",
         _ => "Неопределено",
+    };
+
+    /// <summary>
+    /// Числовой литерал в BSL — всегда с точкой и без культуры: разделитель
+    /// дробной части зависит от локали машины, где идёт компиляция, а BSL
+    /// (и 1С, и OneScript) понимает только точку — запятая там разделитель
+    /// аргументов. Найдено прогоном сгенерированного BSL в OneScript
+    /// (<c>0.05</c> в ru-RU печаталось как <c>0,05</c>).
+    /// </summary>
+    private static string FormatNumber(object? value) => value switch
+    {
+        null => "0",
+        double d => d.ToString(CultureInfo.InvariantCulture),
+        _ => Convert.ToString(value, CultureInfo.InvariantCulture) ?? "0",
     };
 
     private string EmitBinary(BinaryExprAst b, Dictionary<string, string>? r)

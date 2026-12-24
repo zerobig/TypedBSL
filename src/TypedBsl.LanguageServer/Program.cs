@@ -66,7 +66,10 @@ var server = await LanguageServer.From(options =>
         .WithHandler<CallHierarchyHandler>()
         .WithHandler<SelectionRangeHandler>()
         .WithHandler<InlayHintsHandler>()
-        .WithHandler<CodeLensHandler>();
+        .WithHandler<CodeLensHandler>()
+        // Test Explorer VS Code: кастомные запросы typedbsl/tests/list и /run.
+        .WithHandler<TestsListHandler>()
+        .WithHandler<TestsRunHandler>();
 });
 
 await server.WaitForExit;

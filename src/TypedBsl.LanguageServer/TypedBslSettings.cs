@@ -14,6 +14,7 @@ public sealed class TypedBslSettings
     private volatile bool _inlayHintsVariableTypes;
     private volatile bool _strict = true;
     private volatile bool _lint = true;
+    private volatile string? _oscriptPath;
 
     /// <summary>
     /// Inlay hint с выведенным типом неявной переменной (<c>X = 5</c> →
@@ -55,6 +56,16 @@ public sealed class TypedBslSettings
             _lint = value;
             LintChanged?.Invoke();
         }
+    }
+
+    /// <summary>
+    /// Путь к <c>oscript</c> (<c>typedbsl.oscriptPath</c>) для прогона тестов из
+    /// Test Explorer. <c>null</c> — искать в <c>PATH</c> (как <c>typedbsl test</c>).
+    /// </summary>
+    public string? OscriptPath
+    {
+        get => _oscriptPath;
+        set => _oscriptPath = string.IsNullOrWhiteSpace(value) ? null : value;
     }
 
     /// <summary>
@@ -102,5 +113,8 @@ public sealed class TypedBslSettings
         var lint = section["lint"];
         if (lint is not null && lint.Type == JTokenType.Boolean)
             Lint = lint.Value<bool>();
+        var oscriptPath = section["oscriptPath"];
+        if (oscriptPath is not null && oscriptPath.Type == JTokenType.String)
+            OscriptPath = oscriptPath.Value<string>();
     }
 }

@@ -759,4 +759,60 @@ public class ProjectPipelineTests
         var result = new ProjectPipeline().Run(p.ManifestPath);
         Assert.False(result.HasErrors, string.Join("; ", result.Diagnostics));
     }
+
+    // ───────────── P5-33: модули, переданные текстом (тестовый фреймворк) ─────────────
+
+    [Fact]
+    public void Source_Modules_Are_Compiled_With_Project()
+    {
+        using var p = new TempProject("""
+        { "version": 1, "modules": [
+            { "file": "A.tbsl", "name": "A" }
+        ] }
+        """);
+        p.Write("A.tbsl", """
+        Функция Тест(): Число Экспорт
+            Возврат Б.Удвоить(2);
+        КонецФункции
+        """);
+
+        // Б — не файл манифеста, а модуль «из памяти» (так CLI подключает
+        // Утверждения/Тесты): для остальной компиляции он обычный модуль проекта.
+        var result = new ProjectPipeline().Run(p.ManifestPath, sourceModules:
+        [
+            new SourceModule("Б", ModuleKind.ServerCommon, """
+                Функция Удвоить(X: Число): Число Экспорт
+                    Возврат X * 2;
+                КонецФункции
+                """),
+        ]);
+
+        Assert.False(result.HasErrors, string.Join("; ", result.Diagnostics));
+        Assert.Contains(result.Modules, m => m.Name == "Б");
+        var a = result.Modules.Single(m => m.Name == "A");
+        Assert.Contains("Возврат Б.Удвоить(2);", a.Code);
+    }
+
+    [Fact]
+    public void Source_Module_Duplicate_Name_Is_Error()
+    {
+        using var p = new TempProject("""
+        { "version": 1, "modules": [
+            { "file": "A.tbsl", "name": "A" }
+        ] }
+        """);
+        p.Write("A.tbsl", """
+        Функция Удвоить(X: Число): Число Экспорт
+            Возврат X * 2;
+        КонецФункции
+        """);
+
+        var result = new ProjectPipeline().Run(p.ManifestPath, sourceModules:
+        [
+            new SourceModule("A", ModuleKind.ServerCommon, "Функция Другое(): Число Экспорт Возврат 1; КонецФункции"),
+        ]);
+
+        Assert.True(result.HasErrors);
+        Assert.Contains("Имя модуля 'A' уже занято", string.Join("; ", result.Diagnostics));
+    }
 }

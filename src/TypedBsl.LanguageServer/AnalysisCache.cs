@@ -57,6 +57,7 @@ public sealed class AnalysisCache
             doc.Ast,
             strict: _strict?.Invoke() ?? false,
             project: project,
+            dispatcherModuleName: DispatcherFor(uri, project),
             knownPlatformNames: _knownNames);
         sw.Stop();
         _cache[uri] = new Entry(doc.Version, provider);
@@ -86,6 +87,7 @@ public sealed class AnalysisCache
             doc.Ast,
             strict: _strict?.Invoke() ?? false,
             project: project,
+            dispatcherModuleName: DispatcherFor(uri, project),
             knownPlatformNames: _knownNames,
             lint: true,
             sourceText: doc.Source);
@@ -101,6 +103,26 @@ public sealed class AnalysisCache
         _lintCache.AddOrUpdate(uri, entry,
             (_, existing) => existing.Version > doc.Version ? existing : entry);
         return diagnostics;
+    }
+
+    /// <summary>
+    /// Runtime-модуль-диспетчер модуля, открытого в редакторе: тот же, что у
+    /// компиляции проекта (<see cref="ProjectContext.DispatcherModuleName"/>).
+    /// Без него анализ считал бы модуль single-file'ом и ругался на межмодульные
+    /// функции высшего порядка (лямбда-аргумент в функцию другого модуля),
+    /// которые проект компилирует штатно.
+    /// </summary>
+    private static string? DispatcherFor(Uri uri, ProjectContext? project)
+    {
+        if (project is null) return null;
+        var fullPath = Path.GetFullPath(uri.LocalPath);
+        foreach (var module in project.Modules)
+        {
+            if (string.Equals(Path.GetFullPath(module.FilePath), fullPath,
+                StringComparison.OrdinalIgnoreCase))
+                return project.DispatcherModuleName(module.Kind);
+        }
+        return null;
     }
 
     public void Invalidate(Uri uri)

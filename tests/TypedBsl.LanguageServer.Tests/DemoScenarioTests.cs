@@ -319,4 +319,32 @@ public class DemoScenarioTests
         Assert.Equal(2, locations.Count(l =>
             Path.GetFileName(l.Uri.ToUri().LocalPath) == "Report.tbsl"));
     }
+
+    // ───────────── Сценарий 4: Test Explorer ─────────────
+
+    /// <summary>
+    /// Набор в редакторе чист: <c>Тесты.Набор/Кейс</c> и <c>Утверждения.Равно</c>
+    /// резолвятся модулями фреймворка, которые загрузчик проекта подключает к
+    /// проекту с наборами (как <c>typedbsl test</c>). Без них каждая строка
+    /// набора была бы красной — и «Go to test» из дерева вело бы в файл с
+    /// ошибками.
+    /// </summary>
+    [Fact]
+    public void Scenario4_Suite_Resolves_Framework_Modules()
+    {
+        var h = OpenDemo(Path.Combine("04-test-explorer", "ТестыСкидки.tbsl"));
+        var project = h.Loader.GetProject(h.Uri);
+        Assert.NotNull(project);
+        Assert.Contains(project!.Modules, m => m.Name == "Тесты");
+        Assert.Contains(project.Modules, m => m.Name == "Утверждения");
+        Assert.Empty(Diagnostics(h));
+    }
+
+    /// <summary>Модуль под тестом — обычный модуль проекта: ошибок нет и у него.</summary>
+    [Fact]
+    public void Scenario4_Module_Under_Test_Has_No_Diagnostics()
+    {
+        var h = OpenDemo(Path.Combine("04-test-explorer", "Скидки.tbsl"));
+        Assert.Empty(Diagnostics(h));
+    }
 }

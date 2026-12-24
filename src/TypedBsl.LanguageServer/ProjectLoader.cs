@@ -1,6 +1,8 @@
-﻿using TypedBsl.Compiler.Compilation.Project;
+﻿using TypedBsl.Compiler.Compilation;
+using TypedBsl.Compiler.Compilation.Project;
 using TypedBsl.Compiler.Semantics.Types;
 using TypedBsl.Compiler.Semantics.Analysis;
+using TypedBsl.Testing;
 
 namespace TypedBsl.LanguageServer;
 
@@ -261,7 +263,7 @@ public sealed class ProjectLoader
         // холодный старт LSP после семантического анализа.
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var manifestDir = Path.GetDirectoryName(manifestPath)!;
-        var ctx = new ProjectContext(isStrict: _strict, manifestDir);
+        var ctx = new ProjectContext(isStrict: _strict, manifestDir, TestingProjectModules(manifestPath));
         new LoadProjectPass().Run(ctx);
         new LoadMetadataPass().Run(ctx);
         new BuildProjectSymbolsPass().Run(ctx);
@@ -270,5 +272,37 @@ public sealed class ProjectLoader
         LspLog.Stage("ProjectLoader", "загрузка проекта", sw.ElapsedMilliseconds,
             $"модулей: {ctx.Modules.Count}, метаданные: {ctx.MetadataDirectory ?? "—"}");
         return ctx;
+    }
+
+    /// <summary>
+    /// Модули тестового фреймворка для редактора: в проекте с наборами
+    /// (<c>Тесты&lt;...&gt;</c> в манифесте или поле <c>tests</c>) анализ без них
+    /// ругался бы на каждой строке набора — «Тесты» и «Утверждения» не найдены,
+    /// хотя <c>typedbsl test</c> и Test Explorer компилируют проект вместе с
+    /// фреймворком (см. <see cref="TestingFramework"/>).
+    /// Собственные модули проекта с теми же именами приоритетнее: фреймворк —
+    /// то, чего в проекте нет.
+    /// </summary>
+    private static IReadOnlyList<SourceModule>? TestingProjectModules(string manifestPath)
+    {
+        ProjectManifest manifest;
+        try
+        {
+            manifest = ProjectManifest.Load(manifestPath);
+        }
+        catch
+        {
+            // Битый манифест — не забота загрузчика: ошибку покажет LoadProjectPass.
+            return null;
+        }
+
+        var hasSuites = manifest.Tests is { Count: > 0 }
+            || manifest.Modules.Any(m => TestDiscovery.IsSuiteModule(m.Name));
+        if (!hasSuites) return null;
+
+        return TestingFramework.SourceModules()
+            .Where(fw => !manifest.Modules.Any(m =>
+                string.Equals(m.Name, fw.Name, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
     }
 }

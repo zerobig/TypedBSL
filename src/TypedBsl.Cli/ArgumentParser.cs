@@ -18,6 +18,12 @@ public static class ArgumentParser
 {
     public static ParsedArgs Parse(string[] args)
     {
+        // `typedbsl test …` — подкоманда прогона тестов: первый аргумент ровно
+        // "test". Остальные флаги разбираются как обычно (--project, --strict…).
+        var test = args.Length > 0
+            && string.Equals(args[0], "test", StringComparison.OrdinalIgnoreCase);
+        var start = test ? 1 : 0;
+
         string? sourcePath = null;
         string? outputPath = null;
         string? projectPath = null;
@@ -34,10 +40,13 @@ public static class ArgumentParser
         var showHelp = false;
         var init = false;
         var showTimings = false;
+        var keep = false;
+        string? testFilter = null;
+        int? timeoutSeconds = null;
         var moduleKind = ModuleKind.Server;
         var warnings = new List<string>();
 
-        for (int i = 0; i < args.Length; i++)
+        for (int i = start; i < args.Length; i++)
         {
             var arg = args[i];
             string? inlineValue = null;
@@ -129,6 +138,25 @@ public static class ArgumentParser
                     init = true;
                     break;
 
+                case "--keep":
+                    RejectInlineValue(inlineValue, "--keep", warnings);
+                    keep = true;
+                    break;
+
+                case "--filter":
+                    if (!TryTakeValue(args, ref i, inlineValue, out var filter, out var ferr))
+                        return Fail(ferr);
+                    testFilter = filter;
+                    break;
+
+                case "--timeout":
+                    if (!TryTakeValue(args, ref i, inlineValue, out var timeout, out var terr))
+                        return Fail(terr);
+                    if (!int.TryParse(timeout, out var seconds) || seconds <= 0)
+                        return Fail($"Неверное значение --timeout '{timeout}': ожидается целое число секунд > 0.");
+                    timeoutSeconds = seconds;
+                    break;
+
                 case "--timings":
                     RejectInlineValue(inlineValue, "--timings", warnings);
                     showTimings = true;
@@ -165,7 +193,7 @@ public static class ArgumentParser
             sourcePath, outputPath, projectPath, outputDir, genExternInput,
             showTree, showTokens, diagnosticsOnly, force, strict, lint,
             noDirectives, moduleKind, showVersion, showHelp,
-            warnings, null, init, showTimings);
+            warnings, null, init, showTimings, test, keep, testFilter, timeoutSeconds);
     }
 
     public static string Version

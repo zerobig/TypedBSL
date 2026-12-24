@@ -111,6 +111,18 @@ public class ProjectManifestSchemaTests
     }
 
     [Fact]
+    public void Schema_Tests_Is_Array_Of_NonEmpty_Strings()
+    {
+        var tests = Schema()["properties"]!.AsObject()["tests"]!.AsObject();
+
+        Assert.Equal("array", tests["type"]!.GetValue<string>());
+        var items = tests["items"]!.AsObject();
+        Assert.Equal("string", items["type"]!.GetValue<string>());
+        Assert.Equal(1, items["minLength"]!.GetValue<int>());
+        Assert.False(string.IsNullOrWhiteSpace(items["markdownDescription"]?.GetValue<string>()));
+    }
+
+    [Fact]
     public void Schema_Documents_Every_Field()
     {
         foreach (var properties in new[]
@@ -162,7 +174,7 @@ public class ProjectManifestSchemaTests
         var kinds = Strings(moduleSchema["properties"]!.AsObject()["kind"]!.AsObject()["enum"]);
 
         var example = JsonNode.Parse(
-            File.ReadAllText(Path.Combine(RepoRoot(), "examples", "typedbsl.json")))!.AsObject();
+            File.ReadAllText(Path.Combine(RepoRoot(), "examples", "src", "typedbsl.json")))!.AsObject();
 
         foreach (var (name, value) in example)
         {

@@ -1,9 +1,9 @@
 # Демо: сценарии для GIF
 
-Набор сценариев записи гифок для README (пункт **P3-18** в `docs/backlog.md`).
+Набор сценариев записи гифок для README (пункты **P3-18**, **P5-41** в `docs/backlog.md`).
 Цель — показать то, чего нет ни в одном редакторе 1С без типизации: вывод типов
-в completion/hover, диагностику до запуска, исчерпывающий pattern matching и
-рефакторинг через границу модуля.
+в completion/hover, диагностику до запуска, исчерпывающий pattern matching,
+рефакторинг через границу модуля и прогон тестов из Test Explorer.
 
 Рядом лежат готовые файлы-заготовки: их открывают в VS Code с установленным
 расширением TypedBSL и записывают экран. Ошибки в файлах **намеренные** — это
@@ -14,13 +14,15 @@
 | `01-typed-value-table.tbsl` | `Стр.Население = "много";` (строка 34) |
 | `02-pattern-matching.tbsl` | нет (ошибка появляется, когда удаляют ветку `Когда Ожидание`) |
 | `03-navigation/Report.tbsl` | `Страна.Плошадь` (строка 10) |
+| `04-test-explorer/ТестыСкидки.tbsl` | нет (третий кейс **падает** намеренно: `Утверждения.Равно(100, Скидки.Скидка(999))` — ожидание 100 при факте 0) |
 
 Проверить файлы без VS Code:
 
 ```bash
 typedbsl --strict --diagnostics-only docs/demo/01-typed-value-table.tbsl
 typedbsl --strict --diagnostics-only docs/demo/02-pattern-matching.tbsl
-typedbsl --project docs/demo/03-navigation/typedbsl.json --strict --diagnostics-only
+typedbsl --project docs/demo/03-navigation/typedbsl.json --out-dir <каталог> --strict --diagnostics-only
+typedbsl test --project docs/demo/04-test-explorer   # нужен OneScript 2.x: 2 пройдено, 1 намеренный провал
 ```
 
 Сценарии закреплены тестом: `tests/TypedBsl.LanguageServer.Tests/DemoScenarioTests.cs`
@@ -36,8 +38,9 @@ dotnet test --filter DemoScenarioTests
 
 1. Установить расширение из релизного `.vsix` (`vscode-extension/README.md`) и
    перезапустить VS Code.
-2. Открыть папку `docs/demo` (для сценария 3 — `docs/demo/03-navigation`: там
-   лежит `typedbsl.json`, без него межмодульная навигация не работает).
+2. Открыть папку `docs/demo` (для сценария 3 — `docs/demo/03-navigation`, для
+   сценария 4 — `docs/demo/04-test-explorer`: там лежит `typedbsl.json`, без него
+   межмодульная навигация и Test Explorer не работают).
 3. Тёмная тема (Dark+), шрифт 14–15 pt, масштаб 100 % (`Ctrl+NumPad0`), окно
    примерно 1200×700.
 4. `typedbsl.inlayHints.variableTypes` — оставить `false` (по умолчанию):
@@ -133,12 +136,35 @@ dotnet test --filter DemoScenarioTests
 
 Длительность: 20–25 с.
 
+## Сценарий 4 — Test Explorer: дерево кейсов, прогон и вердикты (`04-test-explorer/`)
+
+Открыть папку `docs/demo/04-test-explorer` (в ней `typedbsl.json` с модулями
+`Скидки` и `ТестыСкидки`, а `tests` указывает на `tools/onescript/smoke.os` —
+нужен установленный OneScript 2.x). В `ТестыСкидки.tbsl` три кейса: два
+проходят, третий падает намеренно.
+
+| # | Действие | Что видно |
+|---|---|---|
+| 1 | `Ctrl+Shift+P` → «Testing: Focus on Test Explorer View» | панель Testing: набор `Скидки: расчёт скидки` (модуль `ТестыСкидки`), `No test results yet.` |
+| 2 | Раскрыть набор | три кейса без вердиктов (`Not yet run`) |
+| 3 | Кнопка Run All (▶) в панели | прогон набора через LSP: 2/3 passed, 1 failed, в Test Results — вывод раннера (`ok Крупная сумма — 10%`, `FAIL Порог: 999 — ещё без скидки / ожидается 100, получено 0`) |
+| 4 | Двойной клик по кейсу `Крупная сумма — 10%` | переход в `ТестыСкидки.tbsl` на строку `Тесты.Кейс("Крупная сумма — 10%", …)` (строка 9) |
+| 5 | Навести на `Мелкая сумма — без скидки` → Run Test | прогон только этого кейса: `Кейсов: 1, провалов: 0` |
+
+Диагностик в редакторе нет: LSP подгружает модули фреймворка (`Тесты`,
+`Утверждения`) и диспетчерский модуль проекта так же, как компиляция. В CLI
+фреймворк подключается только в `typedbsl test`, поэтому `--project … --diagnostics-only`
+на таком проекте ругается на `Тесты`/`Утверждения` — проверяйте через `typedbsl test`.
+
+Длительность: 25–30 с.
+
 ## Где лежат готовые GIF
 
 ```
 docs/demo/01-typed-value-table.gif
 docs/demo/02-pattern-matching.gif
 docs/demo/03-navigation.gif
+docs/demo/04-test-explorer.gif
 ```
 
 Их пишет `npm run demo:record` (см. «Инструмент записи»). Гифки уже встроены в

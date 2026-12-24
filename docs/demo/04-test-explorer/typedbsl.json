@@ -1,0 +1,11 @@
+﻿{
+    "version": 1,
+    "name": "demo-tests",
+    "modules": [
+        { "file": "Скидки.tbsl",      "kind": "server-common", "name": "Скидки" },
+        { "file": "ТестыСкидки.tbsl", "kind": "server-common", "name": "ТестыСкидки" }
+    ],
+    "tests": [
+        "../../../tools/onescript/smoke.os"
+    ]
+}

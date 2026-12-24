@@ -28,4 +28,6 @@ public sealed record ParsedArgs(
     bool Init = false,
     bool ShowTimings = false,
     bool Test = false,
-    bool Keep = false);
+    bool Keep = false,
+    string? TestFilter = null,
+    int? TimeoutSeconds = null);

@@ -1,4 +1,4 @@
-﻿namespace TypedBsl.Cli;
+﻿namespace TypedBsl.Testing;
 
 /// <summary>Сценарий тестов, готовый к копированию в рабочий каталог прогона.</summary>
 /// <param name="SourcePath">Абсолютный путь к исходному <c>.os</c>-сценарию.</param>

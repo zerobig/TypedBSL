@@ -43,6 +43,22 @@ public sealed class ProjectContext
 
     public void SetRuntimeModuleSuffix(string suffix) => RuntimeModuleSuffix = suffix;
 
+    /// <summary>
+    /// Runtime-модуль-диспетчер для модуля этого вида:
+    /// <see cref="ModuleKind.ServerCommon"/> → <see cref="ServerRuntimeModule"/>,
+    /// <see cref="ModuleKind.ClientCommon"/> → <see cref="ClientRuntimeModule"/>.
+    /// <c>null</c> — у модуля локальный диспетчер (single-file-режим и модули
+    /// форм). Правило общее для компиляции (<c>ProjectPipeline</c>) и анализа в
+    /// редакторе (<c>AnalysisCache</c>): иначе LSP ругался бы на межмодульные
+    /// функции высшего порядка, которые проект компилирует.
+    /// </summary>
+    public string? DispatcherModuleName(ModuleKind kind) => kind switch
+    {
+        ModuleKind.ServerCommon => ServerRuntimeModule,
+        ModuleKind.ClientCommon => ClientRuntimeModule,
+        _ => null,
+    };
+
     public IReadOnlyList<ModuleInfo> Modules => _modules;
     public IReadOnlyDictionary<string, ModuleInfo> ByName => _byName;
 

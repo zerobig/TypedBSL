@@ -13,6 +13,7 @@ import {
     hasBsldocAbove,
     parseSignature,
 } from './bsldocTemplate';
+import { registerTestExplorer } from './testExplorer';
 
 let client: LanguageClient | undefined;
 
@@ -65,6 +66,14 @@ function lintEnabled(): boolean {
         .get<boolean>('lint', true);
 }
 
+/// Настройка `typedbsl.oscriptPath`: путь к `oscript` для прогона тестов из
+/// Test Explorer. Пусто — поиск в PATH (как у `typedbsl test`).
+function oscriptPath(): string {
+    return vscode.workspace
+        .getConfiguration('typedbsl')
+        .get<string>('oscriptPath', '');
+}
+
 export function activate(context: vscode.ExtensionContext): void {
     // Self-contained сервер: бинарник лежит в bin/<rid>/, .NET Runtime не требуется.
     const serverOptions: ServerOptions = {
@@ -81,6 +90,7 @@ export function activate(context: vscode.ExtensionContext): void {
             inlayHints: { variableTypes: inlayVariableTypes() },
             strict: strictTypeChecks(),
             lint: lintEnabled(),
+            oscriptPath: oscriptPath(),
         }),
         synchronize: {
             // Диагностики/hover/completion — через LSP-запросы, не через
@@ -125,13 +135,15 @@ export function activate(context: vscode.ExtensionContext): void {
         vscode.workspace.onDidChangeConfiguration((e) => {
             if (!e.affectsConfiguration('typedbsl.inlayHints.variableTypes')
                 && !e.affectsConfiguration('typedbsl.strict')
-                && !e.affectsConfiguration('typedbsl.lint')) return;
+                && !e.affectsConfiguration('typedbsl.lint')
+                && !e.affectsConfiguration('typedbsl.oscriptPath')) return;
             client?.sendNotification('workspace/didChangeConfiguration', {
                 settings: {
                     typedbsl: {
                         inlayHints: { variableTypes: inlayVariableTypes() },
                         strict: strictTypeChecks(),
                         lint: lintEnabled(),
+                        oscriptPath: oscriptPath(),
                     },
                 },
             }).catch(() => {
@@ -140,9 +152,14 @@ export function activate(context: vscode.ExtensionContext): void {
         })
     );
 
+    // Test Explorer (панель Testing): дерево наборов и кейсов строится по
+    // запросу typedbsl/tests/list, прогон идёт через typedbsl/tests/run —
+    // тем же конвейером, что и `typedbsl test`.
+    const testExplorer = registerTestExplorer(context, () => client);
+
     // Не await: activate() не может быть async. LanguageClient сам
     // делает handshake, hover/completion ждут готовности.
-    client.start();
+    void client.start().then(() => testExplorer.refresh());
 }
 
 // ───────────── Команда «вставить шаблон bsldoc» (std453) ─────────────

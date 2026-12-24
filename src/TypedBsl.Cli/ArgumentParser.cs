@@ -41,6 +41,8 @@ public static class ArgumentParser
         var init = false;
         var showTimings = false;
         var keep = false;
+        string? testFilter = null;
+        int? timeoutSeconds = null;
         var moduleKind = ModuleKind.Server;
         var warnings = new List<string>();
 
@@ -141,6 +143,20 @@ public static class ArgumentParser
                     keep = true;
                     break;
 
+                case "--filter":
+                    if (!TryTakeValue(args, ref i, inlineValue, out var filter, out var ferr))
+                        return Fail(ferr);
+                    testFilter = filter;
+                    break;
+
+                case "--timeout":
+                    if (!TryTakeValue(args, ref i, inlineValue, out var timeout, out var terr))
+                        return Fail(terr);
+                    if (!int.TryParse(timeout, out var seconds) || seconds <= 0)
+                        return Fail($"Неверное значение --timeout '{timeout}': ожидается целое число секунд > 0.");
+                    timeoutSeconds = seconds;
+                    break;
+
                 case "--timings":
                     RejectInlineValue(inlineValue, "--timings", warnings);
                     showTimings = true;
@@ -177,7 +193,7 @@ public static class ArgumentParser
             sourcePath, outputPath, projectPath, outputDir, genExternInput,
             showTree, showTokens, diagnosticsOnly, force, strict, lint,
             noDirectives, moduleKind, showVersion, showHelp,
-            warnings, null, init, showTimings, test, keep);
+            warnings, null, init, showTimings, test, keep, testFilter, timeoutSeconds);
     }
 
     public static string Version

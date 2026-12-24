@@ -1,5 +1,6 @@
 ﻿using TypedBsl.Cli;
 using TypedBsl.Compiler.Compilation;
+using TypedBsl.Testing;
 using Xunit;
 
 /// <summary>
@@ -154,7 +155,7 @@ public class OneScriptTestCommandTests
         var stderr = new StringWriter();
         var exit = TestCommand.Execute(Parsed(p.ManifestPath), stdout, stderr);
 
-        Assert.Equal(2, exit);
+        Assert.Equal(TestCommand.ExitRunError, exit);
         Assert.Contains("в манифесте нет сценариев тестов", stderr.ToString());
     }
 
@@ -167,7 +168,7 @@ public class OneScriptTestCommandTests
         var stderr = new StringWriter();
         var exit = TestCommand.Execute(Parsed(missing), new StringWriter(), stderr);
 
-        Assert.Equal(2, exit);
+        Assert.Equal(TestCommand.ExitRunError, exit);
         Assert.Contains("не найден манифест", stderr.ToString());
     }
 
@@ -184,7 +185,7 @@ public class OneScriptTestCommandTests
         var stderr = new StringWriter();
         var exit = TestCommand.Execute(Parsed(p.ManifestPath), new StringWriter(), stderr);
 
-        Assert.Equal(2, exit);
+        Assert.Equal(TestCommand.ExitRunError, exit);
         Assert.Contains("Не найден сценарий тестов: nope.os", stderr.ToString());
     }
 
@@ -204,16 +205,16 @@ public class OneScriptTestCommandTests
             Parsed(p.ManifestPath), new StringWriter(), stderr,
             oscriptPath: Path.Combine(p.Root, "no-such-oscript.exe"));
 
-        Assert.Equal(2, exit);
+        Assert.Equal(TestCommand.ExitRunError, exit);
         Assert.Contains("не найден oscript", stderr.ToString());
     }
 
     [Fact]
-    public void Execute_With_Compilation_Error_Returns_One()
+    public void Execute_With_Compilation_Error_Returns_Three()
     {
         // Без OneScript ошибка компиляции проверяется раньше: oscript нужен
         // только для запуска.
-        var oscript = TestCommand.FindOscript();
+        var oscript = OscriptLocator.Find();
         if (oscript is null) return;
 
         using var p = new TempProject("""
@@ -233,7 +234,7 @@ public class OneScriptTestCommandTests
         var exit = TestCommand.Execute(
             Parsed(p.ManifestPath, "--strict"), stdout, stderr, oscriptPath: oscript);
 
-        Assert.Equal(1, exit);
+        Assert.Equal(TestCommand.ExitCompileError, exit);
         Assert.Contains("Ошибка (", stderr.ToString());
         Assert.DoesNotContain("пройден", stdout.ToString());
     }
@@ -243,7 +244,7 @@ public class OneScriptTestCommandTests
     [Fact]
     public void Execute_Runs_Script_Against_Generated_Modules()
     {
-        if (TestCommand.FindOscript() is null) return;
+        if (OscriptLocator.Find() is null) return;
 
         using var p = new TempProject("""
         { "version": 1, "name": "proj", "modules": [
@@ -272,7 +273,7 @@ public class OneScriptTestCommandTests
     [Fact]
     public void Execute_Reports_Failed_Script()
     {
-        if (TestCommand.FindOscript() is null) return;
+        if (OscriptLocator.Find() is null) return;
 
         using var p = new TempProject("""
         { "version": 1, "name": "proj", "modules": [
@@ -289,7 +290,7 @@ public class OneScriptTestCommandTests
         var stderr = new StringWriter();
         var exit = TestCommand.Execute(Parsed(p.ManifestPath), stdout, stderr);
 
-        Assert.Equal(1, exit);
+        Assert.Equal(TestCommand.ExitTestFailure, exit);
         Assert.Contains("smoke.os: провален", stdout.ToString());
         Assert.Contains("Итог: сценариев: 1, провалов: 1.", stdout.ToString());
         // Путь временного каталога из вывода oscript вычищен.
@@ -394,14 +395,14 @@ public class OneScriptTestCommandTests
         var stderr = new StringWriter();
         var exit = TestCommand.Execute(Parsed(p.ManifestPath), new StringWriter(), stderr);
 
-        Assert.Equal(2, exit);
+        Assert.Equal(TestCommand.ExitRunError, exit);
         Assert.Contains("занято тестовым фреймворком", stderr.ToString());
     }
 
     [Fact]
     public void Execute_Lint_Skips_Framework_Modules()
     {
-        if (TestCommand.FindOscript() is null) return;
+        if (OscriptLocator.Find() is null) return;
 
         using var p = new TempProject("""
         { "version": 1, "name": "proj", "modules": [
@@ -454,7 +455,7 @@ public class OneScriptTestCommandTests
     [Fact]
     public void Execute_Runs_Framework_Cases()
     {
-        if (TestCommand.FindOscript() is null) return;
+        if (OscriptLocator.Find() is null) return;
 
         using var p = new TempProject("""
         { "version": 1, "name": "proj", "modules": [
@@ -501,7 +502,7 @@ public class OneScriptTestCommandTests
     [Fact]
     public void Execute_Reports_Failed_Framework_Case()
     {
-        if (TestCommand.FindOscript() is null) return;
+        if (OscriptLocator.Find() is null) return;
 
         using var p = new TempProject("""
         { "version": 1, "name": "proj", "modules": [
@@ -533,7 +534,7 @@ public class OneScriptTestCommandTests
         var stderr = new StringWriter();
         var exit = TestCommand.Execute(Parsed(p.ManifestPath), stdout, stderr);
 
-        Assert.Equal(1, exit);
+        Assert.Equal(TestCommand.ExitTestFailure, exit);
         var output = stdout.ToString();
         Assert.Contains("FAIL Намеренный провал", output);
         Assert.Contains("сообщение кейса: ожидается 1, получено 2", output);

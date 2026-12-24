@@ -139,6 +139,26 @@ public class ArgumentParserTests
     }
 
     [Fact]
+    public void Test_Subcommand_Takes_Filter_And_Timeout()
+    {
+        var r = ArgumentParser.Parse(new[]
+        {
+            "test", "--filter", "Арифметика/Сложение", "--timeout", "15",
+        });
+        Assert.Null(r.Error);
+        Assert.Equal("Арифметика/Сложение", r.TestFilter);
+        Assert.Equal(15, r.TimeoutSeconds);
+    }
+
+    [Fact]
+    public void Test_Timeout_Rejects_Non_Positive_Value()
+    {
+        var r = ArgumentParser.Parse(new[] { "test", "--timeout", "0" });
+        Assert.NotNull(r.Error);
+        Assert.Contains("--timeout", r.Error);
+    }
+
+    [Fact]
     public void Test_Subcommand_Is_Case_Insensitive()
     {
         var r = ArgumentParser.Parse(new[] { "TEST" });

@@ -390,6 +390,7 @@ static void PrintHelp()
     Console.WriteLine("  typedbsl --project typedbsl.json --out-dir <dir> [опции]");
     Console.WriteLine("  typedbsl --init [--project <dir|typedbsl.json>]");
     Console.WriteLine("  typedbsl test [--project <dir|typedbsl.json>] [--strict] [--lint] [--keep]");
+    Console.WriteLine("                [--filter <Набор[/Кейс]>] [--timeout <сек>]");
     Console.WriteLine();
     Console.WriteLine("Опции:");
     Console.WriteLine("  --out <path>          Режим одного файла: записать сгенерированный BSL в файл");
@@ -399,6 +400,10 @@ static void PrintHelp()
     Console.WriteLine("  --init                Создать или дополнить typedbsl.json по *.tbsl/*.d.tbsl");
     Console.WriteLine("                        в каталоге проекта (существующие записи сохраняются)");
     Console.WriteLine("  --keep                (test) Не удалять временный каталог прогона (путь печатается)");
+    Console.WriteLine("  --filter <Набор[/Кейс]>  (test) Прогнать кейсы одного набора или один кейс");
+    Console.WriteLine("  --timeout <сек>       (test) Снять сценарий, если он идёт дольше указанного времени");
+    Console.WriteLine("                        Коды выхода test: 0 — прошло, 1 — провал теста,");
+    Console.WriteLine("                        2 — ошибка запуска, 3 — ошибка компиляции");
     Console.WriteLine("  --gen-extern <file>   Сгенерировать декларацию .d.tbsl из BSL-модуля (читает bsldoc)");
     Console.WriteLine("                        Вместе с --out и --project прописывает её в typedbsl.json");
     Console.WriteLine($"  --module-type <t>     {ModuleKindExtensions.ValidKindNames}");

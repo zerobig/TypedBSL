@@ -1152,6 +1152,22 @@ typedbsl test --project typedbsl.json
 общий лаунчер — [`tools/onescript`](tools/onescript/README.md), рабочий пример —
 [`examples/tests`](examples/tests/README.md)).
 
+Кейсы пишутся на TypedBSL (модуль `Тесты<...>.tbsl` с `Тесты.Набор` /
+`Тесты.Кейс`, утверждения `Утверждения.*` — фреймворк `src/TypedBsl.Testing`), а
+запускаются тем же `typedbsl test`. Полезные флаги:
+
+```bash
+typedbsl test --filter "Скидки"                     # кейсы одного набора
+typedbsl test --filter "Скидки/Мелкая сумма"        # один кейс
+typedbsl test --timeout 60                          # снять сценарий по таймауту
+typedbsl test --keep                                # оставить временный каталог прогона
+```
+
+В VS Code то же дерево доступно в панели **Testing** (Test Explorer): наборы и
+кейсы находятся по AST, прогон идёт через LSP-сервер
+(`typedbsl/tests/list` / `typedbsl/tests/run`) тем же `TestProjectRunner`; путь к
+`oscript`, если его нет в `PATH` — настройка расширения `typedbsl.oscriptPath`.
+
 ## Развёртывание в 1С
 
 Сгенерированные файлы добавляются в конфигурацию как обычные модули 1С.
@@ -1258,6 +1274,7 @@ folding, semantic tokens, diagnostics и **навигацию**:
 | Расширить выделение (Shift+Alt+→) | `textDocument/selectionRange` | по AST |
 | Inlay hints | `textDocument/inlayHint` | поля в `Новый Рекорд(…)`; выведенный тип неявных переменных — по настройке `typedbsl.inlayHints.variableTypes` (по умолчанию выключено) |
 | CodeLens «N использований» | `textDocument/codeLens` | клик открывает врезку References |
+| Панель Testing (Test Explorer) | `typedbsl/tests/list` / `typedbsl/tests/run` (кастомные) | наборы `Тесты<...>.tbsl` и их кейсы по AST; прогон — тот же `typedbsl test` (нужен `oscript`) |
 
 Inlay hints с типом неявной переменной (`X = 5` → `X: Число`) по умолчанию
 выключены: длинные generic-типы (`ТаблицаЗначений<УправлениеКонтактнойИнформацией…>`)
@@ -1290,7 +1307,7 @@ Inlay hints с типом неявной переменной (`X = 5` → `X: �
 
 ## Демо
 
-Три короткие записи работы расширения в VS Code (сценарии и как переснять —
+Четыре короткие записи работы расширения в VS Code (сценарии и как переснять —
 [`docs/demo/README.md`](docs/demo/README.md)):
 
 ### `ТаблицаЗначений<Record>`: схема, completion, ошибка типа
@@ -1314,6 +1331,14 @@ Inlay hints с типом неявной переменной (`X = 5` → `X: �
 `F12` к объявлению Record'а и его полю (а не к одноимённой функции), `F2`
 переименовывает в обоих модулях, `Shift+F12` собирает вызовы из `Report.tbsl`
 и объявление в `Types.tbsl`.
+
+### Test Explorer: дерево кейсов, прогон и вердикты
+
+![Test Explorer: дерево кейсов, прогон и вердикты](docs/demo/04-test-explorer.gif)
+
+Панель **Testing** строит дерево «набор → кейсы» по `Тесты.Набор(...)` /
+`Тесты.Кейс(...)`, запускает набор через `typedbsl test` и показывает вывод
+раннера в Test Results: два кейса прошли, третий — нет (с текстом утверждения).
 
 ## Документация
 

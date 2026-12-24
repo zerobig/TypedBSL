@@ -1,14 +1,11 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
+  <!-- TypedBsl.Testing: тестовый фреймворк (исходники .tbsl вшиты ресурсами) и
+       общий раннер прогона — им пользуются и `typedbsl test`, и LSP-сервер
+       (Test Explorer в VS Code). -->
   <ItemGroup>
     <ProjectReference Include="..\TypedBsl.Compiler\TypedBsl.Compiler.csproj" />
-  </ItemGroup>
-
-  <!-- Тестовый фреймворк TypedBsl.Testing: исходники на TypedBSL вшиваются в CLI,
-       чтобы `typedbsl test` компилировал их тем же конвейером, что и проект. -->
-  <ItemGroup>
-    <EmbeddedResource Include="..\TypedBsl.Testing\Утверждения.tbsl" LogicalName="TypedBsl.Testing.Утверждения.tbsl" />
-    <EmbeddedResource Include="..\TypedBsl.Testing\Тесты.tbsl" LogicalName="TypedBsl.Testing.Тесты.tbsl" />
+    <ProjectReference Include="..\TypedBsl.Testing\TypedBsl.Testing.csproj" />
   </ItemGroup>
 
   <PropertyGroup>

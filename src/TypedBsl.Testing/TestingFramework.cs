@@ -2,7 +2,7 @@
 using TypedBsl.Compiler.Compilation;
 using TypedBsl.Compiler.Compilation.Project;
 
-namespace TypedBsl.Cli;
+namespace TypedBsl.Testing;
 
 /// <summary>Модуль тестового фреймворка: имя модуля и его исходник на TypedBSL.</summary>
 /// <param name="Name">Имя модуля в 1С/OneScript (<c>Утверждения</c>, <c>Тесты</c>).</param>
@@ -48,8 +48,8 @@ public static class TestingFramework
             var resource = ResourcePrefix + name + ".tbsl";
             using var stream = assembly.GetManifestResourceStream(resource)
                 ?? throw new InvalidOperationException(
-                    $"В сборке CLI нет исходника тестового фреймворка '{resource}'. " +
-                    "Проверьте EmbeddedResource в TypedBsl.Cli.csproj.");
+                    $"В сборке TypedBsl.Testing нет исходника тестового фреймворка '{resource}'. " +
+                    "Проверьте EmbeddedResource в TypedBsl.Testing.csproj.");
             using var reader = new StreamReader(stream, Encoding.UTF8);
             modules.Add(new TestingModule(name, reader.ReadToEnd()));
         }

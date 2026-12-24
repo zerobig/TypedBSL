@@ -145,12 +145,8 @@ public sealed class ProjectPipeline
     /// <see cref="ProjectContext.ServerRuntimeModule"/>). <c>null</c> — у модуля
     /// локальный диспетчер (single-file-режим и модули форм).
     /// </summary>
-    private static string? DispatcherFor(ModuleKind kind, ProjectContext project) => kind switch
-    {
-        ModuleKind.ServerCommon => project.ServerRuntimeModule,
-        ModuleKind.ClientCommon => project.ClientRuntimeModule,
-        _ => null,
-    };
+    private static string? DispatcherFor(ModuleKind kind, ProjectContext project)
+        => project.DispatcherModuleName(kind);
 
     private static (ModuleAst Final, CommentAttachments Comments, IReadOnlyList<Diagnostic> Diags)
         ProcessModule(ModuleInfo module, ProjectContext project, bool lint, PipelineTimings? timings)

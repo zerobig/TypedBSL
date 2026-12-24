@@ -221,6 +221,11 @@ function copyDemo(src, dst) {
 function prepareWorkspace(tmp, scenario) {
     const ws = path.join(tmp, 'workspace');
     copyDemo(path.join(demoDir, scenario.folder), ws);
+    // Файлы, которые демо-проект берёт из репозитория (общий лаунчер
+    // tools/onescript/smoke.os): в рабочей копии они лежат рядом с манифестом.
+    for (const copy of scenario.copies ?? []) {
+        fs.copyFileSync(path.join(repoRoot, copy.from), path.join(ws, copy.to));
+    }
     for (const patch of scenario.patches) {
         const file = path.join(ws, patch.file);
         const text = fs.readFileSync(file, 'utf8');
@@ -669,6 +674,70 @@ async function scenario03(ui, ctx) {
     await ui.wait(400);
 }
 
+// Сценарий 4 (docs/demo/README.md): Test Explorer — дерево «набор → кейсы» из
+// LSP (`typedbsl/tests/list`), прогон через LSP (`typedbsl/tests/run`: та же
+// компиляция проекта с фреймворком и тот же oscript, что у `typedbsl test`),
+// вердикты в дереве и вывод раннера в панели Test Results.
+async function scenario04(ui) {
+    await ui.openFile('ТестыСкидки');
+    await ui.waitForProblems(0);
+    await ui.shot('tests-source');
+    await ui.markStart();
+
+    // 1. Панель Testing: набор и кейсы (LSP разбирает AST наборов, без компиляции).
+    ui.step('Ctrl+Shift+P → «Testing: Focus on Test Explorer View» → набор «Скидки» из LSP');
+    await ui.openTestingView();
+    await ui.waitTestingRows(
+        (rows) => rows.some((r) => r.text.includes('Скидки: расчёт скидки')),
+        { describe: 'набор «Скидки» в дереве Testing' });
+    await ui.wait(900);
+    await ui.shot('testing-tree');
+
+    // 2. Раскрыть набор: три кейса, вердиктов ещё нет.
+    ui.step('Раскрыть набор → 3 кейса «Not yet run»');
+    await ui.clickTestingRow('Скидки: расчёт скидки');
+    await ui.press('ArrowRight');
+    const cases = await ui.waitTestingRows(
+        (rows) => rows.length >= 4 && rows.every((r) => r.aria.includes('Not yet run')),
+        { describe: 'три кейса набора в дереве' });
+    ui.assert(cases.map((r) => r.name).join(' | '),
+        'Крупная сумма — 10%', 'Мелкая сумма — без скидки', 'Порог: 999 — ещё без скидки');
+    await ui.wait(700);
+    await ui.shot('testing-cases');
+
+    // 3. Run Tests: компиляция проекта с фреймворком и прогон в OneScript.
+    ui.step('Run Tests → прогон набора через LSP: 2 passed, 1 failed, вывод раннера в Test Results');
+    await ui.clickTestingRunAll();
+    const results = await ui.waitTestingRows(
+        (rows) => rows.some((r) => r.passed) && rows.some((r) => r.failed),
+        { timeout: 120_000, describe: 'вердикты кейсов (passed/failed)' });
+    const verdicts = results.map((r) => `${r.name}:${r.passed ? 'passed' : r.failed ? 'failed' : '?'}`);
+    ui.assert(verdicts.join(' | '),
+        'Крупная сумма — 10%:passed',
+        'Мелкая сумма — без скидки:passed',
+        'Порог: 999 — ещё без скидки:failed');
+    ui.assert(await ui.panelText(),
+        'FAIL Порог: 999 — ещё без скидки', 'ожидается 100, получено 0', 'Кейсов: 3, провалов: 1');
+    await ui.wait(2200);
+    await ui.shot('testing-results');
+
+    // 4. Двойной клик по кейсу → исходник на строке кейса.
+    ui.step('Двойной клик по кейсу → ТестыСкидки.tbsl на строке кейса');
+    await ui.openTestingCase('Крупная сумма — 10%');
+    ui.assert(await ui.cursorText(), 'Ln 9,');
+    await ui.wait(1600);
+    await ui.shot('testing-go-to-case');
+
+    // 5. Run одного кейса: иконка «Run Test» появляется при наведении на строку.
+    ui.step('Навести на «Мелкая сумма — без скидки» → Run Test → прогон только этого кейса');
+    await ui.clickTestingRun('Мелкая сумма — без скидки');
+    await ui.waitFor(async () => (await ui.panelText()).includes('Кейсов: 1, провалов: 0'),
+        { timeout: 120_000, describe: 'прогон одного кейса («Кейсов: 1, провалов: 0»)' });
+    ui.assert(await ui.panelText(), 'Мелкая сумма — без скидки');
+    await ui.wait(2000);
+    await ui.shot('testing-single-case');
+}
+
 // ── сценарии: файлы, исходные правки, GIF ─────────────────────────────────
 
 const SCENARIOS = [
@@ -697,6 +766,21 @@ const SCENARIOS = [
         folder: '03-navigation',
         patches: [{ file: 'Report.tbsl', from: /^.*Страна\.Плошадь.*$/m, to: '    Сообщить(Страна.Площадь);' }],
         run: scenario03,
+    },
+    {
+        id: '04',
+        title: 'Test Explorer: дерево кейсов, прогон и вердикты',
+        gif: '04-test-explorer.gif',
+        folder: '04-test-explorer',
+        // Лаунчер из репозитория кладётся рядом с манифестом: демо-проект
+        // ссылается на него из своего каталога.
+        copies: [{ from: 'tools/onescript/smoke.os', to: 'smoke.os' }],
+        patches: [{
+            file: 'typedbsl.json',
+            from: '"../../../tools/onescript/smoke.os"',
+            to: '"smoke.os"',
+        }],
+        run: scenario04,
     },
 ];
 
@@ -1169,6 +1253,131 @@ function createUi(page, { app, debug, tag, park }) {
         return norm(await widget.innerText());
     }
 
+    // ── Test Explorer (панель Testing) ────────────────────────────────────
+
+    // Открыть Testing view из палитры команд (Ctrl+Shift+P → «Testing: Focus on
+    // Test Explorer View»): как пользователь, не через служебные команды.
+    async function openTestingView() {
+        await page.keyboard.press('Control+Shift+P');
+        await page.locator('.quick-input-widget:visible').first()
+            .waitFor({ state: 'visible', timeout: 10_000 });
+        await wait(250);
+        await insertText('testing');
+        await wait(700);
+        const first = page.locator('.quick-input-widget .monaco-list-row').first();
+        const firstText = norm(await first.innerText());
+        assert(firstText, 'Focus on Test Explorer');
+        await press('Enter');
+        await page.locator('.part.sidebar .monaco-list').first()
+            .waitFor({ state: 'visible', timeout: 20_000 });
+        await wait(700);
+    }
+
+    // Строки дерева Testing view: имя (из подписи для скринридера, где же и
+    // вердикт — «Имя (Passed), in 1.2s»), подпись целиком, текст строки и
+    // какая иконка вердикта нарисована.
+    async function testingRows() {
+        return page.evaluate(() => [...document.querySelectorAll('.part.sidebar .monaco-list-row')]
+            .map((row) => {
+                const aria = row.getAttribute('aria-label') ?? '';
+                return {
+                    name: aria.replace(/\s*\([^()]*\)(, in .*)?$/, '').trim(),
+                    aria,
+                    text: (row.textContent ?? '').replace(/\u00a0/g, ' ').trim(),
+                    passed: !!row.querySelector('.codicon-testing-passed-icon'),
+                    failed: !!row.querySelector('.codicon-testing-failed-icon'),
+                };
+            }));
+    }
+
+    // Ждать, пока строки дерева не удовлетворят условию (прогон асинхронный).
+    async function waitTestingRows(predicate, { timeout = 60_000, describe = 'строки дерева' } = {}) {
+        const deadline = Date.now() + timeout;
+        let last = [];
+        while (Date.now() < deadline) {
+            last = await testingRows();
+            if (last.length && predicate(last)) return last;
+            await wait(250);
+        }
+        throw new Error(`не дождались: ${describe}\n   строки: ${JSON.stringify(last.map((r) => r.aria))}`);
+    }
+
+    // Центр строки дерева по подстроке её текста.
+    async function testingRowBox(text) {
+        const box = await page.evaluate((text) => {
+            const row = [...document.querySelectorAll('.part.sidebar .monaco-list-row')]
+                .find((r) => (r.textContent ?? '').includes(text));
+            if (!row) return null;
+            const b = row.getBoundingClientRect();
+            return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+        }, text);
+        if (!box) throw new Error(`в дереве Testing нет строки «${text}»`);
+        return box;
+    }
+
+    async function clickTestingRow(text, { settle = 500 } = {}) {
+        const box = await testingRowBox(text);
+        await glideTo(box.x, box.y, 240);
+        await page.mouse.click(box.x, box.y);
+        await wait(settle);
+    }
+
+    async function openTestingCase(text) {
+        const box = await testingRowBox(text);
+        await glideTo(box.x, box.y, 240);
+        await page.mouse.dblclick(box.x, box.y);
+        await wait(1500);
+    }
+
+    // Кнопка «Run Tests» в заголовке Testing view — прогон всего дерева.
+    async function clickTestingRunAll({ settle = 500 } = {}) {
+        const box = await page.evaluate(() => {
+            const el = document.querySelector('.part.sidebar .action-label.codicon-testing-run-all-icon');
+            const b = el?.getBoundingClientRect();
+            return b && b.width > 0 ? { x: b.x + b.width / 2, y: b.y + b.height / 2 } : null;
+        });
+        if (!box) throw new Error('в заголовке Testing view нет кнопки «Run Tests»');
+        await glideTo(box.x, box.y, 300);
+        await wait(450);
+        await page.mouse.click(box.x, box.y);
+        await wait(settle);
+    }
+
+    // Иконка «Run Test» в строке кейса: VS Code показывает её только при
+    // наведении на строку, поэтому сначала наводим, потом ждём кнопку.
+    async function clickTestingRun(text, { settle = 500 } = {}) {
+        const row = await testingRowBox(text);
+        await glideTo(row.x, row.y, 240);
+        await wait(600);
+        const icon = await page.evaluate((text) => {
+            const row = [...document.querySelectorAll('.part.sidebar .monaco-list-row')]
+                .find((r) => (r.textContent ?? '').includes(text));
+            const el = row?.querySelector('.codicon-testing-run-icon');
+            const b = el?.getBoundingClientRect();
+            return b && b.width > 0 ? { x: b.x + b.width / 2, y: b.y + b.height / 2 } : null;
+        }, text);
+        if (!icon) throw new Error(`у строки «${text}» не появилась иконка Run Test`);
+        await glideTo(icon.x, icon.y, 200);
+        await wait(300);
+        await page.mouse.click(icon.x, icon.y);
+        await wait(settle);
+    }
+
+    // Текст нижней панели (в сценарии 04 — вкладка Test Results).
+    async function panelText() {
+        return norm(await page.locator('.part.panel').first().innerText());
+    }
+
+    // Ждать, пока асинхронное условие не станет истинным.
+    async function waitFor(predicate, { timeout = 60_000, describe = 'условие' } = {}) {
+        const deadline = Date.now() + timeout;
+        while (Date.now() < deadline) {
+            if (await predicate()) return;
+            await wait(250);
+        }
+        throw new Error(`не дождались: ${describe}`);
+    }
+
     // Строки списка быстрого ввода (Ctrl+T / Ctrl+P): ждём, пока сервер отдаст
     // первые результаты, затем даём списку устояться.
     async function quickInputRows({ timeout = 12_000, settle = 800 } = {}) {
@@ -1215,9 +1424,11 @@ function createUi(page, { app, debug, tag, park }) {
     }
 
     return {
-        shot, step, assert, assertNot, wait, press, pressTimes, type, insertText, text, cursorText, norm,
+        shot, step, assert, assertNot, wait, waitFor, press, pressTimes, type, insertText, text, cursorText, norm,
         openFile, waitForActiveTab, goToLine, locateToken, hover, hideHover, suggest,
         problems, waitForProblems, peekText, quickInputRows, codelens, renameBox, undoUntil,
+        openTestingView, testingRows, waitTestingRows, clickTestingRow, openTestingCase,
+        clickTestingRunAll, clickTestingRun, panelText,
         markStart, endMark,
         // Отрезок записи между метками сценария (null — сценарий не разметил).
         get videoRange() {

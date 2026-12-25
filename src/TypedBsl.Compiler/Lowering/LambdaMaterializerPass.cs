@@ -337,12 +337,13 @@ internal sealed class LambdaMaterializer
         var ownerContext = _currentContext;
         var isExport = _runtimeMode;
 
-        // Void-лямбда: block-body без `Возврат <значение>`.
-        // AstBuilder.ExtractEffectiveReturn кладёт LiteralExprAst(Undefined)
-        // в lam.Body, если последний Возврат не найден.
-        // Такая лямбда должна генерироваться как Процедура, не Функция.
-        var isProcedure = lam.BlockBody is not null
-            && lam.Body is LiteralExprAst { Kind: LiteralKind.Undefined };
+        // Void-лямбда: block-body без `Возврат <значение>` — генерируется как
+        // Процедура. Признак — наличие `Возврат <значение>;` в теле (B-2), а не
+        // «эффективный возврат» lam.Body: он не отличает void-лямбду от лямбды
+        // с `Возврат Неопределено;`, и в Процедуре оставался недопустимый для
+        // 1С `Возврат Неопределено;`. Критерий общий с семантикой —
+        // см. LambdaReturns.
+        var isProcedure = lam.BlockBody is not null && !LambdaReturns.HasValueReturn(lam);
 
         var bodyMapping = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < lam.Params.Count; i++)

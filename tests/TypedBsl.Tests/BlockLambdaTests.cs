@@ -177,6 +177,69 @@ public class BlockLambdaTests
     }
 
     [Fact]
+    public void BlockLambda_With_Undefined_Return_Is_Function_Not_Procedure()
+    {
+        // B-2: лямбда с `Возврат Неопределено;` возвращает значение, поэтому
+        // helper — Функция. Раньше «Процедура или Функция» выводилось из
+        // «эффективного возврата» (литерал Неопределено), и получалась
+        // Процедура с `Возврат Неопределено;` внутри — 1С такое не компилирует.
+        var r = RunCode("""
+    Функция Т()
+        Ф = x => {
+            Если x = 0 Тогда
+                Возврат Неопределено;
+            КонецЕсли;
+            Возврат Неопределено;
+        };
+    КонецФункции
+    """);
+        Assert.True(r.Success, string.Join("; ", r.Diagnostics));
+        Assert.Contains("Функция __typedbsl_lambda_0(__a_0)", r.Code);
+        Assert.DoesNotContain("Процедура __typedbsl_lambda_0", r.Code);
+        // Диспетчер вызывает её как функцию — со `Возврат`.
+        Assert.Contains("Возврат __typedbsl_lambda_0(__a_0);", r.Code);
+    }
+
+    [Fact]
+    public void BlockLambda_With_Return_Only_Inside_If_Is_Function()
+    {
+        // `Возврат <значение>` во вложенной ветке — тоже признак Функции
+        // (рекурсивный обход тела, а не «последний оператор блока»).
+        var r = RunCode("""
+    Функция Т()
+        Ф = x => {
+            Если x > 0 Тогда
+                Возврат x;
+            КонецЕсли;
+        };
+    КонецФункции
+    """);
+        Assert.True(r.Success, string.Join("; ", r.Diagnostics));
+        Assert.Contains("Функция __typedbsl_lambda_0(__a_0)", r.Code);
+        Assert.DoesNotContain("Процедура __typedbsl_lambda_0", r.Code);
+    }
+
+    [Fact]
+    public void BlockLambda_Void_Stays_Procedure_When_Nested_Lambda_Returns_Value()
+    {
+        // `Возврат` вложенной лямбды относится к ней самой: внешняя лямбда
+        // остаётся void-процедурой, функция — только вложенная.
+        var r = RunCode("""
+    Функция Т(): Массив
+        Ф = x => {
+            Сообщить(Преобразовать([1], y => {
+                Возврат y * 2;
+            }));
+        };
+        Возврат [1];
+    КонецФункции
+    """);
+        Assert.True(r.Success, string.Join("; ", r.Diagnostics));
+        Assert.Contains("Процедура __typedbsl_lambda_0(__a_0)", r.Code);
+        Assert.Contains("Функция __typedbsl_lambda_1(__a_0)", r.Code);
+    }
+
+    [Fact]
     public void BlockLambda_Body_Contains_Full_Block()
     {
         var r = RunCode("""

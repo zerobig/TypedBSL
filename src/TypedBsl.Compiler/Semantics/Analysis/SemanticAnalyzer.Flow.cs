@@ -1491,8 +1491,15 @@ public sealed partial class SemanticAnalyzer
             // разворачивается в helper-функцию), даже если лямбда — внутри процедуры.
             var wasReturnValueAllowed = _returnValueAllowed;
             _returnValueAllowed = true;
+            // B-2: «Процедура или Функция» — тот же признак, что и в
+            // LambdaMaterializer (LambdaReturns): лямбда с `Возврат <значение>`
+            // станет helper-функцией, поэтому голый `Возврат;` в ней — ошибка,
+            // как в функции; void-лямбда (helper-процедура) его допускает.
+            var wasFunctionBody = _isFunctionBody;
+            _isFunctionBody = LambdaReturns.HasValueReturn(lam);
             CheckBlock(lam.BlockBody, lamScope, expected?.Return ?? Type.Undefined);
             _returnValueAllowed = wasReturnValueAllowed;
+            _isFunctionBody = wasFunctionBody;
         }
 
         var returnExpected = expected?.Return;

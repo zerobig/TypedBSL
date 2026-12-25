@@ -322,4 +322,43 @@ public class ReturnFlowTests
         """, strict: true, lint: false);
         Assert.Empty(diags);
     }
+
+    // ───────────── B-2: `Возврат;` в block-лямбде ─────────────
+
+    [Fact]
+    public void Bare_Return_In_Value_Lambda_Inside_Procedure_Is_Error()
+    {
+        // Лямбда с `Возврат <значение>` разворачивается в helper-функцию,
+        // поэтому голый `Возврат;` в ней — такая же ошибка, как в функции:
+        // 1С не примет «Ожидается выражение» в сгенерированной Функции.
+        var diags = Analyze("""
+        Процедура П(М: Массив)
+            Ф = (А, _Б) => {
+                Возврат 1;
+                Возврат;
+            };
+            М.Добавить(Ф);
+        КонецПроцедуры
+        """, strict: true, lint: false);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error &&
+            d.Message.Contains("'Возврат' без значения недопустим в функции"));
+    }
+
+    [Fact]
+    public void Bare_Return_In_Void_Lambda_Inside_Function_Is_Ok()
+    {
+        // Обратная сторона того же критерия: void-лямбда разворачивается в
+        // helper-процедуру, поэтому `Возврат;` в ней законен, хотя сама она
+        // объявлена внутри функции.
+        var diags = Analyze("""
+        Функция Ф(М: Массив): Массив
+            Ф1 = (А, _Б) => {
+                Возврат;
+            };
+            Возврат М;
+        КонецФункции
+        """, strict: true, lint: false);
+        Assert.Empty(diags);
+    }
 }

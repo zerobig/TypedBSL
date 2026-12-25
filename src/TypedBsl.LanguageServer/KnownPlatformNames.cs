@@ -84,29 +84,70 @@ public sealed class KnownPlatformNames
         @"\b" + Regex.Escape(pattern) + @"\.([A-Za-zА-Яа-яЁё_][A-Za-zА-Яа-яЁё0-9_]*)",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    // Root → set of names, union across files.
-    private readonly Dictionary<string, HashSet<string>> _byRoot =
-        new(StringComparer.OrdinalIgnoreCase);
-
-    // File → имена, которые файл добавил (для incremental remove на rescan).
-    private readonly ConcurrentDictionary<string, IReadOnlyDictionary<string, HashSet<string>>> _perFile
-        = new(StringComparer.OrdinalIgnoreCase);
-
-    private readonly object _scanLock = new();
-    //private volatile bool _scanned;
-    //private string? _scannedRoot;
-
-    public KnownPlatformNames()
+    /// <summary>
+    /// Индекс «известных имён» одного проекта. Ключ — каталог метаданных
+    /// (выгрузка конфигурации из поля <c>metadata</c> манифеста, иначе корень
+    /// проекта; см. <c>ProjectLoader.GetMetadataRoot</c>): в рабочей области
+    /// может быть несколько <c>typedbsl.json</c>, и имена объектов конфигурации
+    /// одного проекта не должны попадать в completion соседнего.
+    /// </summary>
+    private sealed class ProjectIndex
     {
-        foreach (var root in RootRegexes.Keys)
-            _byRoot[root] = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        /// <summary>Root → set of names, union across files.</summary>
+        public Dictionary<string, HashSet<string>> ByRoot { get; } =
+            new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>File → имена, которые файл добавил (для incremental remove на rescan).</summary>
+        public ConcurrentDictionary<string, IReadOnlyDictionary<string, HashSet<string>>> PerFile { get; }
+            = new(StringComparer.OrdinalIgnoreCase);
+
+        public object InitLock { get; } = new();
+        public object ScanLock { get; } = new();
+
+        public volatile bool Initialized;
+        public string? Source;
+
+        public ProjectIndex()
+        {
+            foreach (var root in RootRegexes.Keys)
+                ByRoot[root] = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        }
     }
 
-    /// <summary>Известные имена для root (<c>Справочники</c>, ...). Может быть пустым.</summary>
+    private readonly ConcurrentDictionary<string, ProjectIndex> _indexes =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Известные имена для root (<c>Справочники</c>, ...) по всем проектам.
+    /// Может быть пустым. Для файла конкретного проекта используйте
+    /// <see cref="GetNames(string, string)"/> — иначе в подсказку попадут имена
+    /// чужих конфигураций.
+    /// </summary>
     public IReadOnlyCollection<string> GetNames(string root)
-        => _byRoot.TryGetValue(root, out var set)
+    {
+        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var index in _indexes.Values)
+        {
+            if (index.ByRoot.TryGetValue(root, out var set))
+                result.UnionWith(set);
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Известные имена для root в одном проекте. <paramref name="metadataRoot"/> —
+    /// тот же корень, с которым вызывался <see cref="EnsureInitialized"/> (каталог
+    /// из поля <c>metadata</c> манифеста или корень проекта). Индекса этого
+    /// проекта ещё нет — пустой список: имена соседнего проекта не подмешиваем.
+    /// </summary>
+    public IReadOnlyCollection<string> GetNames(string metadataRoot, string root)
+    {
+        if (!_indexes.TryGetValue(NormalizeRoot(metadataRoot), out var index))
+            return Array.Empty<string>();
+        return index.ByRoot.TryGetValue(root, out var set)
             ? (IReadOnlyCollection<string>)set.ToArray()
             : Array.Empty<string>();
+    }
 
     /// <summary>Есть ли root в индексе (для special-case в completion).</summary>
     public bool IsKnownRoot(string root) => RootRegexes.ContainsKey(root);
@@ -114,81 +155,70 @@ public sealed class KnownPlatformNames
     /// <summary>
     /// Имена сущностей для type-префикса (<c>СправочникСсылка</c> → имена каталогов,
     /// <c>ДокументОбъект</c> → имена документов, ...). <c>null</c> — не type-префикс.
+    /// Без проекта — объединение по всем известным проектам.
     /// </summary>
     public IReadOnlyCollection<string>? GetTypePrefixNames(string prefix)
         => TypePrefixToRoot.TryGetValue(prefix, out var root) ? GetNames(root) : null;
 
+    /// <summary>
+    /// Имена сущностей для type-префикса в одном проекте
+    /// (<paramref name="metadataRoot"/> — см. <see cref="GetNames(string, string)"/>).
+    /// </summary>
+    public IReadOnlyCollection<string>? GetTypePrefixNames(string metadataRoot, string prefix)
+        => TypePrefixToRoot.TryGetValue(prefix, out var root)
+            ? GetNames(metadataRoot, root)
+            : null;
+
     /// <summary>Является ли имя type-префиксом платформенного типа.</summary>
     public bool IsTypePrefix(string prefix) => TypePrefixToRoot.ContainsKey(prefix);
 
-    private readonly object _initLock = new();
-    private volatile bool _initialized;
-    private string? _source;
-    private string? _root;
-
     /// <summary>
-    /// Lazy init: при первом вызове — <c>Configuration.xml</c> (приоритет),
-    /// fallback — scan <c>.tbsl</c>/<c>.bsl</c>. Повторные вызовы с тем же
-    /// корнем — no-op. Смена корня (манифест перечитан, поле <c>metadata</c>
-    /// указывает на другую выгрузку) — индекс пересобирается с нуля.
+    /// Lazy init: при первом вызове для данного корня — <c>Configuration.xml</c>
+    /// (приоритет), fallback — scan <c>.tbsl</c>/<c>.bsl</c>. Повторный вызов с
+    /// тем же корнем — no-op. Корни независимы: переключение между файлами двух
+    /// проектов не пересобирает индекс и не смешивает имена.
     /// </summary>
     public void EnsureInitialized(string projectRoot, CancellationToken ct = default)
     {
-        var root = Path.GetFullPath(projectRoot);
-        if (_initialized && IsInitializedFrom(root)) return;
-        lock (_initLock)
+        var root = NormalizeRoot(projectRoot);
+        var index = _indexes.GetOrAdd(root, _ => new ProjectIndex());
+        if (index.Initialized) return;
+        lock (index.InitLock)
         {
-            if (_initialized && IsInitializedFrom(root)) return;
-            // Иначе имена старой конфигурации остались бы в индексе навсегда
-            // (объединение с новыми, а не замена).
-            if (_initialized) ResetIndex();
+            if (index.Initialized) return;
 
             // 1. Metadata — точный список всех объектов конфигурации.
             var configPath = MetadataLoader.FindConfigurationXml(root);
             if (configPath is not null
                 && MetadataLoader.TryLoadFromFile(configPath) is { Count: > 0 } meta)
             {
-                MergeFromMetadata(meta);
-                _source = "metadata:" + configPath;
-                _root = root;
-                _initialized = true;
-                Log($"init: {_source}, {_byRoot.Sum(kv => kv.Value.Count)} names");
+                MergeFromMetadata(index, meta);
+                index.Source = "metadata:" + configPath;
+                index.Initialized = true;
+                Log($"init: {index.Source}, {index.ByRoot.Sum(kv => kv.Value.Count)} names");
                 return;
             }
 
-            // 2. Fallback — scan использований в коде.
-            RunScan(root, ct);
-            _source = "scan:" + root;
-            _root = root;
-            _initialized = true;
-            Log($"init: {_source}, {_byRoot.Sum(kv => kv.Value.Count)} names");
+            // 2. Fallback — scan использований в коде. Отменённый скан не
+            // помечаем готовым: следующий запрос досканирует с нуля.
+            if (!RunScan(index, root, ct)) return;
+            index.Source = "scan:" + root;
+            index.Initialized = true;
+            Log($"init: {index.Source}, {index.ByRoot.Sum(kv => kv.Value.Count)} names");
         }
     }
 
-    private bool IsInitializedFrom(string root)
-        => _root is not null && string.Equals(_root, root, StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>Сброс индекса перед пересборкой из другого корня.</summary>
-    private void ResetIndex()
-    {
-        foreach (var set in _byRoot.Values) set.Clear();
-        _perFile.Clear();
-        _source = null;
-        _root = null;
-        _initialized = false;
-    }
-
-    private void MergeFromMetadata(Dictionary<string, HashSet<string>> meta)
+    private void MergeFromMetadata(ProjectIndex index, Dictionary<string, HashSet<string>> meta)
     {
         foreach (var (root, set) in meta)
         {
-            if (_byRoot.TryGetValue(root, out var target))
+            if (index.ByRoot.TryGetValue(root, out var target))
                 target.UnionWith(set);
         }
     }
 
-    /// <summary>Старая EnsureScanned — вынести тело скана в RunScan.</summary>
-    private void RunScan(string root, CancellationToken ct)
+    /// <summary>Скан кода проекта на использования платформенных имён. <c>false</c> — отменили.</summary>
+    private bool RunScan(ProjectIndex index, string root, CancellationToken ct)
     {
         var sw = Stopwatch.StartNew();
         long totalBytes = 0;
@@ -202,39 +232,44 @@ public sealed class KnownPlatformNames
                 var (names, size) = ScanFile(file, ct);
                 if (names is not null)
                 {
-                    _perFile[file] = names;
-                    MergeIntoByRoot(names);
+                    index.PerFile[file] = names;
+                    MergeIntoByRoot(index, names);
                 }
                 totalBytes += size;
                 fileCount++;
             }
         }
-        catch (OperationCanceledException) { return; }
+        catch (OperationCanceledException) { return false; }
         sw.Stop();
         Log($"scan: {fileCount} files, {totalBytes / 1024}KB, {sw.ElapsedMilliseconds}ms");
+        return true;
     }
 
     /// <summary>
     /// На didSave (или didChange с сохранением): пере-сканировать только этот файл.
-    /// Убрать старые имена файла из индекса, добавить новые.
+    /// Убрать старые имена файла из индекса, добавить новые. Обновляется только
+    /// тот проект, который этот файл сканировал: имена файла не должны попадать
+    /// в индекс чужого проекта.
     /// </summary>
     public void UpdateFile(string filePath, CancellationToken ct = default)
     {
-        // Metadata-режим: список объектов не меняется от правки .tbsl/.bsl.
-        // Scan-режим: пере-сканировать изменённый файл.
-        if (!_initialized || _source?.StartsWith("metadata:") == true) return;
-
         var normalized = NormalizePath(filePath);
-        var (names, _) = ScanFile(normalized, ct);
-
-        lock (_scanLock)
+        foreach (var index in _indexes.Values)
         {
-            if (_perFile.TryRemove(normalized, out var old))
-                RemoveFromByRoot(old);
-            if (names is not null)
+            // Metadata-режим: список объектов не меняется от правки .tbsl/.bsl.
+            if (!index.Initialized || index.Source?.StartsWith("metadata:") == true) continue;
+            if (!index.PerFile.ContainsKey(normalized)) continue;
+
+            var (names, _) = ScanFile(normalized, ct);
+            lock (index.ScanLock)
             {
-                _perFile[normalized] = names;
-                MergeIntoByRoot(names);
+                if (index.PerFile.TryRemove(normalized, out var old))
+                    RemoveFromByRoot(index, old);
+                if (names is not null)
+                {
+                    index.PerFile[normalized] = names;
+                    MergeIntoByRoot(index, names);
+                }
             }
         }
     }
@@ -304,26 +339,28 @@ public sealed class KnownPlatformNames
 
     // ───────────── merge ─────────────
 
-    private void MergeIntoByRoot(IReadOnlyDictionary<string, HashSet<string>> names)
+    private static void MergeIntoByRoot(
+        ProjectIndex index, IReadOnlyDictionary<string, HashSet<string>> names)
     {
         foreach (var (root, set) in names)
         {
-            if (!_byRoot.TryGetValue(root, out var target)) continue;
+            if (!index.ByRoot.TryGetValue(root, out var target)) continue;
             target.UnionWith(set);
         }
     }
 
-    private void RemoveFromByRoot(IReadOnlyDictionary<string, HashSet<string>> names)
+    private static void RemoveFromByRoot(
+        ProjectIndex index, IReadOnlyDictionary<string, HashSet<string>> names)
     {
         // MVP: удаляем только те имена, которых больше нет ни в одном файле.
         // O(files × names) на каждое удаление — приемлемо (didSave редок).
         foreach (var (root, set) in names)
         {
-            if (!_byRoot.TryGetValue(root, out var target)) continue;
+            if (!index.ByRoot.TryGetValue(root, out var target)) continue;
             foreach (var name in set)
             {
                 var stillPresent = false;
-                foreach (var perFile in _perFile.Values)
+                foreach (var perFile in index.PerFile.Values)
                 {
                     if (perFile.TryGetValue(root, out var s) && s.Contains(name))
                     { stillPresent = true; break; }

@@ -26,13 +26,16 @@ public sealed class WatchedFilesHandler : DidChangeWatchedFilesHandlerBase
     private readonly ProjectLoader _loader;
     private readonly DiagnosticsHandler _diagnostics;
     private readonly ProjectNavigation _navigation;
+    private readonly WorkspaceState _workspace;
 
     public WatchedFilesHandler(
-        ProjectLoader loader, DiagnosticsHandler diagnostics, ProjectNavigation navigation)
+        ProjectLoader loader, DiagnosticsHandler diagnostics, ProjectNavigation navigation,
+        WorkspaceState workspace)
     {
         _loader = loader;
         _diagnostics = diagnostics;
         _navigation = navigation;
+        _workspace = workspace;
     }
 
     public override Task<Unit> Handle(DidChangeWatchedFilesParams request, CancellationToken token)
@@ -43,6 +46,14 @@ public sealed class WatchedFilesHandler : DidChangeWatchedFilesHandlerBase
             if (!string.Equals(Path.GetFileName(path), "typedbsl.json",
                     StringComparison.OrdinalIgnoreCase))
                 continue;
+
+            // Проект появился/исчез в окне: список проектов (Ctrl+T, дерево
+            // тестов) должен следовать за диском без перезапуска сервера.
+            if (change.Type == FileChangeType.Deleted)
+                _workspace.RemoveProject(path);
+            else
+                _workspace.AddProject(path);
+
             // Проектный индекс (F12/Shift+F12/Ctrl+T) строится по модулям
             // манифеста — после правки он устарел.
             _navigation.Invalidate();

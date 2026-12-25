@@ -31,8 +31,12 @@ public sealed class LspTestHarness
     /// Error, а не Warning. <c>false</c> — только для тестов, которым нужно
     /// поведение CLI без <c>--strict</c>.
     /// </param>
+    /// <param name="knownPlatformNames">
+    /// Мок известных платформенных имён: <c>(metadataRoot, root) → имена</c>
+    /// (<c>metadataRoot</c> — каталог выгрузки конфигурации проекта файла).
+    /// </param>
     public LspTestHarness(
-        Func<string, IReadOnlyCollection<string>?>? knownPlatformNames = null,
+        Func<string?, string, IReadOnlyCollection<string>?>? knownPlatformNames = null,
         KnownPlatformNames? knownNames = null,
         Uri? uri = null,
         bool strict = true)

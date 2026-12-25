@@ -280,4 +280,33 @@ public class ProjectLoadTests
         Assert.NotNull(ctx.Metadata);
         Assert.Contains("Логотип", ctx.Metadata!.GetConfigurationNames("CommonPicture"));
     }
+
+    [Fact]
+    public void Module_From_Nested_Project_Is_Warned_And_Still_Loaded()
+    {
+        using var p = new TempProject();
+        p.Write("typedbsl.json", """
+        { "version": 1, "modules": [
+            { "file": "lib/Core.tbsl", "name": "Core" }
+        ] }
+        """);
+        // Вложенный проект: свой typedbsl.json — файл принадлежит ему.
+        p.Write("lib/typedbsl.json", """{ "version": 1, "modules": [] }""");
+        p.Write("lib/Core.tbsl", """
+        Функция T(): Число Экспорт
+            Возврат 1;
+        КонецФункции
+        """);
+
+        var ctx = new ProjectContext(false, p.Root);
+        var result = new LoadProjectPass().Run(ctx);
+
+        Assert.Contains(result.Diagnostics, d =>
+            d.Severity == DiagnosticSeverity.Warning
+            && d.Message.Contains("вложенном проекте")
+            && d.Message.Contains("typedbsl.json"));
+        Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+        // Модуль загружен: предупреждение не меняет поведение компиляции.
+        Assert.Contains("Core", ctx.ByName.Keys);
+    }
 }

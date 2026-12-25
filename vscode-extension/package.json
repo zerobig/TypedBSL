@@ -98,7 +98,7 @@
     ],
     "jsonValidation": [
       {
-        "fileMatch": "typedbsl.json",
+        "fileMatch": "**/typedbsl.json",
         "url": "./schemas/typedbsl.schema.json"
       }
     ]

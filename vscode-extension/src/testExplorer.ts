@@ -25,6 +25,8 @@ export interface TestSuiteDto {
     name: string;
     module: string;
     file: string;
+    /// Имя проекта (поле `name` манифеста, иначе имя каталога) — группа дерева.
+    project: string;
     manifest: string;
     range: LspRange;
     cases: TestCaseDto[];
@@ -73,9 +75,12 @@ export interface TestExplorer {
 
 /// Регистрирует контроллер `typedbsl` в панели Testing. `getClient` — доступ к
 /// LSP-клиенту: он создаётся в `activate` и до старта равен `undefined`.
+/// `manifestWatcher` — общий watcher `**/typedbsl.json` из `activate`: по его
+/// событиям список тестов перестраивается (проект появился/исчез/изменился).
 export function registerTestExplorer(
     context: vscode.ExtensionContext,
     getClient: () => LanguageClient | undefined,
+    manifestWatcher: vscode.FileSystemWatcher,
 ): TestExplorer {
     const controller = vscode.tests.createTestController('typedbsl', 'TypedBSL');
     context.subscriptions.push(controller);
@@ -84,6 +89,8 @@ export function registerTestExplorer(
     const suiteMeta = new Map<string, { manifest: string; suite: TestSuiteDto }>();
     // id кейса → элемент дерева (для сопоставления с результатом прогона).
     const caseItems = new Map<string, vscode.TestItem>();
+    // id проекта (корневого элемента дерева) → манифест.
+    const projectManifests = new Map<string, string>();
 
     const suiteId = (suite: TestSuiteDto): string =>
         `${suite.manifest}|${suite.module}|${suite.name}`;
@@ -104,22 +111,39 @@ export function registerTestExplorer(
         const manifests = (await vscode.workspace.findFiles(
             '**/typedbsl.json', '**/{node_modules,bin,obj,out,dist}/**'))
             .map((uri) => uri.fsPath);
-        if (manifests.length === 0) return;
 
-        let result: TestsListResult;
-        try {
-            result = await client.sendRequest<TestsListResult>(
-                'typedbsl/tests/list', { manifests });
-        } catch {
-            // Сервер ещё не готов или старый (без запроса) — дерево не строим.
-            return;
+        // Проектов нет (последний манифест удалён) — дерево очищаем ниже.
+        let result: TestsListResult = { suites: [], errors: [] };
+        if (manifests.length > 0) {
+            try {
+                result = await client.sendRequest<TestsListResult>(
+                    'typedbsl/tests/list', { manifests });
+            } catch {
+                // Сервер ещё не готов или старый (без запроса) — дерево не строим.
+                return;
+            }
         }
 
         suiteMeta.clear();
         caseItems.clear();
+        projectManifests.clear();
         const roots: vscode.TestItem[] = [];
+        const projectItems = new Map<string, vscode.TestItem>();
 
         for (const suite of result.suites ?? []) {
+            // Дерево: проект (папка с typedbsl.json) → набор → кейс.
+            const projectId = `project:${suite.manifest}`;
+            let projectItem = projectItems.get(projectId);
+            if (!projectItem) {
+                const projectDir = path.dirname(suite.manifest);
+                projectItem = controller.createTestItem(
+                    projectId, suite.project || path.basename(projectDir));
+                projectItem.description = projectDir;
+                projectItems.set(projectId, projectItem);
+                projectManifests.set(projectId, suite.manifest);
+                roots.push(projectItem);
+            }
+
             const id = suiteId(suite);
             const uri = vscode.Uri.file(suite.file);
             const item = controller.createTestItem(id, suite.name, uri);
@@ -136,7 +160,7 @@ export function registerTestExplorer(
             }
             item.children.replace(children);
             suiteMeta.set(id, { manifest: suite.manifest, suite });
-            roots.push(item);
+            projectItem.children.add(item);
         }
 
         controller.items.replace(roots);
@@ -221,21 +245,23 @@ export function registerTestExplorer(
                 if (!request.include) {
                     // «Run All»: один прогон на манифест — компиляция проекта
                     // не повторяется для каждого набора.
-                    const byManifest = new Map<string, vscode.TestItem[]>();
-                    controller.items.forEach((suiteItem) => {
-                        const meta = suiteMeta.get(suiteItem.id);
-                        if (!meta) return;
-                        const cases = byManifest.get(meta.manifest) ?? [];
-                        suiteItem.children.forEach((child) => cases.push(child));
-                        byManifest.set(meta.manifest, cases);
-                    });
-                    for (const [manifest, cases] of byManifest) {
-                        await runOnce(client, run, { manifest }, cases, token);
+                    for (const [projectId, manifest] of projectManifests) {
+                        const projectItem = controller.items.get(projectId);
+                        if (!projectItem) continue;
+                        await runOnce(client, run, { manifest },
+                            collectProjectCases(projectItem), token);
                     }
                     return;
                 }
 
                 for (const target of request.include) {
+                    const projectManifest = projectManifests.get(target.id);
+                    if (projectManifest !== undefined) {
+                        // Запуск по элементу проекта — все его наборы разом.
+                        await runOnce(client, run, { manifest: projectManifest },
+                            collectProjectCases(target), token);
+                        continue;
+                    }
                     const meta = suiteMeta.get(target.id);
                     if (caseItems.has(target.id)) {
                         // Кейс: отбор по набору и имени кейса.
@@ -267,6 +293,15 @@ export function registerTestExplorer(
         return cases;
     }
 
+    /// Кейсы всех наборов проекта (дети элементов-наборов).
+    function collectProjectCases(projectItem: vscode.TestItem): vscode.TestItem[] {
+        const cases: vscode.TestItem[] = [];
+        projectItem.children.forEach((suiteItem) => {
+            suiteItem.children.forEach((child) => cases.push(child));
+        });
+        return cases;
+    }
+
     // Список тестов меняется вместе с исходниками наборов и манифестами.
     context.subscriptions.push(
         vscode.workspace.onDidSaveTextDocument((document) => {
@@ -274,7 +309,14 @@ export function registerTestExplorer(
                 || path.basename(document.fileName) === 'typedbsl.json') {
                 void refresh();
             }
-        })
+        }),
+        // Манифест создан/изменён/удалён (в т.ч. вне редактора: `typedbsl
+        // --init` в терминале, git) — проекты и наборы в дереве меняются.
+        manifestWatcher.onDidCreate(() => void refresh()),
+        manifestWatcher.onDidChange(() => void refresh()),
+        manifestWatcher.onDidDelete(() => void refresh()),
+        // Папки окна добавились/убрались — проектов в дереве стало больше/меньше.
+        vscode.workspace.onDidChangeWorkspaceFolders(() => void refresh()),
     );
 
     return { controller, refresh };

@@ -105,11 +105,11 @@ public class KnownPlatformNamesTests
     }
 
     [Fact]
-    public void EnsureInitialized_Rebuilds_Index_When_Root_Changes()
+    public void EnsureInitialized_Keeps_Indexes_Per_Root()
     {
-        // Манифест перечитан и поле metadata указало на другую выгрузку
-        // конфигурации: индекс пересобирается с нуля, а не дополняется —
-        // имена старой конфигурации не должны «прилипать» к completion.
+        // В окне два проекта с разными выгрузками конфигурации: индексы
+        // независимы, имена одного проекта не «прилипают» к другому.
+        // Раньше индекс был один, и смена корня пересобирала его с нуля.
         var root = Path.Combine(Path.GetTempPath(), "ls_reroot_" + Guid.NewGuid().ToString("N"));
         var dir1 = Path.Combine(root, "dump1");
         var dir2 = Path.Combine(root, "dump2");
@@ -136,16 +136,25 @@ public class KnownPlatformNamesTests
 
             var known = new KnownPlatformNames();
             known.EnsureInitialized(dir1);
-            Assert.Contains("Номенклатура", known.GetTypePrefixNames("СправочникСсылка")!);
+            Assert.Contains("Номенклатура", known.GetTypePrefixNames(dir1, "СправочникСсылка")!);
 
             // Повторный вызов с тем же корнем — no-op (индекс не пересобирается).
             known.EnsureInitialized(dir1);
-            Assert.Contains("Номенклатура", known.GetTypePrefixNames("СправочникСсылка")!);
+            Assert.Contains("Номенклатура", known.GetTypePrefixNames(dir1, "СправочникСсылка")!);
 
+            // Второй проект: свой индекс, имена первого в него не попадают.
             known.EnsureInitialized(dir2);
-            var names = known.GetTypePrefixNames("СправочникСсылка")!;
+            var names = known.GetTypePrefixNames(dir2, "СправочникСсылка")!;
             Assert.Contains("Контрагенты", names);
             Assert.DoesNotContain("Номенклатура", names);
+
+            // И наоборот: индекс первого проекта не изменился.
+            Assert.Contains("Номенклатура", known.GetTypePrefixNames(dir1, "СправочникСсылка")!);
+            Assert.DoesNotContain("Контрагенты", known.GetTypePrefixNames(dir1, "СправочникСсылка")!);
+
+            // Неизвестный корень — пусто (а не имена соседа).
+            var unknown = known.GetTypePrefixNames(Path.Combine(root, "нет"), "СправочникСсылка")!;
+            Assert.Empty(unknown);
         }
         finally
         {

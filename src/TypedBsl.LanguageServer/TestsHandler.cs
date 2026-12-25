@@ -36,6 +36,8 @@ public sealed class TestSuiteDto
     public string Name { get; set; } = "";
     public string Module { get; set; } = "";
     public string File { get; set; } = "";
+    /// <summary>Имя проекта (поле <c>name</c> манифеста, иначе имя каталога) — группа в дереве Test Explorer.</summary>
+    public string Project { get; set; } = "";
     /// <summary>Манифест проекта (<c>typedbsl.json</c>) — параметр <c>typedbsl/tests/run</c>.</summary>
     public string Manifest { get; set; } = "";
     public Range Range { get; set; } = new(new Position(0, 0), new Position(0, 0));
@@ -136,6 +138,7 @@ public sealed class TestsListHandler : IJsonRpcRequestHandler<TestsListParams, T
                     Name = suite.Suite,
                     Module = suite.Module,
                     File = Path.GetFullPath(suite.FilePath),
+                    Project = context.ProjectName,
                     Manifest = Path.GetFullPath(manifest),
                     Range = LspNavigation.ToRange(suite.Span),
                 };
@@ -158,11 +161,10 @@ public sealed class TestsListHandler : IJsonRpcRequestHandler<TestsListParams, T
         if (request.Manifests is { Count: > 0 })
             return request.Manifests.Where(m => !string.IsNullOrWhiteSpace(m));
 
-        // Явного списка нет — проекты, о которых сервер узнал из открытых
-        // документов (workspaceFolders LSP-сервер не использует).
-        return _workspace.Roots
-            .Select(root => Path.Combine(root, "typedbsl.json"))
-            .Where(File.Exists);
+        // Явного списка нет — все проекты окна, о которых знает сервер
+        // (initializationOptions.projects от клиента + открытые документы +
+        // события watcher'а по typedbsl.json).
+        return _workspace.Manifests;
     }
 }
 

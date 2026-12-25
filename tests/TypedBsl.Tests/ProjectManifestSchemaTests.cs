@@ -151,8 +151,10 @@ public class ProjectManifestSchemaTests
             File.ReadAllText(Path.Combine(ExtensionDir(), "package.json")))!.AsObject();
         var validations = package["contributes"]!.AsObject()["jsonValidation"]!.AsArray();
 
+        // Глоб, а не просто имя файла: проектов в окне может быть несколько,
+        // манифесты лежат во вложенных каталогах папок окна.
         var matches = validations
-            .Where(v => v!.AsObject()["fileMatch"]?.GetValue<string>() == "typedbsl.json")
+            .Where(v => v!.AsObject()["fileMatch"]?.GetValue<string>() == "**/typedbsl.json")
             .ToList();
         var entry = Assert.Single(matches)!.AsObject();
         Assert.Equal("./schemas/typedbsl.schema.json", entry["url"]!.GetValue<string>());

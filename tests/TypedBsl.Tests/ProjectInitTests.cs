@@ -68,6 +68,36 @@ public class ProjectInitTests
         Assert.Empty(ProjectInitializer.DiscoverSourceFiles(p.Root));
     }
 
+    [Fact]
+    public void Discover_Skips_Files_Of_Nested_Project()
+    {
+        using var p = new TempProject();
+        p.Write("common/Модели.tbsl", SimpleModule);
+        // Вложенный проект: свой typedbsl.json, его файлы родителю не принадлежат.
+        p.Write("lib/typedbsl.json", """{ "version": 1, "modules": [] }""");
+        p.Write("lib/Коллекции.tbsl", SimpleModule);
+        p.Write("lib/deep/Ещё.tbsl", SimpleModule);
+
+        var files = ProjectInitializer.DiscoverSourceFiles(p.Root);
+
+        Assert.Equal(new[] { "common/Модели.tbsl" }, files.ToArray());
+    }
+
+    [Fact]
+    public void Initialize_Does_Not_Take_Files_Of_Nested_Project()
+    {
+        using var p = new TempProject();
+        p.Write("common/Модели.tbsl", SimpleModule);
+        p.Write("lib/typedbsl.json", """{ "version": 1, "modules": [] }""");
+        p.Write("lib/Коллекции.tbsl", SimpleModule);
+
+        var result = ProjectInitializer.Initialize(Path.Combine(p.Root, "typedbsl.json"));
+
+        Assert.Equal("common/Модели.tbsl", Assert.Single(result.Added).File);
+        // Манифест вложенного проекта не тронут.
+        Assert.Empty(ProjectManifest.Load(Path.Combine(p.Root, "lib", "typedbsl.json")).Modules);
+    }
+
     // ───────────── BuildEntry ─────────────
 
     [Fact]

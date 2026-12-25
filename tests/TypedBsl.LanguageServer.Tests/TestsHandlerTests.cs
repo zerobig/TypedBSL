@@ -71,6 +71,8 @@ public class TestsHandlerTests
         Assert.Equal("Арифметика", suite.Name);
         Assert.Equal("ТестыАрифметика", suite.Module);
         Assert.Equal(p.ManifestPath, suite.Manifest);
+        // Имя проекта — группа в дереве Test Explorer.
+        Assert.Equal("ls-tests", suite.Project);
         Assert.Equal(Path.GetFullPath(p.Root), Path.GetDirectoryName(suite.File));
 
         var testCase = Assert.Single(suite.Cases);
@@ -92,6 +94,44 @@ public class TestsHandlerTests
         var result = await handler.Handle(new TestsListParams(), CancellationToken.None);
 
         Assert.Equal("Сложение", Assert.Single(Assert.Single(result.Suites).Cases).Name);
+    }
+
+    [Fact]
+    public async Task List_Returns_Suites_From_All_Projects_Of_Workspace()
+    {
+        using var p = new TempProject();
+        // Второй проект окна — без поля `name`: имя проекта берётся из каталога.
+        var otherRoot = Path.Combine(p.Root, "lib");
+        Directory.CreateDirectory(otherRoot);
+        var otherManifest = Path.Combine(otherRoot, "typedbsl.json");
+        File.WriteAllText(otherManifest, """
+        { "version": 1, "modules": [
+            { "file": "ТестыБиблиотека.tbsl", "kind": "server-common", "name": "ТестыБиблиотека" }
+        ] }
+        """);
+        File.WriteAllText(Path.Combine(otherRoot, "ТестыБиблиотека.tbsl"), """
+        Процедура Зарегистрировать() Экспорт
+            Тесты.Набор("Библиотека");
+            Тесты.Кейс("Просто", () => {
+                Утверждения.Равно(1, 1);
+            });
+        КонецПроцедуры
+        """);
+
+        var loader = new ProjectLoader();
+        var workspace = new WorkspaceState();
+        workspace.Apply(new Newtonsoft.Json.Linq.JObject
+        {
+            ["projects"] = new Newtonsoft.Json.Linq.JArray(p.ManifestPath, otherManifest),
+        });
+
+        var handler = new TestsListHandler(loader, workspace);
+        var result = await handler.Handle(new TestsListParams(), CancellationToken.None);
+
+        Assert.Empty(result.Errors);
+        Assert.Equal(2, result.Suites.Count);
+        Assert.Equal("ls-tests", Assert.Single(result.Suites, s => s.Manifest == p.ManifestPath).Project);
+        Assert.Equal("lib", Assert.Single(result.Suites, s => s.Manifest == otherManifest).Project);
     }
 
     [Fact]

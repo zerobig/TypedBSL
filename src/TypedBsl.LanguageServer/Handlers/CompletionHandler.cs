@@ -73,7 +73,7 @@ public sealed class CompletionHandler : CompletionHandlerBase
             // type-аннотации) — text-fallback для type-префикса не зависит от AST.
             if (before != '.') return Task.FromResult(Empty());
             var fallback = TypePrefixCompletion(
-                doc.Source, request.Position.Line, request.Position.Character);
+                uri, doc.Source, request.Position.Line, request.Position.Character);
             return Task.FromResult(fallback.Count == 0 ? Empty() : ToCompletionList(fallback));
         }
 
@@ -90,7 +90,7 @@ public sealed class CompletionHandler : CompletionHandlerBase
             // не покрывает (type-ref не traversится, после desugar аннотация исчезает).
             // Text-fallback: имя непосредственно перед точкой → entity-имена из метаданных.
             if (members.Count == 0)
-                members = TypePrefixCompletion(doc.Source, request.Position.Line, request.Position.Character);
+                members = TypePrefixCompletion(uri, doc.Source, request.Position.Line, request.Position.Character);
         }
         else
         {
@@ -171,9 +171,12 @@ public sealed class CompletionHandler : CompletionHandlerBase
     /// <summary>
     /// Completion type-префикса: <c>СправочникСсылка.|</c> → entity-имена из метаданных.
     /// Определяет идентификатор непосредственно перед точкой и резолвит его через
-    /// <see cref="KnownPlatformNames.GetTypePrefixNames"/>.
+    /// <see cref="KnownPlatformNames.GetTypePrefixNames(string, string)"/> — только
+    /// для проекта документа: в рабочей области может быть несколько
+    /// <c>typedbsl.json</c>, имена соседней конфигурации в подсказку не попадают.
     /// </summary>
-    private IReadOnlyList<MemberInfo> TypePrefixCompletion(string source, int lspLine, int lspCol)
+    private IReadOnlyList<MemberInfo> TypePrefixCompletion(
+        Uri uri, string source, int lspLine, int lspCol)
     {
         var word = WordBeforeDot(source, lspLine, lspCol);
         if (word is null) return Array.Empty<MemberInfo>();
@@ -186,7 +189,7 @@ public sealed class CompletionHandler : CompletionHandlerBase
                     k, new NamedType($"{MetadataObjectTypes.BaseName}.{k}"), MemberKind.Field))
                 .ToList();
 
-        var names = _knownNames.GetTypePrefixNames(word);
+        var names = _knownNames.GetTypePrefixNames(_loader.GetMetadataRoot(uri), word);
         if (names is null || names.Count == 0) return Array.Empty<MemberInfo>();
 
         return names

@@ -62,6 +62,7 @@ public sealed class LoadProjectPass : IProjectPass
                 return new ProjectPassResult(diagnostics);
             }
             context.SetRuntimeModuleSuffix(explicitSuffix);
+            context.SetProjectName(manifest.Name!);
         }
         else
         {
@@ -71,6 +72,7 @@ public sealed class LoadProjectPass : IProjectPass
                 context.ManifestDirectory.TrimEnd(
                     Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
             context.SetRuntimeModuleSuffix(GeneratedNames.ProjectSuffix(directoryName));
+            context.SetProjectName(directoryName);
         }
 
         if (!string.IsNullOrEmpty(manifest.Metadata))
@@ -113,6 +115,18 @@ public sealed class LoadProjectPass : IProjectPass
             {
                 diagnostics.Add(Error($"Файл модуля не найден: {entry.File}"));
                 continue;
+            }
+
+            // Файл из вложенного проекта (в подкаталоге свой typedbsl.json):
+            // у него свой владелец, и в этом проекте модуль лишний.
+            if (FindNestedProject(context.ManifestDirectory, filePath) is { } nested)
+            {
+                diagnostics.Add(new Diagnostic(
+                    SourceSpan.None,
+                    $"Файл '{entry.File}' лежит во вложенном проекте " +
+                    $"'{Path.GetFileName(nested)}' (там свой typedbsl.json): " +
+                    "модуль попадает в два проекта — оставьте его только в одном манифесте.",
+                    DiagnosticSeverity.Warning));
             }
 
             string sourceText;
@@ -257,4 +271,29 @@ public sealed class LoadProjectPass : IProjectPass
 
     private static Diagnostic Error(string message)
         => new(SourceSpan.None, message, DiagnosticSeverity.Error);
+
+    /// <summary>
+    /// Ближайший вложенный проект файла: каталог между
+    /// <paramref name="manifestDirectory"/> и файлом, где лежит свой
+    /// <c>typedbsl.json</c>. <c>null</c> — файл принадлежит этому проекту.
+    /// </summary>
+    private static string? FindNestedProject(string manifestDirectory, string filePath)
+    {
+        var manifestFull = Trim(Path.GetFullPath(manifestDirectory));
+        var dir = Path.GetDirectoryName(Path.GetFullPath(filePath));
+        while (!string.IsNullOrEmpty(dir))
+        {
+            if (string.Equals(Trim(dir), manifestFull, StringComparison.OrdinalIgnoreCase))
+                return null;
+            if (File.Exists(Path.Combine(dir, "typedbsl.json")))
+                return dir;
+            var parent = Path.GetDirectoryName(dir);
+            if (string.Equals(parent, dir, StringComparison.OrdinalIgnoreCase)) break;
+            dir = parent;
+        }
+        return null;
+
+        static string Trim(string path)
+            => path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+    }
 }

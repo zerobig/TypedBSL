@@ -72,12 +72,12 @@ public class PerformanceTests
         // knownPlatformNames замокан: реальный KnownPlatformNames на первом же
         // запросе сканирует каталог проекта, и в замер попало бы сканирование
         // файловой системы, а не компилятор.
-        var warm = new LspTestHarness(knownPlatformNames: _ => null);
+        var warm = new LspTestHarness(knownPlatformNames: (_, _) => null);
         warm.Open("Функция Ф(X: Число): Число\n    Возврат X;\nКонецФункции\n");
         await warm.HoverAtAsync(1, 12);
 
         // 1. didOpen: разбор + AST.
-        var harness = new LspTestHarness(knownPlatformNames: _ => null);
+        var harness = new LspTestHarness(knownPlatformNames: (_, _) => null);
         var sw = Stopwatch.StartNew();
         harness.Open(source);
         var openMs = sw.ElapsedMilliseconds;

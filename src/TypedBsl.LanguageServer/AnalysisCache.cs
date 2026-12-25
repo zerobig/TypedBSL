@@ -24,10 +24,15 @@ public sealed class AnalysisCache
 
     private sealed record LintEntry(int Version, IReadOnlyList<Diagnostic> Diagnostics);
 
-    private readonly Func<string, IReadOnlyCollection<string>?>? _knownNames;
+    private readonly Func<string?, string, IReadOnlyCollection<string>?>? _knownNames;
     private readonly Func<bool>? _strict;
 
-    /// <param name="knownNames">P2-11a: имена платформенных корней для completion.</param>
+    /// <param name="knownNames">P2-11a: имена платформенных корней для completion.
+    /// Первый аргумент — каталог метаданных проекта (каталог из поля <c>metadata</c>
+    /// манифеста либо каталог манифеста; <c>null</c> — файл вне проекта), второй —
+    /// имя корня (<c>Справочники</c>, <c>Документы</c>, ...). Имена берутся только из
+    /// индекса этого проекта: в рабочей области может быть несколько
+    /// <c>typedbsl.json</c>, соседний проект не подмешивается.</param>
     /// <param name="strict">
     /// Строгий режим проверок типов (<c>typedbsl.strict</c>, см.
     /// <see cref="TypedBslSettings.Strict"/>) — читается на каждый новый
@@ -35,7 +40,7 @@ public sealed class AnalysisCache
     /// <c>ProjectLoader.SetStrict</c> → <c>ProjectReloaded</c> → <see cref="InvalidateAll"/>.
     /// </param>
     public AnalysisCache(
-        Func<string, IReadOnlyCollection<string>?>? knownNames = null,
+        Func<string?, string, IReadOnlyCollection<string>?>? knownNames = null,
         Func<bool>? strict = null)
     {
         _knownNames = knownNames;
@@ -77,9 +82,23 @@ public sealed class AnalysisCache
             strict: _strict?.Invoke() ?? false,
             project: project,
             dispatcherModuleName: DispatcherFor(module, project),
-            knownPlatformNames: _knownNames,
+            knownPlatformNames: KnownNamesFor(project),
             moduleKind: module?.Kind ?? ModuleKind.Server,
             objectModuleName: ObjectModuleName(module));
+    }
+
+    /// <summary>
+    /// Известные имена (P2-11a) для проекта файла: ключ индекса
+    /// <see cref="KnownPlatformNames"/> — каталог метаданных проекта (поле
+    /// <c>metadata</c> манифеста либо каталог манифеста). Файл вне проекта
+    /// (<paramref name="project"/> = <c>null</c>) — имён нет: конфигурация
+    /// соседнего проекта рабочей области в подсказку попадать не должна.
+    /// </summary>
+    private Func<string, IReadOnlyCollection<string>?>? KnownNamesFor(ProjectContext? project)
+    {
+        if (_knownNames is null) return null;
+        var metadataRoot = project?.MetadataDirectory ?? project?.ManifestDirectory;
+        return rootName => _knownNames(metadataRoot, rootName);
     }
 
     /// <summary>
@@ -104,7 +123,7 @@ public sealed class AnalysisCache
             strict: _strict?.Invoke() ?? false,
             project: project,
             dispatcherModuleName: DispatcherFor(module, project),
-            knownPlatformNames: _knownNames,
+            knownPlatformNames: KnownNamesFor(project),
             lint: true,
             sourceText: doc.Source,
             moduleKind: module?.Kind ?? ModuleKind.Server,

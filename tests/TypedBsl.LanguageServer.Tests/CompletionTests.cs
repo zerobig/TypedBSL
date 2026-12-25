@@ -1,4 +1,4 @@
-using OmniSharp.Extensions.LanguageServer.Protocol.Models;
+﻿using OmniSharp.Extensions.LanguageServer.Protocol.Models;
 using Xunit;
 using TypedBsl.Compiler.Semantics.Types;
 using TypedBsl.Compiler.Semantics.Analysis;
@@ -113,7 +113,7 @@ public class CompletionTests
     public async Task Completion_After_Справочники_Returns_Known_Names()
     {
         // Mock: Справочники → { Номенклатура, Сотрудники }
-        var h = new LspTestHarness(knownPlatformNames: name =>
+        var h = new LspTestHarness(knownPlatformNames: (_, name) =>
             string.Equals(name, "Справочники", StringComparison.OrdinalIgnoreCase)
                 ? new[] { "Номенклатура", "Сотрудники" }
                 : null);
@@ -131,7 +131,7 @@ public class CompletionTests
     [Fact]
     public async Task Completion_Справочники_In_Assignment_Returns_Known_Names()
     {
-        var h = new LspTestHarness(knownPlatformNames: name =>
+        var h = new LspTestHarness(knownPlatformNames: (_, name) =>
             string.Equals(name, "Справочники", StringComparison.OrdinalIgnoreCase)
                 ? new[] { "Номенклатура" }
                 : null);
@@ -230,7 +230,7 @@ public class CompletionTests
     [Fact]
     public async Task Completion_In_LetStmt_Initializer_Incomplete()
     {
-        var h = new LspTestHarness(knownPlatformNames: name =>
+        var h = new LspTestHarness(knownPlatformNames: (_, name) =>
             string.Equals(name, "Справочники", StringComparison.OrdinalIgnoreCase)
                 ? new[] { "Номенклатура" }
                 : null);
@@ -263,7 +263,7 @@ public class CompletionTests
     [Fact]
     public async Task Completion_In_ReturnStmt_Incomplete()
     {
-        var h = new LspTestHarness(knownPlatformNames: name =>
+        var h = new LspTestHarness(knownPlatformNames: (_, name) =>
             string.Equals(name, "Документы", StringComparison.OrdinalIgnoreCase)
                 ? new[] { "ЗаказКлиента" }
                 : null);

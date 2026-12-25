@@ -14,6 +14,7 @@ import {
     parseSignature,
 } from './bsldocTemplate';
 import { registerTestExplorer } from './testExplorer';
+import { findProjectManifests, isInsideFolder } from './workspaceProjects';
 
 let client: LanguageClient | undefined;
 
@@ -91,12 +92,17 @@ export function activate(context: vscode.ExtensionContext): void {
 
     const clientOptions: LanguageClientOptions = {
         documentSelector: [{ scheme: 'file', language: 'typedbsl' }],
-        // Начальные настройки сервера (см. TypedBslSettings на сервере).
+        // Начальные настройки сервера (см. TypedBslSettings на сервере) и
+        // список проектов окна: один сервер обслуживает все папки окна, и
+        // Ctrl+T / дерево тестов должны видеть все `typedbsl.json`, а не только
+        // открытые файлы (WorkspaceState.Apply).
         initializationOptions: () => ({
             inlayHints: { variableTypes: inlayVariableTypes() },
             strict: strictTypeChecks(),
             lint: lintEnabled(),
             oscriptPath: oscriptPath(),
+            projects: findProjectManifests(
+                (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath)),
         }),
         synchronize: {
             // Диагностики/hover/completion — через LSP-запросы, не через
@@ -165,10 +171,41 @@ export function activate(context: vscode.ExtensionContext): void {
         })
     );
 
-    // Test Explorer (панель Testing): дерево наборов и кейсов строится по
-    // запросу typedbsl/tests/list, прогон идёт через typedbsl/tests/run —
+    // Смена папок окна: о новых проектах сервер узнаёт тем же каналом, что и об
+    // изменении манифестов на диске (`workspace/didChangeWatchedFiles` →
+    // WorkspaceState), — список проектов для Ctrl+T и дерева тестов следует за
+    // окном без перезапуска сервера.
+    context.subscriptions.push(
+        vscode.workspace.onDidChangeWorkspaceFolders((e) => {
+            const folders = (vscode.workspace.workspaceFolders ?? [])
+                .map((f) => f.uri.fsPath);
+            // FileChangeType: 1 — Created, 3 — Deleted.
+            const changes: { uri: string; type: number }[] = [];
+            for (const added of e.added) {
+                for (const manifest of findProjectManifests([added.uri.fsPath])) {
+                    changes.push({ uri: vscode.Uri.file(manifest).toString(), type: 1 });
+                }
+            }
+            for (const removed of e.removed) {
+                const removedPath = removed.uri.fsPath;
+                // Папка внутри оставшейся в окне — её проекты не теряются.
+                if (folders.some((f) => isInsideFolder(removedPath, f))) continue;
+                for (const manifest of findProjectManifests([removedPath])) {
+                    changes.push({ uri: vscode.Uri.file(manifest).toString(), type: 3 });
+                }
+            }
+            if (changes.length === 0) return;
+            client?.sendNotification('workspace/didChangeWatchedFiles', { changes })
+                .catch(() => {
+                    // Сервер ещё не запущен — список придёт при старте.
+                });
+        })
+    );
+
+    // Test Explorer (панель Testing): дерево «проект → набор → кейс» строится
+    // по запросу typedbsl/tests/list, прогон идёт через typedbsl/tests/run —
     // тем же конвейером, что и `typedbsl test`.
-    const testExplorer = registerTestExplorer(context, () => client);
+    const testExplorer = registerTestExplorer(context, () => client, manifestWatcher);
 
     // Не await: activate() не может быть async. LanguageClient сам
     // делает handshake, hover/completion ждут готовности.

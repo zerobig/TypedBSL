@@ -85,6 +85,9 @@ public static class ProjectInitializer
     /// отсортированные (детерминированный порядок записей).
     /// Пропускаются <c>bin</c>, <c>obj</c>, <c>generated</c>, <c>node_modules</c>
     /// и каталоги, начинающиеся с точки (<c>.git</c>, <c>.vs</c>, <c>.vscode</c>).
+    /// Каталог со своим <c>typedbsl.json</c> — вложенный проект: его файлы
+    /// принадлежат ему (проект файла определяется ближайшим манифестом вверх по
+    /// дереву, как <c>tsconfig.json</c>), в родительский манифест не попадают.
     /// </summary>
     public static IReadOnlyList<string> DiscoverSourceFiles(string rootDirectory)
     {
@@ -107,6 +110,8 @@ public static class ProjectInitializer
                 var name = Path.GetFileName(sub);
                 if (name.StartsWith(".", StringComparison.Ordinal)) continue;
                 if (SkippedDirectories.Contains(name)) continue;
+                // Вложенный проект (свой манифест) владеет своими файлами.
+                if (File.Exists(Path.Combine(sub, "typedbsl.json"))) continue;
                 Walk(sub);
             }
         }

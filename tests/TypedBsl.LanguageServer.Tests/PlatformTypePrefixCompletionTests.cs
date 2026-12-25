@@ -1,4 +1,4 @@
-using OmniSharp.Extensions.LanguageServer.Protocol.Models;
+﻿using OmniSharp.Extensions.LanguageServer.Protocol.Models;
 using Xunit;
 
 namespace TypedBsl.LanguageServer.Tests;
@@ -9,7 +9,12 @@ namespace TypedBsl.LanguageServer.Tests;
 /// </summary>
 public class PlatformTypePrefixCompletionTests
 {
-    private static KnownPlatformNames WithMetadata()
+    /// <summary>
+    /// Харнесс с индексом известных имён: файл лежит в каталоге выгрузки
+    /// (там же <c>Configuration.xml</c>), поэтому completion берёт имена
+    /// именно этого проекта (индекс <see cref="KnownPlatformNames"/> — на проект).
+    /// </summary>
+    private static LspTestHarness Harness()
     {
         var dir = Path.Combine(Path.GetTempPath(), "ls_meta_" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
@@ -35,7 +40,8 @@ public class PlatformTypePrefixCompletionTests
             """);
         var known = new KnownPlatformNames();
         known.EnsureInitialized(dir);
-        return known;
+        return new LspTestHarness(
+            knownNames: known, uri: new Uri(Path.Combine(dir, "test.tbsl")));
     }
 
     private static IReadOnlyList<string> Labels(CompletionList? list)
@@ -44,7 +50,7 @@ public class PlatformTypePrefixCompletionTests
     [Fact]
     public async Task Completion_After_СправочникСсылка_Returns_Catalog_Names()
     {
-        var h = new LspTestHarness(knownNames: WithMetadata());
+        var h = Harness();
         h.Open("""
         Функция F()
             Б: СправочникСсылка.
@@ -61,7 +67,7 @@ public class PlatformTypePrefixCompletionTests
     [Fact]
     public async Task Completion_After_СправочникОбъект_Returns_Catalog_Names()
     {
-        var h = new LspTestHarness(knownNames: WithMetadata());
+        var h = Harness();
         h.Open("""
         Функция F()
             Б: СправочникОбъект.
@@ -77,7 +83,7 @@ public class PlatformTypePrefixCompletionTests
     [Fact]
     public async Task Completion_After_ДокументСсылка_Returns_Document_Names()
     {
-        var h = new LspTestHarness(knownNames: WithMetadata());
+        var h = Harness();
         h.Open("""
         Функция F()
             Б: ДокументСсылка.
@@ -93,7 +99,7 @@ public class PlatformTypePrefixCompletionTests
     [Fact]
     public async Task Completion_After_ПеречислениеСсылка_Returns_Enum_Names()
     {
-        var h = new LspTestHarness(knownNames: WithMetadata());
+        var h = Harness();
         h.Open("""
         Функция F()
             Б: ПеречислениеСсылка.
@@ -109,7 +115,7 @@ public class PlatformTypePrefixCompletionTests
     [Fact]
     public async Task Completion_After_ПланВидовРасчетаСсылка_Returns_Plan_Names()
     {
-        var h = new LspTestHarness(knownNames: WithMetadata());
+        var h = Harness();
         h.Open("""
         Функция F()
             Б: ПланВидовРасчетаСсылка.
@@ -125,7 +131,7 @@ public class PlatformTypePrefixCompletionTests
     [Fact]
     public async Task Completion_After_РегистрБухгалтерииМенеджер_Returns_Register_Names()
     {
-        var h = new LspTestHarness(knownNames: WithMetadata());
+        var h = Harness();
         h.Open("""
         Функция F()
             Б: РегистрБухгалтерииМенеджер.
@@ -141,7 +147,7 @@ public class PlatformTypePrefixCompletionTests
     [Fact]
     public async Task Completion_After_РегистрРасчетаНаборЗаписей_Returns_Register_Names()
     {
-        var h = new LspTestHarness(knownNames: WithMetadata());
+        var h = Harness();
         h.Open("""
         Функция F()
             Б: РегистрРасчетаНаборЗаписей.
@@ -157,7 +163,7 @@ public class PlatformTypePrefixCompletionTests
     [Fact]
     public async Task Completion_After_ОбработкаОбъект_Returns_DataProcessor_Names()
     {
-        var h = new LspTestHarness(knownNames: WithMetadata());
+        var h = Harness();
         h.Open("""
         Функция F()
             Б: ОбработкаОбъект.
@@ -174,7 +180,7 @@ public class PlatformTypePrefixCompletionTests
     [Fact]
     public async Task Completion_After_ОтчетОбъект_Returns_Report_Names()
     {
-        var h = new LspTestHarness(knownNames: WithMetadata());
+        var h = Harness();
         h.Open("""
         Функция F()
             Б: ОтчетОбъект.
@@ -191,7 +197,7 @@ public class PlatformTypePrefixCompletionTests
     [Fact]
     public async Task Completion_After_ОпределяемыйТип_Returns_DefinedType_Names()
     {
-        var h = new LspTestHarness(knownNames: WithMetadata());
+        var h = Harness();
         h.Open("""
         Функция F()
             Б: ОпределяемыйТип.

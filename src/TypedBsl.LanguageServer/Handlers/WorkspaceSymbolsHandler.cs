@@ -8,9 +8,10 @@ namespace TypedBsl.LanguageServer;
 
 /// <summary>
 /// «Переход к символу в рабочей области» (Ctrl+T): функции, Records и методы
-/// Records всех модулей проектов, найденных по открытым документам
-/// (<see cref="WorkspaceState"/> → <c>typedbsl.json</c>). Показываются
-/// сохранённые на диске версии модулей (несохранённые — только в открытом файле).
+/// Records всех модулей всех проектов окна (<see cref="WorkspaceState"/>:
+/// манифесты, присланные клиентом, открытые документы и watcher манифестов).
+/// Показываются сохранённые на диске версии модулей (несохранённые — только в
+/// открытом файле).
 /// </summary>
 public sealed class WorkspaceSymbolsHandler : WorkspaceSymbolsHandlerBase
 {
@@ -60,7 +61,8 @@ public sealed class WorkspaceSymbolsHandler : WorkspaceSymbolsHandlerBase
 
                 foreach (var root in DocumentSymbols.Compute(module.Ast))
                 {
-                    AddModuleSymbol(symbols, seen, query, uri, module.Name, root, parent: null);
+                    AddModuleSymbol(symbols, seen, query, uri, project.ProjectName, module.Name,
+                        root, parent: null);
                     if (symbols.Count >= MaxSymbols) return new Container<WorkspaceSymbol>(symbols);
                 }
             }
@@ -71,7 +73,8 @@ public sealed class WorkspaceSymbolsHandler : WorkspaceSymbolsHandlerBase
 
     private static void AddModuleSymbol(
         List<WorkspaceSymbol> symbols, HashSet<string> seen, string query,
-        DocumentUri uri, string moduleName, DocumentSymbolInfo info, string? parent)
+        DocumentUri uri, string projectName, string moduleName, DocumentSymbolInfo info,
+        string? parent)
     {
         var isMethod = parent is not null && info.Kind == DocumentSymbolKind.Method;
         if (info.Kind is DocumentSymbolKind.Function or DocumentSymbolKind.Procedure
@@ -81,6 +84,11 @@ public sealed class WorkspaceSymbolsHandler : WorkspaceSymbolsHandlerBase
             var key = $"{uri}:{info.NameSpan.Line}:{info.NameSpan.Column}:{info.Name}";
             if (seen.Add(key))
             {
+                // В окне может быть несколько проектов с одноимёнными модулями
+                // (Core, Main): имя проекта в ContainerName разводит их в списке.
+                var container = string.IsNullOrEmpty(projectName)
+                    ? moduleName
+                    : $"{projectName} · {moduleName}";
                 symbols.Add(new WorkspaceSymbol
                 {
                     Name = info.Name,
@@ -92,7 +100,7 @@ public sealed class WorkspaceSymbolsHandler : WorkspaceSymbolsHandlerBase
                         DocumentSymbolKind.Procedure => SymbolKind.Method,
                         _ => SymbolKind.Function,
                     },
-                    ContainerName = isMethod ? $"{moduleName}.{parent}" : moduleName,
+                    ContainerName = isMethod ? $"{container}.{parent}" : container,
                     Location = new Location
                     {
                         Uri = uri,
@@ -103,10 +111,11 @@ public sealed class WorkspaceSymbolsHandler : WorkspaceSymbolsHandlerBase
         }
 
         foreach (var child in info.Children)
-            AddModuleSymbol(symbols, seen, query, uri, moduleName, child, info.Name);
+            AddModuleSymbol(symbols, seen, query, uri, projectName, moduleName, child, info.Name);
     }
 
-    /// <summary>Манифесты <c>typedbsl.json</c> в корнях рабочей области
+    /// <summary>Манифесты <c>typedbsl.json</c> в проектах окна
+    /// (<see cref="WorkspaceState"/>) и вложенных в них проектах
     /// (рекурсивно, с ограничением глубины; <c>node_modules</c>/<c>bin</c>/<c>obj</c>
     /// и скрытые папки пропускаем).</summary>
     private IEnumerable<string> FindManifests()
@@ -126,8 +135,9 @@ public sealed class WorkspaceSymbolsHandler : WorkspaceSymbolsHandlerBase
             var manifest = Path.Combine(dir, "typedbsl.json");
             if (File.Exists(manifest))
             {
+                // Вложенный проект (свой typedbsl.json в подкаталоге) — тоже
+                // проект окна: продолжаем обход, а не останавливаемся на первом.
                 result.Add(manifest);
-                return;   // манифест — корень проекта, вложенные не ищем
             }
 
             foreach (var sub in Directory.EnumerateDirectories(dir))

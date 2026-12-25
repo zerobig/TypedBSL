@@ -24,10 +24,13 @@ var server = await LanguageServer.From(options =>
                 var known = sp.GetRequiredService<KnownPlatformNames>();
                 var settings = sp.GetRequiredService<TypedBslSettings>();
                 return new AnalysisCache(
-                    rootName =>
+                    (metadataRoot, rootName) =>
                     {
+                        // Имена — только из индекса проекта файла: в рабочей
+                        // области может быть несколько typedbsl.json.
+                        if (metadataRoot is null) return null;
                         if (!known.IsKnownRoot(rootName)) return null;
-                        return known.GetNames(rootName);
+                        return known.GetNames(metadataRoot, rootName);
                     },
                     strict: () => settings.Strict);
             });
@@ -42,6 +45,10 @@ var server = await LanguageServer.From(options =>
         {
             var settings = server.Services.GetRequiredService<TypedBslSettings>();
             settings.Apply(request.InitializationOptions);
+            // Проекты окна (все typedbsl.json папок workspace) — для Ctrl+T и
+            // дерева тестов; дальше список пополняют didOpen и watcher манифестов.
+            server.Services.GetRequiredService<WorkspaceState>()
+                .Apply(request.InitializationOptions);
             // Строгий режим — в ProjectContext, поэтому его узнаёт и загрузчик.
             server.Services.GetRequiredService<ProjectLoader>().SetStrict(settings.Strict);
             return Task.CompletedTask;

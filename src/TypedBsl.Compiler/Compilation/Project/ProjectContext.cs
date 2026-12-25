@@ -45,6 +45,16 @@ public sealed class ProjectContext
     public void SetRuntimeModuleSuffix(string suffix) => RuntimeModuleSuffix = suffix;
 
     /// <summary>
+    /// Человеческое имя проекта: поле <c>name</c> манифеста, а без него — имя
+    /// каталога манифеста. В отличие от <see cref="RuntimeModuleSuffix"/> не
+    /// нормализуется — показывается пользователю (дерево тестов, <c>Ctrl+T</c>),
+    /// чтобы модули двух проектов рабочей области не сливались в один список.
+    /// </summary>
+    public string ProjectName { get; private set; } = "";
+
+    public void SetProjectName(string name) => ProjectName = name;
+
+    /// <summary>
     /// Runtime-модуль-диспетчер для модуля этого вида:
     /// <see cref="ModuleKind.ServerCommon"/> → <see cref="ServerRuntimeModule"/>,
     /// <see cref="ModuleKind.ClientCommon"/> → <see cref="ClientRuntimeModule"/>.

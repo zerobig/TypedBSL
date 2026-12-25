@@ -1,4 +1,4 @@
-using TypedBsl.Compiler;
+﻿using TypedBsl.Compiler;
 using TypedBsl.Compiler.Ast;
 using TypedBsl.Compiler.Compilation;
 using TypedBsl.Compiler.Semantics;
@@ -1555,6 +1555,181 @@ public class LintRulesTests
         КонецФункции
         """);
         Assert.DoesNotContain(diags, IsBsldocDiag);
+    }
+
+
+    // ───────────── Правило 35: явный тип «Любое» ─────────────
+
+    [Fact]
+    public void Explicit_Any_In_Param_Is_Warning()
+    {
+        var diags = Analyze("""
+        Функция Ф(З: Любое): Число
+            Возврат 1;
+        КонецФункции
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Code == LintRuleCodes.ExplicitAny &&
+            d.Message.Contains("'Любое'"));
+    }
+
+    /// <summary>Правило всегда Warning — эскалации в <c>--strict</c> нет.</summary>
+    [Fact]
+    public void Explicit_Any_Is_Warning_Even_In_Strict()
+    {
+        var diags = Analyze("""
+        Функция Ф(З: Любое): Число
+            Возврат 1;
+        КонецФункции
+        """, strict: true);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Code == LintRuleCodes.ExplicitAny);
+    }
+
+    [Fact]
+    public void Explicit_Any_In_Return_Type_Is_Warning()
+    {
+        var diags = Analyze("""
+        Функция Ф(): Любое
+            Возврат 1;
+        КонецФункции
+        """);
+        Assert.Contains(diags, d => d.Code == LintRuleCodes.ExplicitAny);
+    }
+
+    [Fact]
+    public void Explicit_Any_In_Local_Variable_Is_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П()
+            Перем Х: Любое;
+            Х = 1;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d => d.Code == LintRuleCodes.ExplicitAny);
+    }
+
+    [Fact]
+    public void Explicit_Any_In_Union_And_Type_Args_Is_Warning()
+    {
+        var diags = Analyze("""
+        Функция Ф(З: Число | Любое, М: Массив<Любое>): Число
+            Возврат 1;
+        КонецФункции
+        """);
+        Assert.Equal(2, diags.Count(d => d.Code == LintRuleCodes.ExplicitAny));
+    }
+
+    [Fact]
+    public void Explicit_Any_English_Spelling_Is_Warning()
+    {
+        var diags = Analyze("""
+        Функция Ф(З: Any): Число
+            Возврат 1;
+        КонецФункции
+        """);
+        Assert.Contains(diags, d => d.Code == LintRuleCodes.ExplicitAny);
+    }
+
+    [Fact]
+    public void Explicit_Any_In_Lambda_Param_Is_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П()
+            Ф = (Х: Любое) => Х;
+            Ф(1);
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d => d.Code == LintRuleCodes.ExplicitAny);
+    }
+
+    /// <summary>Поля и алиас <c>Рекорд</c>а в <see cref="SemanticAnalyzer.CheckCodeSmells"/>
+    /// не попадают (это объявление, а не функция) — их обходит проход по аннотациям
+    /// уровня модуля.</summary>
+    [Fact]
+    public void Explicit_Any_In_Record_Field_Is_Warning()
+    {
+        var diags = Analyze("""
+        Record Point(X: Любое, Y: Число)
+        КонецРекорда
+        """);
+        Assert.Contains(diags, d => d.Code == LintRuleCodes.ExplicitAny);
+    }
+
+    [Fact]
+    public void Explicit_Any_In_Alias_Is_Warning()
+    {
+        var diags = Analyze("""
+        Псевдоним Данные = Любое;
+        """);
+        Assert.Contains(diags, d => d.Code == LintRuleCodes.ExplicitAny);
+    }
+
+    [Fact]
+    public void Explicit_Any_In_Module_Variable_Is_Warning()
+    {
+        var diags = Analyze("""
+        Перем Глоб: Любое Экспорт;
+        """);
+        Assert.Contains(diags, d => d.Code == LintRuleCodes.ExplicitAny);
+    }
+
+    /// <summary>Функциональный тип (<c>(Любое) =&gt; Число</c>) — тоже аннотация:
+    /// обходятся и параметры, и тип возврата.</summary>
+    [Fact]
+    public void Explicit_Any_In_Function_Type_Is_Warning()
+    {
+        var diags = Analyze("""
+        Перем F: (Любое) => Любое;
+        """);
+        Assert.Equal(2, diags.Count(d => d.Code == LintRuleCodes.ExplicitAny));
+    }
+
+    [Fact]
+    public void Concrete_Types_No_Explicit_Any_Warning()
+    {
+        var diags = Analyze("""
+        Record Point(X: Число, Y: Число)
+        КонецРекорда
+
+        Псевдоним Данные = Число | Строка;
+        Перем Глоб: Строка Экспорт;
+
+        Функция Ф(З: Число, М: Массив<Строка>): Число
+            Перем Х: Строка;
+            Возврат 1;
+        КонецФункции
+        """);
+        Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.ExplicitAny);
+    }
+
+    /// <summary>Вне <c>--lint</c> правило не считается: без линтера в редакторе
+    /// и в обычной сборке лишних предупреждений нет.</summary>
+    [Fact]
+    public void Explicit_Any_Not_Reported_Without_Lint()
+    {
+        var parse = new BslParserService().Parse("""
+        Функция Ф(З: Любое): Число
+            Возврат 1;
+        КонецФункции
+        """);
+        Assert.True(parse.Success, string.Join("; ", parse.Errors));
+        var module = new AstBuilder().Build(parse.Tree);
+        var diags = CompilationPipeline.CreateDefault().Run(module).Diagnostics;
+        Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.ExplicitAny);
+    }
+
+    [Fact]
+    public void Explicit_Any_Can_Be_Suppressed()
+    {
+        var diags = AnalyzeWithSource("""
+        Функция Ф(З: Любое): Число   // typedbsl-lint-disable-line explicit-any
+            Возврат 1;
+        КонецФункции
+        """);
+        Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.ExplicitAny);
     }
 
 }

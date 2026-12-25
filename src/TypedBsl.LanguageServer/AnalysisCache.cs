@@ -102,11 +102,15 @@ public sealed class AnalysisCache
     }
 
     /// <summary>
-    /// Lint-диагностики модуля (правила 1–33) — отдельный прогон
+    /// Lint-диагностики модуля (правила 1–35) — отдельный прогон
     /// <see cref="TypeInfoProvider"/> с <c>lint: true</c>: из его диагностик
     /// берутся только lint-правила (<see cref="LintRuleCodes.IsKnown"/>).
-    /// Кэш по (uri, version): перепубликация diagnostics не пересчитывает
-    /// линтер заново.
+    /// Управляющие комментарии (<c>// typedbsl-lint-disable…</c>) применяются
+    /// здесь же: <see cref="TypeInfoProvider"/> считает правила «сырыми», без
+    /// <see cref="LintSuppressions"/> (как и проходы bsldoc/bsl-api в LSP, где
+    /// <see cref="PassContext.SourceText"/> не передаётся), поэтому без этого
+    /// шага подавление в редакторе не работало бы. Кэш по (uri, version):
+    /// перепубликация diagnostics не пересчитывает линтер заново.
     /// </summary>
     public IReadOnlyList<Diagnostic> GetLintDiagnostics(
         Uri uri, DocumentStore.Entry doc, ProjectContext? project)
@@ -128,9 +132,9 @@ public sealed class AnalysisCache
             sourceText: doc.Source,
             moduleKind: module?.Kind ?? ModuleKind.Server,
             objectModuleName: ObjectModuleName(module));
-        var diagnostics = provider.Diagnostics
-            .Where(d => LintRuleCodes.IsKnown(d.Code))
-            .ToList();
+        var diagnostics = LintSuppressions.Filter(
+            provider.Diagnostics.Where(d => LintRuleCodes.IsKnown(d.Code)).ToList(),
+            doc.Source);
         sw.Stop();
         LspLog.Stage("AnalysisCache", "линтер (фон)", sw.ElapsedMilliseconds,
             $"версия: {doc.Version}, диагностик: {diagnostics.Count}");

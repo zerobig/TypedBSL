@@ -39,6 +39,8 @@ public sealed partial class SemanticAnalyzer
     //  30. Unused lambda param — параметр лямбды не читается в теле. Warning.
     //  31. Deep nesting        — вложенность блоков больше 4. Warning.
     //  32. Too many returns    — больше 5 `Возврат` в функции. Warning.
+    //  35. Explicit any        — тип `Любое`/`Any` в аннотации (типизация для
+    //                            значения выключается). Warning.
     //
     // Все правила — code smell (не soundness): типизация их не ловит, поэтому
     // severity всегда Warning, эскалация в --strict не делается.
@@ -50,9 +52,18 @@ public sealed partial class SemanticAnalyzer
         CheckNestingDepth(f);
         CheckTooManyReturns(f);
         // Аннотации сигнатуры в тело не входят — проверяем отдельно.
-        foreach (var p in f.Params) CheckDuplicateUnionAlternatives(p.Type);
+        foreach (var p in f.Params)
+        {
+            CheckDuplicateUnionAlternatives(p.Type);
+            CheckExplicitAny(p.Type);
+        }
         CheckDuplicateUnionAlternatives(f.ReturnType);
-        foreach (var v in f.LocalVars) CheckDuplicateUnionAlternatives(v.Type);
+        CheckExplicitAny(f.ReturnType);
+        foreach (var v in f.LocalVars)
+        {
+            CheckDuplicateUnionAlternatives(v.Type);
+            CheckExplicitAny(v.Type);
+        }
     }
 
     /// <summary>
@@ -145,19 +156,26 @@ public sealed partial class SemanticAnalyzer
 
             case VarDeclStmtAst v:
                 CheckDuplicateUnionAlternatives(v.Decl.Type);
+                CheckExplicitAny(v.Decl.Type);
                 break;
 
             case LetStmtAst let:
                 CheckDuplicateUnionAlternatives(let.Type);
+                CheckExplicitAny(let.Type);
                 break;
 
             case ParamAst p:
                 // Параметры лямбд (параметры функции проверяются в CheckCodeSmells).
                 CheckDuplicateUnionAlternatives(p.Type);
+                CheckExplicitAny(p.Type);
                 break;
 
             case NewExprAst n:
-                foreach (var ta in n.TypeArgsOrEmpty) CheckDuplicateUnionAlternatives(ta);
+                foreach (var ta in n.TypeArgsOrEmpty)
+                {
+                    CheckDuplicateUnionAlternatives(ta);
+                    CheckExplicitAny(ta);
+                }
                 break;
         }
 
@@ -460,6 +478,97 @@ public sealed partial class SemanticAnalyzer
                 $"Тип '{name}' повторяется в union-типе — альтернатива избыточна.",
                 LintRuleCodes.DuplicateAlternative);
         }
+    }
+
+    // ───────────── Правило 35: явный тип «Любое» ─────────────
+
+    /// <summary>
+    /// 35. <c>Любое</c>/<c>Any</c> в аннотации типа — тот же <c>any</c> из
+    /// TypeScript: типизация для значения выключается (<c>Type.Unknown</c>), и
+    /// именно там, где автор написал тип руками, проверки перестают работать.
+    /// Обычно это заглушка «пока не знаю тип»: её заменяют конкретным типом,
+    /// union'ом или generic-параметром (<c>Функция Ф&lt;Т&gt;(З: Т)</c>). В
+    /// тестовом фреймворке <c>Любое</c> осознанно (утверждения принимают любое
+    /// значение), поэтому <c>TypedBsl.Testing</c> идёт с <c>Lint = false</c>.
+    ///
+    /// Сравнение — по написанному имени (<c>Любое</c>/<c>Any</c>, BSL
+    /// регистронезависим), а не по разрешённому типу: оба дают <c>Unknown</c>.
+    /// Обходит <see cref="TypeRef"/>-дерево целиком (оно не входит в
+    /// <see cref="AstQuery.ChildrenOf"/>): <c>Перем X: Любое</c>,
+    /// <c>Функция Ф(А: Любое): Любое</c>, <c>Новый Массив&lt;Любое&gt;()</c>,
+    /// <c>Число | Любое</c>, <c>(Любое) =&gt; Любое</c>.
+    /// Severity: Warning всегда (запах кода, не soundness).
+    /// </summary>
+    private void CheckExplicitAny(TypeRef? typeRef)
+    {
+        switch (typeRef)
+        {
+            case NamedTypeRef n:
+                if (IsAnyTypeName(n.Name.ToString()))
+                    Warn(n.Span,
+                        $"Тип '{n.Name}' — явный any: типизация для значения выключается. " +
+                        "Укажите конкретный тип или generic-параметр.",
+                        LintRuleCodes.ExplicitAny);
+                foreach (var ta in n.TypeArgsOrEmpty) CheckExplicitAny(ta);
+                break;
+
+            case UnionTypeRef u:
+                foreach (var alt in u.Alternatives) CheckExplicitAny(alt);
+                break;
+
+            case FunctionTypeRef f:
+                foreach (var p in f.Parameters) CheckExplicitAny(p);
+                CheckExplicitAny(f.Return);
+                break;
+
+            case StructTypeRef s:
+                foreach (var v in s.Fields.Values) CheckExplicitAny(v);
+                break;
+        }
+    }
+
+    /// <summary>«Любое»/«Any» — имя типа, выключающее типизацию (BSL регистронезависим).</summary>
+    private static bool IsAnyTypeName(string name) =>
+        string.Equals(name, "Любое", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(name, "Any", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Правило 35 на аннотациях уровня модуля: их не обходит ни
+    /// <see cref="CheckFunction"/> (переменные модуля — <c>Перем X: Любое Экспорт</c>),
+    /// ни <see cref="CheckCodeSmells"/> (типы полей <c>Рекорд</c>а, <c>Псевдоним</c>а
+    /// и bound'ы generic-параметров). Аннотации методов проверяются функциональным
+    /// путём: <c>RecordDesugarPass</c> кладёт helper-копии методов <c>Рекорд</c>а в
+    /// <c>module.Declarations</c> до семантического прохода. Вызывается только при
+    /// <c>_lint</c> — вне линтера правила 35 быть не должно.
+    /// </summary>
+    private void CheckModuleTypeAnnotations(ModuleAst module)
+    {
+        foreach (var v in module.Variables) CheckExplicitAny(v.Type);
+
+        foreach (var a in module.AliasesOrEmpty)
+        {
+            CheckExplicitAny(a.Type);
+            foreach (var bound in a.GenericParamBoundsOrEmpty.Values) CheckExplicitAny(bound);
+        }
+
+        foreach (var r in module.RecordsOrEmpty)
+        {
+            CheckExplicitAny(r.AliasType);
+            foreach (var field in r.Fields) CheckExplicitAny(field.Type);
+            foreach (var bound in r.GenericParamBoundsOrEmpty.Values) CheckExplicitAny(bound);
+            // У методов generic-Record'а helper'ов нет (P2-10 — это ошибка
+            // семантики), поэтому их аннотации проверяем здесь.
+            if (r.GenericParamsOrEmpty.Count == 0) continue;
+            foreach (var m in r.MethodsOrEmpty)
+            {
+                foreach (var p in m.Params) CheckExplicitAny(p.Type);
+                CheckExplicitAny(m.ReturnType);
+                foreach (var bound in m.GenericParamBoundsOrEmpty.Values) CheckExplicitAny(bound);
+            }
+        }
+
+        foreach (var f in module.Declarations)
+            foreach (var bound in f.GenericParamBoundsOrEmpty.Values) CheckExplicitAny(bound);
     }
 
     // ───────────── Правило 17: СтрШаблон — аргументы vs шаблон ─────────────

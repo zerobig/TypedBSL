@@ -59,6 +59,9 @@ public static class LintRuleCodes
     // в сигнатуре экспортной функции из обычного BSL не вызывается)
     public const string BslApiFunctionValue = "bsl-api-function-value";
 
+    // Правило 35 — SemanticAnalyzer.LintSmells.cs (явный тип «Любое»)
+    public const string ExplicitAny = "explicit-any";
+
     /// <summary>Все известные коды (порядок — как в docs/lint-rules.md).</summary>
     public static readonly IReadOnlyList<string> All = new[]
     {
@@ -98,6 +101,7 @@ public static class LintRuleCodes
         MissingBsldoc,
         InvalidBsldoc,
         BslApiFunctionValue,
+        ExplicitAny,
     };
 
     /// <summary>

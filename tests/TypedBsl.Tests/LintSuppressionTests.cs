@@ -1,4 +1,4 @@
-using TypedBsl.Compiler;
+﻿using TypedBsl.Compiler;
 using TypedBsl.Compiler.Ast;
 using TypedBsl.Compiler.Codegen;
 using TypedBsl.Compiler.Compilation;
@@ -260,5 +260,31 @@ public class LintSuppressionTests
         КонецПроцедуры
         """);
         Assert.Equal(0, Count(diags, LintRuleCodes.StrTemplateArgs));
+    }
+
+    // ───────────── коды новых правил (35) ─────────────
+
+    [Fact]
+    public void Disable_Next_Line_Suppresses_Explicit_Any()
+    {
+        var diags = Analyze("""
+        // typedbsl-lint-disable-next-line explicit-any
+        Функция Ф(З: Любое): Число
+            Возврат 1;
+        КонецФункции
+        """);
+        Assert.Equal(0, Count(diags, LintRuleCodes.ExplicitAny));
+    }
+
+    [Fact]
+    public void Disable_Line_Suppresses_Explicit_Any_Only_On_That_Line()
+    {
+        var diags = Analyze("""
+        Функция Ф(З: Любое): Число   // typedbsl-lint-disable-line explicit-any
+            Перем Х: Любое;
+            Возврат 1;
+        КонецФункции
+        """);
+        Assert.Equal(1, Count(diags, LintRuleCodes.ExplicitAny));
     }
 }

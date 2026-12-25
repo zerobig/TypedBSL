@@ -251,6 +251,9 @@ public sealed partial class SemanticAnalyzer
         ClearCheckState();
 
         foreach (var f in module.Declarations) CheckFunction(f);
+        // Правило 35 на аннотациях уровня модуля (переменные, поля Рекордов,
+        // Псевдонимы, bound'ы generic-параметров) — только в lint-режиме.
+        if (_lint) CheckModuleTypeAnnotations(module);
         ResetFlowHints();
 
         CheckBlock(module.TopLevelStatements, _moduleScope, Type.Undefined);

@@ -1,4 +1,4 @@
-using Newtonsoft.Json.Linq;
+﻿using Newtonsoft.Json.Linq;
 using OmniSharp.Extensions.LanguageServer.Protocol.Models;
 using TypedBsl.Compiler.Semantics.Analysis;
 using TypedBsl.Compiler.Semantics.Query;
@@ -7,7 +7,7 @@ using Xunit;
 namespace TypedBsl.LanguageServer.Tests;
 
 /// <summary>
-/// Линтер в LSP (P4-14, хвост): <c>typedbsl.lint</c> — правила 1–33 отдельным
+/// Линтер в LSP (P4-14, хвост): <c>typedbsl.lint</c> — правила 1–35 отдельным
 /// заходом. Основной <see cref="TypeInfoProvider"/> линтер не считает (диагностики
 /// синтаксиса и типов не ждут линтер), а <c>AnalysisCache.GetLintDiagnostics</c>
 /// считает его вторым прогоном в фоне и кэширует по (uri, version).
@@ -166,5 +166,55 @@ public class LintDiagnosticsTests
         }, CancellationToken.None);
 
         Assert.False(h.Settings.Lint);
+    }
+
+    /// <summary>
+    /// Управляющие комментарии действуют и в LSP:
+    /// <c>// typedbsl-lint-disable-line</c> гасит lint-правило в
+    /// <see cref="AnalysisCache.GetLintDiagnostics"/>. <see cref="TypeInfoProvider"/>
+    /// отдаёт диагностики «сырыми» (без <c>LintSuppressions</c>), поэтому фильтр
+    /// применяется в кэше — иначе подавление работало бы только в CLI.
+    /// </summary>
+    [Fact]
+    public void AnalysisCache_Lint_Diagnostics_Honor_Suppression_Comments()
+    {
+        var h = new LspTestHarness();
+        var doc = h.Open("""
+            Функция Тест(X: Число): Число
+                X = X;   // typedbsl-lint-disable-line self-assign
+                Возврат X;
+            КонецФункции
+            """);
+
+        var lint = h.Cache.GetLintDiagnostics(h.Uri, doc, null);
+
+        Assert.DoesNotContain(lint, d => d.Code == LintRuleCodes.SelfAssign);
+    }
+
+    /// <summary>Правило 35 (<c>explicit-any</c>) считается в lint-прогоне LSP:
+    /// аннотация <c>Любое</c> даёт предупреждение, конкретный тип — нет.</summary>
+    [Fact]
+    public void AnalysisCache_Lint_Reports_Explicit_Any()
+    {
+        var h = new LspTestHarness();
+        var any = h.Open("""
+            Функция Тест(З: Любое): Число
+                Возврат 1;
+            КонецФункции
+            """);
+
+        var lint = h.Cache.GetLintDiagnostics(h.Uri, any, null);
+        Assert.Contains(lint, d =>
+            d.Code == LintRuleCodes.ExplicitAny &&
+            d.Message.Contains("'Любое'"));
+
+        var concrete = h.Open("""
+            Функция Тест(З: Число): Число
+                Возврат 1;
+            КонецФункции
+            """);
+
+        var lintConcrete = h.Cache.GetLintDiagnostics(h.Uri, concrete, null);
+        Assert.DoesNotContain(lintConcrete, d => d.Code == LintRuleCodes.ExplicitAny);
     }
 }

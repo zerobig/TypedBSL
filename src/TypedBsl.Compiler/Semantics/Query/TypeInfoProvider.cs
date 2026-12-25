@@ -52,7 +52,7 @@ public sealed partial class TypeInfoProvider
     /// <c>null</c> — без root completion (как сейчас).
     /// </param>
     /// <param name="lint">
-    /// Включить lint-правила (<c>--lint</c> в CLI): 1–32 — правила
+    /// Включить lint-правила (<c>--lint</c> в CLI): 1–32 и 35 — правила
     /// <see cref="SemanticAnalyzer"/>, 33 (bsldoc) — <see cref="BsldocLint"/>.
     /// По умолчанию выключено: LSP считает основной анализ без линтера, а
     /// линтер запускает вторым заходом в фоне (см. <c>AnalysisCache</c>), чтобы

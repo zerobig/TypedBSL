@@ -98,7 +98,8 @@ export default defineConfig({
           text: 'Release notes',
           items: [
             { text: 'Обзор', link: '/release-notes/README' },
-            { text: 'v0.7.0-beta (черновик)', link: '/release-notes/v0.7.0-beta' },
+            { text: 'v0.8.0-beta', link: '/release-notes/v0.8.0-beta' },
+            { text: 'v0.7.0-beta', link: '/release-notes/v0.7.0-beta' },
             { text: 'v0.6.0-beta', link: '/release-notes/v0.6.0-beta' },
             { text: 'v0.5.0-beta', link: '/release-notes/v0.5.0-beta' },
             { text: 'v0.4.0-beta', link: '/release-notes/v0.4.0-beta' },

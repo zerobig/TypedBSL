@@ -71,7 +71,7 @@ Notes по версиям — файлы `vX.Y.Z-beta.md` в этой папке
 
 ## Текущие версии
 
-- [v0.8.0-beta](v0.8.0-beta.md) — черновик
+- [v0.8.0-beta](v0.8.0-beta.md)
 - [v0.7.0-beta](v0.7.0-beta.md)
 - [v0.6.0-beta](v0.6.0-beta.md)
 - [v0.5.0-beta](v0.5.0-beta.md)

@@ -5,9 +5,10 @@ using TypedBsl.Compiler.Semantics.Analysis;
 namespace TypedBsl.Compiler.Semantics.Platform;
 
 /// <summary>
-/// Информация о платформенном типе 1С (version 2): методы и свойства.
-/// Методы хранят <see cref="PlatformMethod"/> (Type + Params + Signature) — для LSP.
-/// <see cref="PlatformTypeInfo.Methods"/> — словарь по имени, для type-checker и completion.
+/// Информация о платформенном типе 1С (version 3): методы, свойства, события,
+/// конструкторы. Методы хранят <see cref="PlatformMethod"/> (Type + Params +
+/// Signature) — для LSP. <see cref="PlatformTypeInfo.Methods"/> — словарь по
+/// имени, для type-checker и completion.
 /// </summary>
 public sealed record PlatformTypeInfo(
     string Name,
@@ -17,9 +18,28 @@ public sealed record PlatformTypeInfo(
     /// <summary>Сырые имена типов из JSON (с плейсхолдерами <c>&lt;Имя справочника&gt;</c>).
     /// Резолвятся в <see cref="Type"/> по месту использования.</summary>
     IReadOnlyDictionary<string, string> Properties,
-    /// <summary>Конструкторы (<c>Новый X(...)</c>) — из <c>platform-overrides.json</c>.
-    /// Пусто, если данных нет (тип не конструируется через <c>Новый</c>).</summary>
-    IReadOnlyList<PlatformConstructor> Constructors);
+    /// <summary>Конструкторы (<c>Новый X(...)</c>) — из <c>platform-types.json</c>
+    /// (v3) или <c>platform-overrides.json</c>. Пусто, если тип не конструируется
+    /// через <c>Новый</c>.</summary>
+    IReadOnlyList<PlatformConstructor> Constructors)
+{
+    /// <summary>
+    /// Плейсхолдер сущности шаблонного контекста (<c>СправочникМенеджер.&lt;Имя
+    /// справочника&gt;</c> → <c>&lt;Имя справочника&gt;</c>). В реестре шаблонный
+    /// контекст лежит под базой имени (до первой <c>&lt;</c>), плейсхолдер
+    /// подставляет <see cref="PlatformTypeFactory"/>. У обычных типов — <c>null</c>.
+    /// </summary>
+    public string? Placeholder { get; init; }
+
+    /// <summary>События типа (<c>ПриИзменении</c>, <c>ПередЗаписью</c>, ...) — имена
+    /// из <c>platform-types.json</c> (v3). Анализом пока не используются: задел для
+    /// LSP-подсказок по событиям.</summary>
+    public IReadOnlyList<string> Events { get; init; } = Array.Empty<string>();
+
+    /// <summary>Значения перечисления (<c>kind: "enum"</c>) в порядке JSON. Свойства
+    /// перечисления синтезируются из них же (см. <see cref="Load"/>).</summary>
+    public IReadOnlyList<string> Values { get; init; } = Array.Empty<string>();
+}
 
 /// <summary>
 /// «Библиотека значений» глобального контекста (<c>БиблиотекаКартинок</c>,
@@ -74,40 +94,39 @@ public static class PlatformTypeRegistry
             return true;
         }
 
-        // `ОбъектМетаданных.Справочник` (написание в исходнике) → ключ реестра
-        // «ОбъектМетаданных: Справочник» (MetadataObjectTypes). Одна точка
-        // нормализации — анализатор и LSP ходят сюда же.
-        if (MetadataObjectTypes.ToRegistryName(name) is { } registryName
-            && _types.TryGetValue(registryName, out var kindInfo))
-        {
-            type = kindInfo;
-            return true;
-        }
-
         type = null!;
         return false;
     }
 
     /// <summary>
     /// Является ли имя глобальным именем платформы, а не переменной: корни
-    /// менеджеров (<c>Справочники</c>, <c>Документы</c>, ...) и свойства
-    /// глобального контекста (<c>Метаданные</c>, <c>ПараметрыСеанса</c>, ...).
-    /// Используется анализатором, чтобы не ругаться «переменная не определена»
-    /// на платформенные глобалы.
+    /// менеджеров (<c>Справочники</c>, <c>Документы</c>, ...), свойства
+    /// глобального контекста (<c>Метаданные</c>, <c>ПараметрыСеанса</c>, ...) и
+    /// ручные имена из <c>platform-overrides.json → globals</c> (переменные
+    /// модуля формы, которых платформа не знает). Используется анализатором,
+    /// чтобы не ругаться «переменная не определена» на платформенные глобалы.
     /// </summary>
     public static bool IsKnownGlobalName(string name)
-        => PlatformTypeFactory.IsManagerRoot(name) || _globals.Contains(name);
+        => PlatformTypeFactory.IsManagerRoot(name)
+            || _globals.Contains(name)
+            || PlatformFunctionRegistry.IsGlobalProperty(name);
 
     /// <summary>
-    /// Похож ли тип на системное перечисление: методов нет, а все свойства
-    /// имеют тип самого перечисления (<c>ДопустимыйЗнак.Любой: ДопустимыйЗнак</c>).
-    /// В <c>platform-types.json</c> перечисления не помечены <c>kind: "enum"</c> —
-    /// это <c>class</c> с таким набором свойств. Для <c>ДопустимыйЗнак.</c>
-    /// completion показывает значения перечисления, а не члены экземпляра.
+    /// Похож ли тип на системное перечисление — тогда <c>Имя.Значение</c>
+    /// типизируется, а completion показывает значения перечисления, а не члены
+    /// экземпляра. В схеме v3 перечисления помечены <c>kind: "enum"</c>;
+    /// библиотеки значений (<c>БиблиотекаКартинок</c>, <c>WebЦвета</c>, ...)
+    /// тоже <c>enum</c>, но с <c>valueType</c> — они перечислением не считаются.
+    /// Резервная эвристика (для данных без <c>kind</c>): методов нет, а все
+    /// свойства имеют тип самого перечисления.
     /// </summary>
     public static bool IsEnumLike(PlatformTypeInfo info)
     {
-        if (info.Methods.Count > 0 || info.Properties.Count == 0) return false;
+        if (info.Methods.Count > 0) return false;
+        if (info.Kind.Equals("enum", StringComparison.OrdinalIgnoreCase)
+            && !_valueLibraries.ContainsKey(info.Name))
+            return true;
+        if (info.Properties.Count == 0) return false;
         foreach (var (_, typeName) in info.Properties)
             if (!typeName.Equals(info.Name, StringComparison.OrdinalIgnoreCase))
                 return false;
@@ -159,6 +178,14 @@ public static class PlatformTypeRegistry
         var result = new Dictionary<string, PlatformTypeInfo>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in data.Types)
         {
+            // Шаблонный контекст (`СправочникМенеджер.<Имя справочника>`): в реестре
+            // лежит под базой имени (члены — уже без префиксов), плейсхолдер — хвост
+            // имени от первой `<`; его подставляет PlatformTypeFactory.
+            var name = entry.Name;
+            var lt = name.IndexOf('<');
+            var key = lt > 0 ? name[..lt].Trim().TrimEnd('.') : name;
+            var placeholder = lt > 0 ? name[lt..] : null;
+
             var methods = new Dictionary<string, PlatformMethod>(StringComparer.OrdinalIgnoreCase);
             foreach (var m in entry.Methods)
             {
@@ -176,13 +203,35 @@ public static class PlatformTypeRegistry
             foreach (var kv in entry.Properties)
                 props[kv.Key] = kv.Value;
 
+            // Перечисление (v3): значения лежат в `values`, свойств у перечисления
+            // нет. Реестр синтезирует из значений self-типизированные свойства —
+            // так перечисление видят анализатор (`Имя.Значение`) и completion.
+            // Если задан `valueType` (библиотека значений: БиблиотекаКартинок →
+            // Картинка, WebЦвета → Цвет), свойства получают тип значения, а объект
+            // регистрируется как библиотека — перечислением он не считается.
+            var values = entry.Values ?? new List<string>();
+            var valueType = string.IsNullOrWhiteSpace(entry.ValueType) ? null : entry.ValueType;
+            if (values.Count > 0)
+            {
+                var valuePropType = valueType ?? key;
+                foreach (var v in values)
+                    props[v] = valuePropType;
+            }
+            if (valueType is not null)
+                _valueLibraries[key] = new ValueLibraryInfo(key, valueType, MetadataKind: null);
+
             var ctors = new List<PlatformConstructor>();
             if (entry.Constructors is not null)
                 foreach (var c in entry.Constructors)
-                    ctors.Add(BuildConstructor(entry.Name, c));
+                    ctors.Add(BuildConstructor(key, c));
 
-            result[entry.Name] = new PlatformTypeInfo(
-                entry.Name, entry.NameEn, entry.Kind ?? "class", methods, props, ctors);
+            result[key] = new PlatformTypeInfo(
+                key, entry.NameEn, entry.Kind ?? "class", methods, props, ctors)
+            {
+                Placeholder = placeholder,
+                Events = entry.Events ?? new List<string>(),
+                Values = values,
+            };
         }
 
         AddMetadataObjectBase(result);
@@ -191,20 +240,21 @@ public static class PlatformTypeRegistry
     }
 
     /// <summary>
-    /// Базовый тип <c>ОбъектМетаданных</c>. Отдельной статьи в hbk для него нет,
-    /// поэтому реестр синтезирует его сам — из членов видов («<c>ОбъектМетаданных:
-    /// Справочник</c>», ...): берутся члены, совпадающие (имя + тип, для методов —
-    /// сигнатура) у подавляющего большинства видов (2/3 и больше).
+    /// Базовый тип <c>ОбъектМетаданных</c>. Отдельного контекста в справке для него
+    /// нет, поэтому реестр синтезирует его сам — из членов видов
+    /// (<c>ОбъектМетаданных.Справочник</c>, ...): берутся члены, совпадающие (имя +
+    /// тип, для методов — сигнатура) у подавляющего большинства видов (2/3 и больше).
     /// Строгое пересечение по всем видам дало бы пустой тип: у статьи
-    /// «<c>ОбъектМетаданных: МетодHTTPСервиса</c>» всего 2 свойства и ни одного
-    /// метода, а 10 общих членов (<c>Имя</c>, <c>Синоним</c>, <c>Комментарий</c>,
+    /// «<c>ОбъектМетаданных: МетодHTTPСервиса</c>» (так её называет справка; в
+    /// артефакте — <c>ОбъектМетаданных.МетодHTTPСервиса</c>) всего 2 свойства и ни
+    /// одного метода, а 10 общих членов (<c>Имя</c>, <c>Синоним</c>, <c>Комментарий</c>,
     /// <c>ОбъектРасширяемойКонфигурации</c>, <c>ПринадлежностьОбъекта</c>,
     /// <c>ПолноеИмя()</c>, <c>Представление()</c>, <c>Родитель()</c>,
     /// <c>РасширениеКонфигурации()</c>, <c>ЕстьИзмененияРасширениямиКонфигурации()</c>)
     /// есть у 69 видов из 70; следующий по частоте член встречается лишь у 23.
     ///
-    /// Если в hbk когда-нибудь появится настоящая статья «ОбъектМетаданных» —
-    /// синтез не выполняется, берётся она.
+    /// Если в справке когда-нибудь появится настоящий контекст «ОбъектМетаданных» —
+    /// синтез не выполняется, берётся он.
     /// </summary>
     private static void AddMetadataObjectBase(Dictionary<string, PlatformTypeInfo> result)
     {
@@ -443,14 +493,24 @@ public static class PlatformTypeRegistry
         if (data.ValueLibraries is not null)
             foreach (var (libName, libEntry) in data.ValueLibraries)
             {
+                // Тип значения (valueType) приходит из артефакта (v3: kind: enum +
+                // valueType), оверрайд добавляет только вид объектов конфигурации
+                // (metadataKind): имена из Configuration.xml (<CommonPicture>,
+                // <StyleItem>) дополняют набор значений платформы.
+                if (_valueLibraries.TryGetValue(libName, out var known))
+                {
+                    if (!string.IsNullOrWhiteSpace(libEntry.MetadataKind))
+                        _valueLibraries[libName] = known with { MetadataKind = libEntry.MetadataKind };
+                    continue;
+                }
+
+                // Библиотеки, которой нет в артефакте: полный ручной ввод (запасной путь).
                 if (string.IsNullOrWhiteSpace(libEntry.ValueType)) continue;
                 _valueLibraries[libName] = new ValueLibraryInfo(
                     libName, libEntry.ValueType, libEntry.MetadataKind);
 
-                // В platform-types.json значения библиотеки самотипизированы
-                // (статьи «Значения» без «Типа:») — переписываем их на реальный тип
-                // значения: `БиблиотекаКартинок.X` → `Картинка`, `WebЦвета.X` → `Цвет`.
-                // Заодно объект перестаёт выглядеть системным перечислением.
+                // Значения такой библиотеки в JSON самотипизированы — переписываем
+                // их на реальный тип значения: `БиблиотекаКартинок.X` → `Картинка`.
                 if (result.TryGetValue(libName, out var libType) && libType.Properties.Count > 0)
                 {
                     var props = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -581,10 +641,23 @@ public static class PlatformTypeRegistry
         [JsonPropertyName("properties")]
         public Dictionary<string, string> Properties { get; set; } = new();
 
-        /// <summary>Конструкторы (задел: генератор hbk их пока не извлекает,
-        /// данные приходят из <c>platform-overrides.json</c>).</summary>
+        /// <summary>Конструкторы типа (<c>Новый X(...)</c>); в схеме v3 — из
+        /// генератора, с параметрами.</summary>
         [JsonPropertyName("constructors")]
         public List<CtorEntry>? Constructors { get; set; }
+
+        /// <summary>Значения перечисления (<c>kind: "enum"</c>).</summary>
+        [JsonPropertyName("values")]
+        public List<string>? Values { get; set; }
+
+        /// <summary>Тип значения «библиотеки значений» (<c>БиблиотекаКартинок</c>:
+        /// значения — <c>Картинка</c>, <c>WebЦвета</c>: <c>Цвет</c>).</summary>
+        [JsonPropertyName("valueType")]
+        public string? ValueType { get; set; }
+
+        /// <summary>События типа (имена).</summary>
+        [JsonPropertyName("events")]
+        public List<string>? Events { get; set; }
     }
 
     private sealed class MethodEntry

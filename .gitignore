@@ -40,6 +40,9 @@ generated/
 publish/
 out/
 
+# Генератор артефактов платформы (tools/bsl-context-dump): jar'ы качаются вручную
+tools/bsl-context-dump/lib/
+
 # Сайт документации (VitePress, docs/)
 docs/node_modules/
 docs/.vitepress/cache/

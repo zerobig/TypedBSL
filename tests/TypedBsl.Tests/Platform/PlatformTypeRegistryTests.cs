@@ -99,7 +99,8 @@ public class PlatformTypeRegistryTests
     {
         Assert.True(PlatformTypeRegistry.TryGet("Массив", out var array));
         Assert.Equal("Array", array.NameEn);
-        Assert.Equal("class", array.Kind);
+        // В схеме v3 коллекции помечены kind: "collection" (у hbk все типы были "class").
+        Assert.Equal("collection", array.Kind);
         var add = array.Methods["Добавить"];
         Assert.Equal("Add", add.NameEn);
     }
@@ -155,9 +156,9 @@ public class PlatformTypeRegistryTests
     [Fact]
     public void MetadataObject_Kinds_Are_Short_Names()
     {
-        // В platform-types.json виды записаны как «ОбъектМетаданных: Справочник» —
-        // двоеточие в синтаксисе TypedBSL недопустимо, в исходнике пишется через
-        // точку: `М: ОбъектМетаданных.Справочник`.
+        // В platform-types.json (v3) виды записаны как в исходнике — через точку:
+        // `ОбъектМетаданных.Справочник`. В справке 1С они называются
+        // «ОбъектМетаданных: Справочник», двоеточие снимает генератор артефакта.
         var kinds = PlatformTypeRegistry.MetadataObjectKinds;
         Assert.Equal(70, kinds.Count);
         Assert.Contains("Справочник", kinds);
@@ -170,13 +171,9 @@ public class PlatformTypeRegistryTests
     public void MetadataObject_Kind_Resolves_By_Source_Spelling()
     {
         Assert.True(PlatformTypeRegistry.TryGet("ОбъектМетаданных.Справочник", out var catalog));
-        Assert.Equal("ОбъектМетаданных: Справочник", catalog.Name);
+        Assert.Equal("ОбъектМетаданных.Справочник", catalog.Name);
         Assert.True(catalog.Properties.ContainsKey("Владельцы"));
         Assert.True(catalog.Methods.ContainsKey("ПолноеИмя"));
-
-        // Ключ реестра (как в JSON) тоже работает: имена из JSON приходят сюда
-        // из MetadataIndex / PlatformFunctionRegistry.
-        Assert.True(PlatformTypeRegistry.TryGet("ОбъектМетаданных: Справочник", out _));
     }
 
     [Fact]
@@ -216,20 +213,20 @@ public class PlatformTypeRegistryTests
     }
 
     [Fact]
-    public void MetadataObjectTypes_Maps_Two_Spellings()
+    public void MetadataObjectTypes_Recognizes_Only_Single_Word_Kinds()
     {
-        Assert.Equal("ОбъектМетаданных: Справочник",
-            MetadataObjectTypes.ToRegistryName("ОбъектМетаданных.Справочник"));
-        Assert.Equal("ОбъектМетаданных.Справочник",
-            MetadataObjectTypes.FromRegistryName("ОбъектМетаданных: Справочник"));
         Assert.Equal("Справочник",
-            MetadataObjectTypes.KindFromRegistryName("ОбъектМетаданных: Справочник"));
+            MetadataObjectTypes.KindFromRegistryName("ОбъектМетаданных.Справочник"));
+        Assert.Equal("ОбъектМетаданных.Справочник",
+            MetadataObjectTypes.FromRegistryName("ОбъектМетаданных.Справочник"));
+        Assert.True(MetadataObjectTypes.IsKindRegistryName("ОбъектМетаданных.Справочник"));
 
         // Не вид: база, соседний тип с тем же префиксом, два сегмента после точки.
-        Assert.Null(MetadataObjectTypes.ToRegistryName("ОбъектМетаданных"));
-        Assert.Null(MetadataObjectTypes.ToRegistryName("ОбъектМетаданныхКонфигурация"));
-        Assert.Null(MetadataObjectTypes.ToRegistryName("ОбъектМетаданных.Справочник.X"));
+        Assert.Null(MetadataObjectTypes.KindFromRegistryName("ОбъектМетаданных"));
+        Assert.Null(MetadataObjectTypes.KindFromRegistryName("ОбъектМетаданныхКонфигурация"));
+        Assert.Null(MetadataObjectTypes.KindFromRegistryName("ОбъектМетаданных.Справочник.X"));
         Assert.Null(MetadataObjectTypes.FromRegistryName("ОбъектМетаданныхКонфигурация"));
+        Assert.False(MetadataObjectTypes.IsKindRegistryName("ОбъектМетаданных"));
     }
 
     // ───────────── «Типы»-описания из справки (проза) ─────────────
@@ -257,10 +254,67 @@ public class PlatformTypeRegistryTests
     [Fact]
     public void Placeholder_Type_Names_Are_Not_Treated_As_Prose()
     {
-        // Шаблоны (`СправочникСсылка.&lt;Имя справочника&gt;`) содержат пробелы
-        // внутри плейсхолдера, но прозой не считаются — иначе сломалась бы
-        // специализация фабрики (`PlatformTypeFactory`).
-        Assert.Equal("СправочникСсылка.&lt;Имя справочника&gt;",
-            TypeConversion.FromName("СправочникСсылка.&lt;Имя справочника&gt;").ToString());
+        // Шаблоны (`СправочникСсылка.<Имя справочника>`) содержат пробелы внутри
+        // плейсхолдера, но прозой не считаются — иначе сломалась бы специализация
+        // фабрики (`PlatformTypeFactory`). В схеме v3 плейсхолдеры записаны как
+        // есть (htm-энтити снимает генератор артефакта).
+        Assert.Equal("СправочникСсылка.<Имя справочника>",
+            TypeConversion.FromName("СправочникСсылка.<Имя справочника>").ToString());
+        // «Произвольный» — синоним «Любое» в данных платформы.
+        Assert.Equal(TypedBsl.Compiler.Semantics.Types.Type.Unknown,
+            TypeConversion.FromName("Произвольный"));
+    }
+
+    // ───────────── схема v3: kind, values, события, конструкторы ─────────────
+
+    [Fact]
+    public void Enum_Has_Kind_And_Values()
+    {
+        Assert.True(PlatformTypeRegistry.TryGet("ДопустимыйЗнак", out var info));
+        Assert.Equal("enum", info.Kind);
+        Assert.Contains("Неотрицательный", info.Values);
+        // Свойства перечисления синтезированы из значений: анализатор читает
+        // `ДопустимыйЗнак.Неотрицательный` как значение этого перечисления.
+        Assert.Equal("ДопустимыйЗнак", info.Properties["Неотрицательный"]);
+        Assert.True(PlatformTypeRegistry.IsEnumLike(info));
+    }
+
+    [Fact]
+    public void ValueLibrary_Is_Enum_With_ValueType_But_Not_EnumLike()
+    {
+        Assert.True(PlatformTypeRegistry.TryGet("БиблиотекаКартинок", out var lib));
+        Assert.Equal("enum", lib.Kind);
+        Assert.False(PlatformTypeRegistry.IsEnumLike(lib));
+
+        // Вид объектов конфигурации платформа не знает — он из оверрайда.
+        Assert.True(PlatformTypeRegistry.TryGetValueLibrary("БиблиотекаКартинок", out var vl));
+        Assert.Equal("Картинка", vl.ValueType);
+        Assert.Equal("CommonPicture", vl.MetadataKind);
+    }
+
+    [Fact]
+    public void Template_Context_Lives_Under_Base_Name_With_Placeholder()
+    {
+        Assert.True(PlatformTypeRegistry.TryGet("СправочникМенеджер", out var info));
+        Assert.Equal("<Имя справочника>", info.Placeholder);
+        // В схеме v3 члены шаблонного контекста — без префикса-плейсхолдера
+        // (у hbk было «<Имя справочника>.Выбрать»).
+        Assert.True(info.Methods.ContainsKey("Выбрать"));
+        Assert.DoesNotContain(info.Methods.Keys, k => k.Contains('<'));
+    }
+
+    [Fact]
+    public void Type_Has_Events_And_Constructors_From_Artifact()
+    {
+        Assert.True(PlatformTypeRegistry.TryGet("ПолеВвода", out var field));
+        Assert.Contains("ПриИзменении", field.Events);
+
+        Assert.True(PlatformTypeRegistry.TryGet("ТаблицаЗначений", out var table));
+        Assert.Single(table.Constructors);
+        Assert.Empty(table.Constructors[0].Params);
+
+        Assert.True(PlatformTypeRegistry.TryGet("Запрос", out var query));
+        Assert.Single(query.Constructors);
+        Assert.Equal("ТекстЗапроса", query.Constructors[0].Params[0].Name);
     }
 }

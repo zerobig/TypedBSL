@@ -5,19 +5,39 @@ using TypedBsl.Compiler.Semantics.Analysis;
 namespace TypedBsl.Compiler.Semantics.Platform;
 
 /// <summary>
-/// Встроенная таблица сигнатур платформенных функций 1С (version 2).
-/// Загружается из embedded-ресурса <c>Semantics/platform-functions.json</c>.
+/// Встроенная таблица сигнатур платформенных функций 1С (схема v3).
+/// Загружается из embedded-ресурса <c>Semantics/platform-functions.json</c>
+/// (генератор — <c>tools/bsl-context-dump</c>).
 ///
-/// Формат 2: <c>params</c> — массив <c>{name, type, optional?, default?, variadic?}</c>.
-/// Union-типы (<c>"СправочникСсылка.X | Неопределено"</c>) парсятся через
-/// <see cref="TypeConversion.FromName"/>. <c>variadic</c> — на последнем параметре.
+/// Формат 3: <c>params</c> — массив <c>{name, name_en?, type, optional?, default?, variadic?}</c>,
+/// плюс отдельные секции <c>globalProperties</c> (свойства глобального контекста:
+/// <c>Метаданные</c>, <c>ПараметрыСеанса</c>, ...) и <c>globalEvents</c> (глобальные
+/// события платформы). Union-типы (<c>"СправочникСсылка.X | Неопределено"</c>)
+/// парсятся через <see cref="TypeConversion.FromName"/>. <c>variadic</c> — на
+/// последнем параметре.
 /// <see cref="PlatformFunction.Type"/> сохранён для обратной совместимости с
 /// <c>SemanticAnalyzer.CheckFunctionCallArgs</c>; <see cref="Params"/>/
 /// <see cref="ReturnType"/>/<see cref="Signature"/> — для LSP.
 /// </summary>
 public static class PlatformFunctionRegistry
 {
+    /// <summary>
+    /// Свойства глобального контекста платформы (<c>Метаданные</c>, <c>ПараметрыСеанса</c>,
+    /// <c>ФоновыеЗадания</c>, ...) — из <c>platform-functions.json → globalProperties</c>.
+    /// Пока используются как список известных имён (<see cref="IsGlobalProperty"/>, см.
+    /// <see cref="PlatformTypeRegistry.IsKnownGlobalName"/>): типизация выражений
+    /// вроде <c>Метаданные.Справочники</c> — отдельная задача.
+    /// </summary>
+    private static readonly Dictionary<string, string> _globalProperties =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Глобальные события платформы (<c>ПередНачаломРаботыСистемы</c>, ...).</summary>
+    private static readonly List<string> _globalEvents = new();
+
     private static readonly Dictionary<string, PlatformFunction> _functions = Load();
+
+    /// <summary>Глобальные события платформы — имена из <c>globalEvents</c>.</summary>
+    public static IReadOnlyList<string> GlobalEvents => _globalEvents;
 
     public static bool TryGet(string name, out PlatformFunction function)
     {
@@ -29,6 +49,9 @@ public static class PlatformFunctionRegistry
         function = null!;
         return false;
     }
+
+    /// <summary>Имя — свойство глобального контекста платформы (<c>Метаданные</c>, ...)?</summary>
+    public static bool IsGlobalProperty(string name) => _globalProperties.ContainsKey(name);
 
     // ───────────── loading ─────────────
 
@@ -66,6 +89,13 @@ public static class PlatformFunctionRegistry
             if (!string.IsNullOrWhiteSpace(fn.NameEn) && !result.ContainsKey(fn.NameEn))
                 result[fn.NameEn] = function;
         }
+        // Свойства глобального контекста и глобальные события платформы — отдельные
+        // секции схемы v3 (в v2 глобальные события лежали вперемешку с функциями).
+        foreach (var p in data.GlobalProperties)
+            _globalProperties[p.Name] = p.Type;
+        foreach (var e in data.GlobalEvents)
+            _globalEvents.Add(e.Name);
+
         // Overrides: ручные правки (variadic, overloaded-like параметры).
         // Парсер HTML не различает `...` в Синтаксисе и не поддерживает
         // перегрузки. Overrides — маленький статичный файл, переопределяет
@@ -152,6 +182,29 @@ public static class PlatformFunctionRegistry
 
         [JsonPropertyName("functions")]
         public List<FunctionEntry> Functions { get; set; } = new();
+
+        /// <summary>Свойства глобального контекста (<c>Метаданные</c>, <c>ПараметрыСеанса</c>, ...).</summary>
+        [JsonPropertyName("globalProperties")]
+        public List<GlobalPropertyEntry> GlobalProperties { get; set; } = new();
+
+        /// <summary>Глобальные события платформы (<c>ПередНачаломРаботыСистемы</c>, ...).</summary>
+        [JsonPropertyName("globalEvents")]
+        public List<GlobalEventEntry> GlobalEvents { get; set; } = new();
+    }
+
+    private sealed class GlobalPropertyEntry
+    {
+        [JsonPropertyName("name")]
+        public string Name { get; set; } = "";
+
+        [JsonPropertyName("type")]
+        public string Type { get; set; } = "";
+    }
+
+    private sealed class GlobalEventEntry
+    {
+        [JsonPropertyName("name")]
+        public string Name { get; set; } = "";
     }
 
     private sealed class FunctionEntry

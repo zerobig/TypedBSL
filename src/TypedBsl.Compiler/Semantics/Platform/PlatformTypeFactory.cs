@@ -144,25 +144,10 @@ public static class PlatformTypeFactory
     // ───────────── специализация из справочника (platform-types.json) ─────────────
 
     /// <summary>
-    /// Базовый тип → плейсхолдер сущности из platform-types.json. Строится из таблицы
-    /// видов (<see cref="MetadataKind"/>): <c>ОбработкаМенеджер</c> → <c>&lt;Имя обработки&gt;</c>,
-    /// <c>ОбработкаОбъект</c> → <c>&lt;Имя обработки&gt;</c> (тип неявной переменной
-    /// <c>ЭтотОбъект</c> в модуле объекта), и т.д.
-    /// </summary>
-    private static readonly Dictionary<string, string> EntityPlaceholders = BuildEntityPlaceholders();
-
-    private static Dictionary<string, string> BuildEntityPlaceholders()
-    {
-        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var kind in MetadataKind.All)
-            foreach (var prefix in kind.TypePrefixes)
-                map[prefix] = kind.Placeholder;
-        return map;
-    }
-
-    /// <summary>
     /// Методы, возвращающие в 1С «пустую ссылку» (а не Неопределено) —
-    /// в системе типов это <c>T | Неопределено</c>.
+    /// в системе типов это <c>T | Неопределено</c>. В схеме v3 эти методы уже
+    /// приходят с union'ом (<c>СправочникСсылка.X | Неопределено</c>), список —
+    /// страховка для остальных: дописываем «Неопределено», если его нет.
     /// </summary>
     private static readonly HashSet<string> NullableReturnMethods =
         new(StringComparer.OrdinalIgnoreCase)
@@ -171,14 +156,18 @@ public static class PlatformTypeFactory
             "ПолучитьОбъект",
         };
 
-    /// <summary>Специализирует generic-тип справочника (<c>СправочникСсылка</c>) под сущность <c>X</c>.</summary>
+    /// <summary>
+    /// Специализирует шаблонный контекст (<c>СправочникСсылка.&lt;Имя справочника&gt;</c>)
+    /// под сущность <c>X</c>: плейсхолдер берётся из имени контекста (в реестре
+    /// шаблон лежит под базой имени), члены уже без префиксов.
+    /// </summary>
     private static PlatformType BuildFromRegistry(string baseTypeName, string entityName)
     {
         var fullName = $"{baseTypeName}.{entityName}";
-        if (!EntityPlaceholders.TryGetValue(baseTypeName, out var placeholder)
-            || !PlatformTypeRegistry.TryGet(baseTypeName, out var info))
+        if (!PlatformTypeRegistry.TryGet(baseTypeName, out var info) || info.Placeholder is null)
             return EmptyPlatform(fullName);
 
+        var placeholder = info.Placeholder;
         var fields = SpecializeProperties(info, entityName, placeholder);
         var (methods, methodInfo) = SpecializeMethods(info, entityName, placeholder);
         return new PlatformType(fullName, fields, methods, HasUnknownFields: true, MethodInfo: methodInfo);
@@ -187,16 +176,13 @@ public static class PlatformTypeFactory
     private static List<RecordField> SpecializeProperties(
         PlatformTypeInfo info, string entityName, string placeholder)
     {
-        var prefix = placeholder + ".";
         var fields = new List<RecordField>();
         foreach (var (key, typeName) in info.Properties)
         {
-            if (!key.StartsWith(prefix, StringComparison.Ordinal)) continue;
-            var fieldName = key[prefix.Length..];
-            // Wildcard-ключи (<Имя реквизита>, <Имя табличной части>, ...) — пропускаем.
-            if (fieldName.Length == 0 || fieldName.Contains('<')) continue;
+            // Wildcard-ключи (<Имя реквизита>, <Имя предопределенного элемента>, ...) — пропускаем.
+            if (key.Length == 0 || key.Contains('<')) continue;
             fields.Add(new RecordField(
-                fieldName,
+                key,
                 ResolveSpecializedType(SpecializeTypeName(typeName, entityName, placeholder))));
         }
         return fields;
@@ -205,13 +191,11 @@ public static class PlatformTypeFactory
     private static (Dictionary<string, FunctionType> Methods, Dictionary<string, PlatformMethod> MethodInfo)
         SpecializeMethods(PlatformTypeInfo info, string entityName, string placeholder)
     {
-        var prefix = placeholder + ".";
         var methods = new Dictionary<string, FunctionType>(StringComparer.OrdinalIgnoreCase);
         var methodInfo = new Dictionary<string, PlatformMethod>(StringComparer.OrdinalIgnoreCase);
         foreach (var (fullMethodName, method) in info.Methods)
         {
-            if (!fullMethodName.StartsWith(prefix, StringComparison.Ordinal)) continue;
-            var shortName = fullMethodName[prefix.Length..];
+            var shortName = fullMethodName;
             if (shortName.Length == 0 || shortName.Contains('<')) continue;
 
             var ps = method.Params
@@ -253,20 +237,11 @@ public static class PlatformTypeFactory
     }
 
     /// <summary>
-    /// Заменяет плейсхолдер сущности на конкретное имя. Строки типов в справочнике
-    /// HTML-экранированы (<c>&amp;lt;Имя справочника&amp;gt;</c>), плюс встречается
-    /// квирка «СправочникСсылка.» (хвостовая точка — пустая сущность).
+    /// Заменяет плейсхолдер сущности (<c>&lt;Имя справочника&gt;</c>) на конкретное
+    /// имя: <c>СправочникСсылка.&lt;Имя справочника&gt;</c> → <c>СправочникСсылка.X</c>.
     /// </summary>
     private static string SpecializeTypeName(string typeName, string entityName, string placeholder)
-    {
-        var s = UnescapeHtml(typeName).Replace(placeholder, entityName);
-        if (s.EndsWith(".", StringComparison.Ordinal))
-            s += entityName;
-        return s;
-    }
-
-    private static string UnescapeHtml(string s)
-        => s.Replace("&lt;", "<").Replace("&gt;", ">").Replace("&amp;", "&").Replace("&quot;", "\"");
+        => typeName.Replace(placeholder, entityName);
 
     /// <summary>
     /// Резолвит специализированное имя типа. Self-refs (<c>СправочникСсылка.X</c>)

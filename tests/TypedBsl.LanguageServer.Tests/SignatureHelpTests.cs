@@ -412,7 +412,7 @@ public class SignatureHelpTests
         var signature = sig!.Signatures?.First();
         Assert.NotNull(signature);
         Assert.Contains("КвалификаторыЧисла(", signature!.Label);
-        Assert.Contains("Разрядность", signature.Label);
+        Assert.Contains("ЧислоРазрядов", signature.Label);
         Assert.Contains("ДопустимыйЗнак", signature.Label);
     }
 
@@ -459,11 +459,13 @@ public class SignatureHelpTests
         var h = new LspTestHarness();
         h.Open("""
         Процедура Тест()
-            Д = Новый ДвоичныеДанные();
+            Р = Новый РезультатЗапроса();
         КонецПроцедуры
         """);
-        // `(` на col 28 → cursor 29. Конструкторов нет в данных → подсказки нет.
-        var sig = await h.SignatureHelpAtAsync(1, 29);
+        // `(` на col 27 → cursor 28. У «РезультатЗапроса» конструкторов нет
+        // (в platform-types.json v3 конструкторы приходят из справки: у
+        // `ДвоичныеДанные` он теперь есть), поэтому подсказки нет.
+        var sig = await h.SignatureHelpAtAsync(1, 28);
         Assert.Null(sig);
     }
 

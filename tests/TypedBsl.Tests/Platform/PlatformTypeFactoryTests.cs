@@ -222,13 +222,15 @@ public class PlatformTypeFactoryTests
     }
 
     [Fact]
-    public void PlatformMethod_Info_Override_НайтиПоКоду_Keeps_Код_Param()
+    public void PlatformMethod_Info_НайтиПоКоду_Keeps_Код_Param()
     {
+        // Раньше параметр `Код` задавался оверрайдом (hbk давал строку только);
+        // в схеме v3 данные приходят из bsl-context: `Код: Число | Строка`.
         var rt = PlatformTypeFactory.ResolveManager("Справочники", "Номенклатура");
         var mi = rt!.GetMethodInfo("НайтиПоКоду");
         Assert.NotNull(mi);
         Assert.Equal("Код", mi!.Params[0].Name);
-        Assert.Equal("Строка", mi.Params[0].TypeName);
-        Assert.Equal(TypedBsl.Compiler.Semantics.Types.Type.String, mi.Params[0].Type);
+        Assert.Equal("Число | Строка", mi.Params[0].TypeName);
+        Assert.IsType<UnionType>(mi.Params[0].Type);
     }
 }

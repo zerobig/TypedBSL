@@ -1372,7 +1372,9 @@ public sealed partial class SemanticAnalyzer
     /// (<see cref="PlatformTypeInfo.Constructors"/>). Несколько конструкторов —
     /// выбирается первый, которому подходят аргументы (overload-подбор, как в
     /// <c>CheckFunctionCallArgs</c> — без TypeVar-унификации, конструкторы
-    /// платформы generic-параметров не имеют).
+    /// платформы generic-параметров не имеют). Если не подошёл ни один (ошибка
+    /// в аргументах), диагностика выводится по «ближайшему» конструктору —
+    /// с самым длинным совпавшим префиксом аргументов.
     /// </summary>
     private void CheckConstructorArgs(PlatformTypeInfo info, NewExprAst n, Scope scope)
     {
@@ -1381,7 +1383,7 @@ public sealed partial class SemanticAnalyzer
             if (n.Arguments[i] is { } arg) argTypes[i] = TypeOf(arg, scope);
 
         var ctor = info.Constructors.FirstOrDefault(c => ConstructorAccepts(c, argTypes))
-                   ?? info.Constructors[0];
+                   ?? BestConstructorCandidate(info.Constructors, argTypes);
         var ft = ctor.Type;
 
         for (var i = 0; i < argTypes.Length; i++)
@@ -1419,6 +1421,33 @@ public sealed partial class SemanticAnalyzer
             if (!TypeCompat.IsCompatible(ft.Parameters[i], actual)) return false;
         }
         return true;
+    }
+
+    /// <summary>
+    /// Конструктор для диагностики, когда ни один не подошёл: максимум совпавших
+    /// ведущих аргументов. Аргументы сверх числа параметров не считаются ошибкой
+    /// (их и не проверяем — в 1С есть конструкторы-«списки» вроде
+    /// <c>Новый Массив(1, 2)</c>, которых в справке нет как отдельной подписи).
+    /// </summary>
+    private static PlatformConstructor BestConstructorCandidate(
+        IReadOnlyList<PlatformConstructor> ctors, IReadOnlyList<Type?> argTypes)
+    {
+        var best = ctors[0];
+        var bestScore = -1;
+        foreach (var ctor in ctors)
+        {
+            var ft = ctor.Type;
+            var score = 0;
+            for (var i = 0; i < argTypes.Count && i < ft.Parameters.Count; i++)
+            {
+                var actual = argTypes[i];
+                if (actual is not null && !TypeCompat.IsCompatible(ft.Parameters[i], actual))
+                    break;
+                score++;
+            }
+            if (score > bestScore) { best = ctor; bestScore = score; }
+        }
+        return best;
     }
 
     // ───────────── Lambda ─────────────

@@ -21,9 +21,8 @@ public sealed record PlatformMethod(
 /// аргументов в <c>SemanticAnalyzer.TypeOfNew</c>; <see cref="Params"/> и
 /// <see cref="Signature"/> — для LSP (signature help, hover).
 ///
-/// Данные — только из <c>platform-overrides.json</c>
-/// (<c>types.&lt;Имя&gt;.constructors</c>): в <c>platform-types.json</c> (hbk)
-/// конструкторов нет — генератор статей их не извлекает.
+/// Данные — из <c>platform-types.json</c> (схема v3: <c>constructors</c>),
+/// ручные правки — <c>platform-overrides.json</c> → <c>types.&lt;Имя&gt;.constructors</c>.
 /// </summary>
 public sealed record PlatformConstructor(
     FunctionType Type,

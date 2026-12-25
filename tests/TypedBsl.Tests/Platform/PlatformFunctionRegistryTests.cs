@@ -96,7 +96,8 @@ public class PlatformFunctionRegistryTests
     {
         using var doc = LoadFunctionsJson();
         var root = doc.RootElement;
-        Assert.Equal(2, root.GetProperty("version").GetInt32());
+        // Схема v3: `functions` + отдельные секции `globalProperties` / `globalEvents`.
+        Assert.Equal(3, root.GetProperty("version").GetInt32());
 
         var problems = new List<string>();
         foreach (var fn in root.GetProperty("functions").EnumerateArray())
@@ -206,6 +207,36 @@ public class PlatformFunctionRegistryTests
                 problems.Add($"{name}: пустая Signature");
         }
         Assert.Empty(problems);
+    }
+
+    // ───────────── схема v3: глобальные свойства и события ─────────────
+
+    [Fact]
+    public void Global_Properties_Are_Known_Global_Names()
+    {
+        // Свойства глобального контекста платформы (`Метаданные`, `ПараметрыСеанса`,
+        // `ФоновыеЗадания`, ...) — отдельная секция globalProperties схемы v3.
+        Assert.True(PlatformFunctionRegistry.IsGlobalProperty("Метаданные"));
+        Assert.True(PlatformFunctionRegistry.IsGlobalProperty("ПараметрыСеанса"));
+        Assert.False(PlatformFunctionRegistry.IsGlobalProperty("НесуществующееСвойство"));
+        Assert.True(PlatformTypeRegistry.IsKnownGlobalName("Метаданные"));
+
+        // Переменные модуля формы платформа не знает: они из оверрайда, а не из артефакта.
+        Assert.False(PlatformFunctionRegistry.IsGlobalProperty("ЭтаФорма"));
+        Assert.True(PlatformTypeRegistry.IsKnownGlobalName("ЭтаФорма"));
+
+        // Единственное платформенное имя, которого нет в bsl-context, — тоже оверрайд.
+        Assert.False(PlatformFunctionRegistry.IsGlobalProperty("ЖурналРегистрации"));
+        Assert.True(PlatformTypeRegistry.IsKnownGlobalName("ЖурналРегистрации"));
+    }
+
+    [Fact]
+    public void Global_Events_Are_Separate_Section_Not_Functions()
+    {
+        // В схеме v2 глобальные события лежали вперемешку с функциями и
+        // типизировались как вызываемые; в v3 это отдельная секция globalEvents.
+        Assert.Contains("ПередНачаломРаботыСистемы", PlatformFunctionRegistry.GlobalEvents);
+        Assert.False(PlatformFunctionRegistry.TryGet("ПередНачаломРаботыСистемы", out _));
     }
 
     private static JsonDocument LoadFunctionsJson() => LoadJson("platform-functions.json");

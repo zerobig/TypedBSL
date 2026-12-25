@@ -196,4 +196,66 @@ public class SemanticTokensTests
         Assert.NotNull(b);
         Assert.Equal(SemanticTokens.Type, b!.TokenType);
     }
+
+    [Fact]
+    public void Typed_Declaration_Does_Not_Swallow_Type_Annotation()
+    {
+        // `X: Тип = ...;` — это letStatement: LetDesugar разворачивает его в
+        // `Перем X: Тип;` + `X = ...`. Присваиванию раньше доставался span
+        // всего оператора, и токен variable длиной в строку перекрывал токены
+        // типов аннотации (LSP-клиент перекрытые токены отбрасывает — типы
+        // в объявлении оставались нераскрашенными).
+        var tokens = Tokens("""
+        Функция Ф(С: Число): Соответствие<Строка, Любое> Экспорт
+            Копия: Соответствие<Строка, Любое> = Новый Соответствие<Строка, Любое>();
+            Текущая: Соответствие<Строка, Любое> | Неопределено = С.Основа.Мета;
+            Возврат Копия;
+        КонецФункции
+        """);
+
+        // line 1: "    Копия: Соответствие<Строка, Любое> = Новый ..." — Копия на col 4.
+        var copy = At(tokens, 1, 4);
+        Assert.NotNull(copy);
+        Assert.Equal(SemanticTokens.Variable, copy!.TokenType);
+        Assert.Equal("Копия".Length, copy.Length);
+
+        // line 2: "    Текущая: Соответствие<Строка, Любое> | Неопределено = ..."
+        var current = At(tokens, 2, 4);
+        Assert.NotNull(current);
+        Assert.Equal(SemanticTokens.Variable, current!.TokenType);
+        Assert.Equal("Текущая".Length, current.Length);
+
+        // Типы аннотации — type и ни одним токеном не перекрыты.
+        foreach (var (col, text) in new[] { (13, "Соответствие<Строка, Любое>"), (43, "Неопределено") })
+        {
+            var t = At(tokens, 2, col);
+            Assert.NotNull(t);
+            Assert.Equal(SemanticTokens.Type, t!.TokenType);
+            Assert.Equal(text.Length, t.Length);
+        }
+        Assert.DoesNotContain(tokens, t => t.Line == 2 && t.Length > "Соответствие<Строка, Любое>".Length);
+    }
+
+    [Fact]
+    public void Identifier_Token_Covers_Name_Not_Whole_Expression()
+    {
+        // `Сообщить(Запрос)` — AstBuilder даёт идентификатору span всего вызова.
+        // Токен должен покрывать имя, иначе он перекрывает аргументы.
+        var tokens = Tokens("""
+        Функция Ф()
+            Запрос = Новый Запрос;
+            Сообщить(Запрос);
+        КонецФункции
+        """);
+
+        // line 2: "    Сообщить(Запрос);" — Сообщить на col 4, Запрос на col 13.
+        var call = At(tokens, 2, 4);
+        Assert.NotNull(call);
+        Assert.Equal("Сообщить".Length, call!.Length);
+
+        var arg = At(tokens, 2, 13);
+        Assert.NotNull(arg);
+        Assert.Equal(SemanticTokens.Variable, arg!.TokenType);
+        Assert.Equal("Запрос".Length, arg.Length);
+    }
 }

@@ -73,4 +73,34 @@ public class SemanticTokensHandlerTests
         Assert.Contains(decoded, t => t.Line == 1 && t.Start == 4 && t.Type == Variable);
         Assert.Contains(decoded, t => t.Line == 1 && t.Start == 19 && t.Type == Type);
     }
+
+    [Fact]
+    public async Task SemanticTokens_Typed_Declaration_Keeps_Type_Tokens()
+    {
+        // `X: Тип = ...;` (letStatement): токен переменной должен покрывать
+        // только имя, иначе он перекрывает type-токены аннотации, и клиент
+        // (VS Code отбрасывает перекрытые токены) рисует их обычным текстом.
+        var h = new LspTestHarness();
+        h.Open("""
+        Функция Ф(С: Число): Соответствие<Строка, Любое> Экспорт
+            Текущая: Соответствие<Строка, Любое> | Неопределено = С.Основа.Мета;
+            Возврат Текущая;
+        КонецФункции
+        """);
+
+        var tokens = await h.SemanticTokensAsync();
+        Assert.NotNull(tokens);
+        var decoded = Decode(tokens!);
+
+        // line 1: "    Текущая: Соответствие<Строка, Любое> | Неопределено = ..."
+        var variable = Assert.Single(decoded, t =>
+            t.Line == 1 && t.Start == 4 && t.Type == Variable);
+        Assert.Equal("Текущая".Length, variable.Length);
+
+        // Типы аннотации — отдельные type-токены, а не «съеденные» переменной.
+        Assert.Contains(decoded, t => t.Line == 1 && t.Start == 13 && t.Type == Type
+            && t.Length == "Соответствие<Строка, Любое>".Length);
+        Assert.Contains(decoded, t => t.Line == 1 && t.Start == 43 && t.Type == Type
+            && t.Length == "Неопределено".Length);
+    }
 }

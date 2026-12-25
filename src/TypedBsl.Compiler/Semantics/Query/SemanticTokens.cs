@@ -135,7 +135,12 @@ public static class SemanticTokens
                 _ => Variable,
             }
             : scope?.LookupType(id.Name) is not null ? Type : Variable;
-        Add(tokens, id.Span, type);
+        // Длина — по имени, а не по span: `AstBuilder`/desugar'ы дают
+        // IdentifierExprAst span всего выражения (`Сообщить(Запрос)` →
+        // `new IdentifierExprAst(span, name)`), и такой токен перекрывает
+        // соседей (типы в `X: Тип = …`, аргументы вызова). LSP-клиент
+        // перекрытые токены отбрасывает — подсветка внутри выражения терялась.
+        Add(tokens, id.Span, type, length: id.Name.Length);
     }
 
     private static void CollectTypeRef(TypeRef? typeRef, List<SemanticTokenSpan> tokens)
@@ -179,11 +184,19 @@ public static class SemanticTokens
 
     private static void Add(
         List<SemanticTokenSpan> tokens, SourceSpan? span, string type, params string[] modifiers)
+        => Add(tokens, span, type, length: null, modifiers: modifiers);
+
+    /// <summary>
+    /// Добавляет токен; <paramref name="length"/> — для случаев, когда известна
+    /// настоящая длина имени, а span узла шире (см. <see cref="ClassifyIdentifier"/>).
+    /// </summary>
+    private static void Add(
+        List<SemanticTokenSpan> tokens, SourceSpan? span, string type, int? length, params string[] modifiers)
     {
         if (span is not { } s || s == SourceSpan.None || s.Line < 1) return;
         // Span — одна строка (имя/идентификатор/имя типа); длина — по столбцам.
-        var length = s.EndColumn - s.Column;
-        if (length <= 0) return;
-        tokens.Add(new SemanticTokenSpan(s.Line - 1, s.Column, length, type, modifiers));
+        var width = length ?? s.EndColumn - s.Column;
+        if (width <= 0) return;
+        tokens.Add(new SemanticTokenSpan(s.Line - 1, s.Column, width, type, modifiers));
     }
 }

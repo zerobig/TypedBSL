@@ -96,6 +96,16 @@ internal sealed class LetDesugarer
         return block with { Statements = stmts };
     }
 
+    /// <summary>
+    /// Span имени в <c>X: Тип = ...;</c>. <c>let.Span</c> покрывает весь оператор
+    /// (имя + аннотацию + инициализатор), а синтезированному присваиванию нужен
+    /// span самого имени: иначе semantic tokens рисуют «переменную» длиной в
+    /// строку, и она перекрывает токены типов в аннотации — подсветка типов
+    /// в объявлении пропадала (LSP: клиент отбрасывает перекрытые токены).
+    /// </summary>
+    private static SourceSpan NameSpanOf(LetStmtAst let)
+        => new(let.Span.Line, let.Span.Column, let.Span.Line, let.Span.Column + let.Name.Length);
+
     private StmtAst? TransformStmt(
         StmtAst stmt, List<VarDeclAst> collectedLets, bool hoistInPlace)
     {
@@ -112,14 +122,14 @@ internal sealed class LetDesugarer
                         new VarDeclStmtAst(let.Span,
                             new VarDeclAst(let.Span, let.Name, let.Type, IsExport: false)),
                         new AssignmentStmtAst(let.Span,
-                            new IdentifierExprAst(let.Span, let.Name),
+                            new IdentifierExprAst(NameSpanOf(let), let.Name),
                             TransformExpr(let.Initializer, collectedLets, hoistInPlace)!),
                     });
                 }
                 collectedLets.Add(new VarDeclAst(let.Span, let.Name, let.Type, IsExport: false));
                 return new AssignmentStmtAst(
                     let.Span,
-                    new IdentifierExprAst(let.Span, let.Name),
+                    new IdentifierExprAst(NameSpanOf(let), let.Name),
                     TransformExpr(let.Initializer, collectedLets, hoistInPlace)!);
 
             case AssignmentStmtAst a:

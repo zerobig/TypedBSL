@@ -95,6 +95,7 @@ v0.7.0-beta (функции-значения, проекции, кортежи, 
 | Что | Где |
 |---|---|
 | Протокол замеров M0 (что было сломано до работ) | `docs/experiments/language-features-m0-spike.md` |
+| Решение по источнику платформенных данных (`bsl-context`) | `docs/experiments/platform-data-bsl-context.md` (пункт P2-7g в `docs/backlog.md`) |
 | Пункты P8-1…P8-7 с обоснованием | `docs/backlog.md`, раздел «P8» |
 | Ограничения и обходы | `docs/limitations.md`, разделы R1–R5, R7 |
 | Пример использования | `examples/src/common/Схемы.tbsl`, `examples/src/forms/Форма.tbsl` |

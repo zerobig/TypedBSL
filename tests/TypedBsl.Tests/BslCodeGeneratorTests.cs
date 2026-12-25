@@ -572,6 +572,57 @@ public class BslCodeGeneratorTests
     }
 
     [Fact]
+    public void Ufcs_Does_Not_Hijack_Record_Method_Named_As_Intrinsic()
+    {
+        // `Преобразовать` — имя интринсика (Map), но `B.Преобразовать(f)` здесь
+        // вызов метода Record'а: UFCS не должен разворачивать его в интринсик
+        // (`Преобразовать(B, f)` вернул бы Массив<...> вместо R).
+        var r = Generate("""
+    Рекорд Box<T>(Value: T)
+        Функция Преобразовать<R>(Ф: (T) => R): R
+            Возврат Ф(this.Value);
+        КонецФункции
+    КонецРекорда
+
+    Функция Тест(): Число
+        B = Новый Box<Число>(5);
+        Возврат B.Преобразовать((Х: Число) => Х + 1);
+    КонецФункции
+    """);
+        Assert.True(r.Success, string.Join("; ", r.Diagnostics));
+        // Вызов ушёл в helper метода (лямбда-аргумент специализирован), а не в интринсик.
+        Assert.Contains("Функция __typedbsl_record_Box_Преобразовать(__this, Ф)", r.Code);
+        Assert.Contains("Возврат __typedbsl_spec___typedbsl_record_Box_Преобразовать_0(B);", r.Code);
+        Assert.DoesNotContain("__typedbsl_map", r.Code);
+    }
+
+    [Fact]
+    public void Ufcs_Still_Desugars_Intrinsic_On_Array_Beside_Record_Method()
+    {
+        // Тот же модуль: у Record'а метод `Преобразовать`, но у массива это
+        // по-прежнему интринсик — получатель заведомо не Record (аннотация
+        // `Массив`, `Новый Массив`, цепочка интринсиков).
+        var r = Generate("""
+    Рекорд Box<T>(Value: T)
+        Функция Преобразовать<R>(Ф: (T) => R): R
+            Возврат Ф(this.Value);
+        КонецФункции
+    КонецРекорда
+
+    Функция Тест(Исходные: Массив): Число
+        Удвоенные = Исходные.Преобразовать(x => x * 2);
+        ИзНового = Новый Массив(1, 2).Преобразовать(x => x + 1);
+        B = Новый Box<Число>(5);
+        Возврат B.Преобразовать((Х: Число) => Х + 1);
+    КонецФункции
+    """);
+        Assert.True(r.Success, string.Join("; ", r.Diagnostics));
+        Assert.Contains("Удвоенные = __typedbsl_map", r.Code);
+        Assert.Contains("ИзНового = __typedbsl_map", r.Code);
+        Assert.Contains("record_Box_Преобразовать", r.Code);
+    }
+
+    [Fact]
     public void Ufcs_Does_Not_Affect_Property_Access()
     {
         // Обращение к полю без вызова — не CallExprAst, UFCS не применяется

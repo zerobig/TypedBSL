@@ -191,6 +191,39 @@ public sealed class ProjectSymbolTable
                     resolveDefinedType: name => context.Metadata?.ResolveDefinedType(name))
                 .Resolve(tref, typeVars, typeVarBounds);
 
+        // P2-10: окружение generic-Record'а/метода для резолва его полей и
+        // сигнатур: параметры типа → TypeVarType, bounds → типы (как в
+        // SemanticAnalyzer). Bounds резолвятся заново на каждом вызове: bound
+        // может ссылаться на Record, поля которого ещё разворачиваются
+        // fixpoint'ом. Пустой набор параметров → (null, null).
+        (IReadOnlySet<string>? Vars, IReadOnlyDictionary<string, BslType>? Bounds)
+            TypeScope(IReadOnlyList<string>? typeParams,
+                      IReadOnlyDictionary<string, TypeRef>? bounds, string moduleName)
+        {
+            if (typeParams is null || typeParams.Count == 0)
+                return (null, null);
+            var vars = new HashSet<string>(typeParams, StringComparer.Ordinal);
+            if (bounds is null || bounds.Count == 0)
+                return (vars, null);
+            var resolved = new Dictionary<string, BslType>(StringComparer.Ordinal);
+            foreach (var (boundName, boundRef) in bounds)
+                resolved[boundName] = Resolve(boundRef, moduleName, typeVars: null);
+            return (vars, resolved);
+        }
+
+        // Сигнатура метода Record'а: параметры типа Record'а + параметры типа
+        // метода (см. RecordMethodGenerics — тот же состав, что у helper'а).
+        (IReadOnlySet<string>? Vars, IReadOnlyDictionary<string, BslType>? Bounds)
+            MethodScope(RecordDeclAst rec, FuncDeclAst method, string moduleName)
+            => TypeScope(
+                RecordMethodGenerics.Parameters(rec, method),
+                RecordMethodGenerics.Bounds(rec, method),
+                moduleName);
+
+        // Self-тип Record'а: в generic-Record'е — инстанс с его параметрами (Схема<T>).
+        static SelfType.SelfTarget SelfOf(RecordDeclAst rec)
+            => new(rec.Name, rec.GenericParams);
+
         // ─── Проходы 2a / 2a′ / 2a″ (P2-15h, P-2) — общий fixpoint ───
         //
         // 2a  — поля (методы пока пустые);
@@ -218,12 +251,19 @@ public sealed class ProjectSymbolTable
                     if (r.IsAlias) continue;   // схема производного — проход 2a′
                     var qualified = $"{m.Name}.{r.Name}";
 
+                    // P2-10: поля generic-Record'а типизируются параметром типа
+                    // схемы (`T` → TypeVarType), как в самом модуле — иначе
+                    // `A.Схема<Число>` в другом модуле терял бы тип поля.
+                    var self = SelfOf(r);
+                    var recScope = TypeScope(r.GenericParams, r.GenericParamBounds, m.Name);
+
                     var newFields = new List<RecordField>();
                     foreach (var f in r.Fields)
                     {
                         if (f.Type is null) continue;
                         newFields.Add(new RecordField(
-                            f.Name, Resolve(SelfType.Substitute(f.Type, r.Name), m.Name, null)));
+                            f.Name, Resolve(SelfType.Substitute(f.Type, self),
+                                m.Name, recScope.Vars, recScope.Bounds)));
                     }
 
                     // P3-7: хвостовые поля со значением по умолчанию можно не
@@ -240,7 +280,7 @@ public sealed class ProjectSymbolTable
                 foreach (var r in m.Ast.RecordsOrEmpty)
                 {
                     if (!r.IsAlias) continue;
-                    if (Resolve(SelfType.Substitute(r.AliasType, r.Name), m.Name, null) is not RecordType source)
+                    if (Resolve(SelfType.Substitute(r.AliasType, SelfOf(r)), m.Name, null) is not RecordType source)
                         continue;   // правая часть не Record — семантика модуля отчитается сама
 
                     var qualified = $"{m.Name}.{r.Name}";
@@ -298,16 +338,22 @@ public sealed class ProjectSymbolTable
                 var methodParamNames = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
                 if (r.Methods is not null)
                 {
+                    var self = SelfOf(r);
                     foreach (var md in r.Methods)
                     {
                         // P-6: `ЭтотТип` в сигнатуре метода — Self-тип Record'а
                         // (схема едет через границу модуля из «сырого» AST).
+                        // P2-10: у generic-Record'а и его методов — свои
+                        // параметры типа (TypeVarType), как в самом модуле.
+                        var scope = MethodScope(r, md, m.Name);
                         var paramTypes = md.Params
-                            .Select(p => Resolve(SelfType.Substitute(p.Type, r.Name), m.Name, null))
+                            .Select(p => Resolve(SelfType.Substitute(p.Type, self),
+                                m.Name, scope.Vars, scope.Bounds))
                             .ToArray();
                         var returnType = md.ReturnType is null
                             ? BslType.Undefined
-                            : Resolve(SelfType.Substitute(md.ReturnType, r.Name), m.Name, null);
+                            : Resolve(SelfType.Substitute(md.ReturnType, self),
+                                m.Name, scope.Vars, scope.Bounds);
                         methods[md.Name] = new FunctionType(paramTypes, returnType);
                         methodParamNames[md.Name] = md.Params.Select(p => p.Name).ToArray();
                     }
@@ -340,29 +386,23 @@ public sealed class ProjectSymbolTable
                     var methodParamNames = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
                     if (r.Methods is not null)
                     {
+                        var self = SelfOf(r);
                         foreach (var md in r.Methods)
                         {
                             if (existing.Methods?.ContainsKey(md.Name) != true) continue;
                             // P3-6: generic-методы Record'ов — typeVars + bounds
                             // в сигнатуре, как у модульных функций.
-                            var mTypeVars = md.GenericParamsOrEmpty.Count > 0
-                                ? new HashSet<string>(md.GenericParamsOrEmpty, StringComparer.Ordinal)
-                                : null;
-                            Dictionary<string, BslType>? mTypeVarBounds = null;
-                            if (md.GenericParamBoundsOrEmpty.Count > 0)
-                            {
-                                mTypeVarBounds = new Dictionary<string, BslType>(StringComparer.Ordinal);
-                                foreach (var (bname, boundRef) in md.GenericParamBoundsOrEmpty)
-                                    mTypeVarBounds[bname] = Resolve(boundRef, m.Name, typeVars: null);
-                            }
+                            // P2-10: к ним добавляются параметры типа Record'а
+                            // (у generic-Record'а сигнатура зависит и от них).
+                            var scope = MethodScope(r, md, m.Name);
                             var paramTypes = md.Params
-                                .Select(p => Resolve(SelfType.Substitute(p.Type, r.Name),
-                                    m.Name, mTypeVars, mTypeVarBounds))
+                                .Select(p => Resolve(SelfType.Substitute(p.Type, self),
+                                    m.Name, scope.Vars, scope.Bounds))
                                 .ToArray();
                             var returnType = md.ReturnType is null
                                 ? BslType.Undefined
-                                : Resolve(SelfType.Substitute(md.ReturnType, r.Name),
-                                    m.Name, mTypeVars, mTypeVarBounds);
+                                : Resolve(SelfType.Substitute(md.ReturnType, self),
+                                    m.Name, scope.Vars, scope.Bounds);
                             methods[md.Name] = new FunctionType(paramTypes, returnType);
                             methodParamNames[md.Name] = md.Params.Select(p => p.Name).ToArray();
                         }

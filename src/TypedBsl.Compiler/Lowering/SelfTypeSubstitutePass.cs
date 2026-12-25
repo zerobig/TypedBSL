@@ -33,9 +33,14 @@ namespace TypedBsl.Compiler.Lowering;
 /// У именованного производного (<c>Рекорд X = Расширить&lt;Базовый, ...&gt;</c>)
 /// подставляется имя производного — <c>X</c>, а не базовый Record.
 ///
-/// Вне Record'а <c>ЭтотТип</c> недопустим — проход сообщает об этом сам (в
-/// том числе в generic-Record'е, где непонятно, <c>Pair&lt;Чего&gt;</c> имеется
-/// в виду).
+/// Вне Record'а <c>ЭтотТип</c> недопустим — проход сообщает об этом сам.
+///
+/// В generic-Record'е (<c>Рекорд Схема&lt;T&gt;</c>) <c>ЭтотТип</c> подставляется
+/// инстансом с параметрами самого Record'а — <c>Схема&lt;T&gt;</c> (см.
+/// <see cref="SelfType.SelfTarget"/>); <c>Новый ЭтотТип(...)</c> в теле метода
+/// даёт <c>Новый Схема&lt;T&gt;(...)</c>. В позициях-именах (<c>ЭтоТипЗнч(X, ...)</c>,
+/// паттерн <c>Когда ... =&gt;</c>) подставляется «сырое» имя: проверка и покрытие
+/// номинальные, а сужение в ветке сохраняет инстанс селектора.
 /// </summary>
 public sealed class SelfTypeSubstitutePass : IAstPass
 {
@@ -84,48 +89,38 @@ public sealed class SelfTypeSubstitutePass : IAstPass
 
     private static RecordDeclAst RewriteRecord(RecordDeclAst rec, List<Diagnostic> diagnostics)
     {
-        // P2-10: в generic-Record'е Self-тип неоднозначен — `Pair<Чего>`?
-        // Подстановку всё равно делаем (чтобы не было каскада «неизвестный
-        // тип»), но автора просим назвать аргументы типа явно.
-        if (rec.GenericParamsOrEmpty.Count > 0)
-        {
-            foreach (var f in rec.Fields)
-                foreach (var span in SelfType.FindSelfSpans(f.Type))
-                    diagnostics.Add(new Diagnostic(span,
-                        $"'ЭтотТип' в generic-Record'е '{rec.Name}' не поддерживается — " +
-                        $"укажите тип с аргументами (например, {rec.Name}<T>)."));
-        }
-
-        var name = rec.Name;
+        // P2-10: в generic-Record'е `ЭтотТип` — инстанс с параметрами самого
+        // Record'а: в `Рекорд Схема<T>` это `Схема<T>` (см. SelfType.SelfTarget).
+        SelfType.SelfTarget? self = new SelfType.SelfTarget(rec.Name, rec.GenericParams);
 
         var fields = new List<ParamAst>(rec.Fields.Count);
         foreach (var f in rec.Fields)
         {
             fields.Add(f with
             {
-                Type = RewriteType(f.Type, name, diagnostics),
+                Type = RewriteType(f.Type, self, diagnostics),
                 DefaultValue = f.DefaultValue is null
                     ? null
-                    : RewriteExpr(f.DefaultValue, name, diagnostics),
+                    : RewriteExpr(f.DefaultValue, self, diagnostics),
             });
         }
 
         var methods = rec.Methods is null
             ? null
-            : rec.Methods.Select(m => RewriteFunction(m, name, diagnostics)).ToList();
+            : rec.Methods.Select(m => RewriteFunction(m, self, diagnostics)).ToList();
 
         return rec with
         {
             Fields = fields,
             Methods = methods,
-            AliasType = RewriteType(rec.AliasType, name, diagnostics),
+            AliasType = RewriteType(rec.AliasType, self, diagnostics),
         };
     }
 
     // ───────────── functions ─────────────
 
     private static FuncDeclAst RewriteFunction(
-        FuncDeclAst f, string? selfName, List<Diagnostic> diagnostics)
+        FuncDeclAst f, SelfType.SelfTarget? selfName, List<Diagnostic> diagnostics)
     {
         var parameters = new List<ParamAst>(f.Params.Count);
         foreach (var p in f.Params)
@@ -159,7 +154,7 @@ public sealed class SelfTypeSubstitutePass : IAstPass
     /// null — режим диагностики (<c>ЭтотТип</c> вне Record'а).
     /// </summary>
     private static TypeRef? RewriteType(
-        TypeRef? tref, string? selfName, List<Diagnostic> diagnostics)
+        TypeRef? tref, SelfType.SelfTarget? selfName, List<Diagnostic> diagnostics)
     {
         if (tref is null) return null;
 
@@ -170,11 +165,13 @@ public sealed class SelfTypeSubstitutePass : IAstPass
                 ReportOutsideRecord(named.Span, diagnostics);
                 return named;
             }
-            var rewrittenArgs = named.TypeArgs?
-                .Select(a => RewriteType(a, selfName, diagnostics)!).ToList();
+            var self = selfName.Value;
+            var rewrittenArgs = named.TypeArgs is not null
+                ? named.TypeArgs.Select(a => RewriteType(a, selfName, diagnostics)!).ToList()
+                : SelfType.TypeParamRefs(named.Span, self.TypeParams);
             return named with
             {
-                Name = new QualifiedName(new[] { selfName }),
+                Name = new QualifiedName(new[] { self.Name }),
                 TypeArgs = rewrittenArgs,
             };
         }
@@ -224,7 +221,7 @@ public sealed class SelfTypeSubstitutePass : IAstPass
     // ───────────── statements ─────────────
 
     private static BlockStmtAst RewriteBlock(
-        BlockStmtAst block, string? selfName, List<Diagnostic> diagnostics)
+        BlockStmtAst block, SelfType.SelfTarget? selfName, List<Diagnostic> diagnostics)
     {
         var stmts = new List<StmtAst>(block.Statements.Count);
         foreach (var s in block.Statements)
@@ -233,7 +230,7 @@ public sealed class SelfTypeSubstitutePass : IAstPass
     }
 
     private static StmtAst RewriteStmt(
-        StmtAst stmt, string? selfName, List<Diagnostic> diagnostics)
+        StmtAst stmt, SelfType.SelfTarget? selfName, List<Diagnostic> diagnostics)
     {
         switch (stmt)
         {
@@ -338,7 +335,7 @@ public sealed class SelfTypeSubstitutePass : IAstPass
     // ───────────── expressions ─────────────
 
     private static ExprAst RewriteExpr(
-        ExprAst expr, string? selfName, List<Diagnostic> diagnostics)
+        ExprAst expr, SelfType.SelfTarget? selfName, List<Diagnostic> diagnostics)
     {
         switch (expr)
         {
@@ -365,6 +362,10 @@ public sealed class SelfTypeSubstitutePass : IAstPass
 
                     // `ЭтоТипЗнч(X, ЭтотТип)`: второй аргумент — имя типа, а не
                     // выражение, поэтому IdentifierExprAst подменяем отдельно.
+                    // P2-10: подставляется «сырое» имя и для generic-Record'а
+                    // (`ЭтоТипЗнч(X, Схема)` — проверка номинальная, по маркеру
+                    // `__typedbsl_type`); сужение при этом сохраняет инстанс
+                    // селектора (см. `NarrowToPattern` в SemanticAnalyzer.Flow).
                     if (c.Target is IdentifierExprAst callee
                         && callee.Name.Equals("ЭтоТипЗнч", StringComparison.OrdinalIgnoreCase)
                         && arguments.Count >= 2
@@ -374,7 +375,7 @@ public sealed class SelfTypeSubstitutePass : IAstPass
                         if (selfName is null)
                             ReportOutsideRecord(typeArg.Span, diagnostics);
                         else
-                            arguments[1] = new IdentifierExprAst(typeArg.Span, selfName);
+                            arguments[1] = new IdentifierExprAst(typeArg.Span, selfName.Value.Name);
                     }
 
                     return c with { Target = target, Arguments = arguments };
@@ -383,16 +384,25 @@ public sealed class SelfTypeSubstitutePass : IAstPass
             case NewExprAst n:
                 {
                     var typeName = n.TypeName;
+                    var selfNew = false;
                     if (typeName is not null && SelfType.IsSelfParts(typeName))
                     {
                         if (selfName is null)
                             ReportOutsideRecord(n.TypeNameSpan ?? n.Span, diagnostics);
                         else
-                            typeName = new QualifiedName(new[] { selfName });
+                        {
+                            typeName = new QualifiedName(new[] { selfName.Value.Name });
+                            selfNew = true;
+                        }
                     }
 
-                    var typeArgs = n.TypeArgs?
-                        .Select(a => RewriteType(a, selfName, diagnostics)!).ToList();
+                    // P2-10: `Новый ЭтотТип(...)` в generic-Record'е — это
+                    // `Новый Схема<T>(...)`, а не «сырая» схема.
+                    var typeArgs = n.TypeArgs is not null
+                        ? n.TypeArgs.Select(a => RewriteType(a, selfName, diagnostics)!).ToList()
+                        : selfNew
+                            ? SelfType.TypeParamRefs(n.Span, selfName!.Value.TypeParams)
+                            : null;
 
                     return n with
                     {
@@ -474,7 +484,7 @@ public sealed class SelfTypeSubstitutePass : IAstPass
     }
 
     private static CaseExprAst RewriteCase(
-        CaseExprAst kase, string? selfName, List<Diagnostic> diagnostics)
+        CaseExprAst kase, SelfType.SelfTarget? selfName, List<Diagnostic> diagnostics)
     {
         var branches = new List<CaseBranchAst>(kase.Branches.Count);
         foreach (var b in kase.Branches)
@@ -491,9 +501,12 @@ public sealed class SelfTypeSubstitutePass : IAstPass
                     }
                     else
                     {
+                        // P2-10: паттерн называет «сырую» схему (`Когда Схема =>`) —
+                        // покрытие union и сужение идут по номиналу, а ветка
+                        // сохраняет инстанс селектора (см. `NarrowToPattern`).
                         patterns.Add(tp with
                         {
-                            TypeName = new QualifiedName(new[] { selfName }),
+                            TypeName = new QualifiedName(new[] { selfName.Value.Name }),
                         });
                     }
                     continue;

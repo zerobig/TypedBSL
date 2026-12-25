@@ -752,6 +752,30 @@ public class LintRulesTests
         Assert.Contains(diags, d => d.Code == LintRuleCodes.UnusedTypeParam);
     }
 
+    [Fact]
+    public void Record_Type_Param_Of_Method_Is_Not_Uninferable()
+    {
+        // Параметр типа Record'а приходит в helper метода через `__this`
+        // (`__this: Box<T>`), поэтому выводим и правила 18 не нарушает.
+        // Собственный параметр типа метода, встречающийся только в типе
+        // возврата, по-прежнему диагностируется.
+        var diags = Analyze("""
+        Рекорд Box<T>(Value: T)
+            Функция Get(): T
+                Возврат this.Value;
+            КонецФункции
+
+            Функция ТолькоВозврат<R>(X: Число): R
+                ВызватьИсключение "нет";
+            КонецФункции
+        КонецРекорда
+        """);
+        Assert.DoesNotContain(diags, d =>
+            d.Code == LintRuleCodes.UninferableTypeParam && d.Message.Contains("<T>"));
+        Assert.Contains(diags, d =>
+            d.Code == LintRuleCodes.UninferableTypeParam && d.Message.Contains("<R>"));
+    }
+
     // ───────────── Правило 19: одинаковые ветки Выбор ─────────────
 
     [Fact]

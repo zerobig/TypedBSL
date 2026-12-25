@@ -139,7 +139,9 @@ public sealed partial class SemanticAnalyzer
             var rt = ResolveTypeArg(typeArgExpr, scope);
             if (rt is null) return null;
 
-            return (varArg.Name, rt, negated, original.Kind);
+            // P2-10 (1б): имя generic-Record'а в guard'е — номинал; сужение
+            // сохраняет инстанс переменной (`Схема<Строка>` остаётся им).
+            return (varArg.Name, NarrowToPattern(original.Type, rt), negated, original.Kind);
         }
 
         // ТипЗнч(X) = Тип("Запрос")  /  ТипЗнч(X) <> Тип("Запрос")  (P2-1f)
@@ -310,6 +312,42 @@ public sealed partial class SemanticAnalyzer
             return null;
         if (remaining.Count == 1) return remaining[0];
         return new UnionType(remaining);
+    }
+
+    /// <summary>
+    /// 1б (P2-10): сужение по имени generic-Record'а сохраняет инстанс селектора.
+    ///
+    /// <c>ЭтоТипЗнч(С, Схема)</c> и паттерн <c>Когда Схема =&gt;</c> называют
+    /// «сырую» схему — имя Record'а без аргументов типа. Проверка при этом
+    /// номинальная (в структуре значения лежит маркер <c>__typedbsl_type</c>), и
+    /// сужать переменную до схемы нельзя: у <c>Схема&lt;Строка&gt;</c> параметр типа
+    /// потерялся бы, и <c>С.Необязательное()</c> вернуло бы
+    /// <c>Схема&lt;T | Неопределено&gt;</c> с несвязанным <c>T</c>. Поэтому берём тип
+    /// селектора, если он — инстанс того же Record'а; для union-селектора —
+    /// совпавшие альтернативы-инстансы (иначе union остаётся как был).
+    /// </summary>
+    private static Type NarrowToPattern(Type selectorType, Type patternType)
+    {
+        if (patternType is UnionType patternUnion)
+            return UnionType.Normalize(patternUnion.Alternatives
+                .Select(a => NarrowToPattern(selectorType, a)).ToList());
+        if (patternType is not RecordType pat || pat.TypeArgs is not null)
+            return patternType;
+
+        if (selectorType is RecordType sel && IsInstance(sel)) return selectorType;
+        if (selectorType is UnionType ut)
+        {
+            var matched = ut.Alternatives
+                .Where(a => a is RecordType ra && IsInstance(ra))
+                .ToList();
+            if (matched.Count > 0)
+                return matched.Count == 1 ? matched[0] : UnionType.Normalize(matched);
+        }
+        return patternType;
+
+        bool IsInstance(RecordType candidate)
+            => candidate.TypeArgs is not null
+               && candidate.Name.Equals(pat.Name, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -1023,9 +1061,12 @@ public sealed partial class SemanticAnalyzer
             && matchedTypes.Count == branch.Patterns.Count)
         {
             var kind = scope.Lookup(selectorVar)?.Kind ?? SymbolKind.Variable;
+            // P2-10 (1б): паттерн `Когда Схема =>` называет «сырую» схему —
+            // сужение сохраняет инстанс селектора (`Схема<Строка>`).
             var narrowed = matchedTypes.Count == 1
-                ? matchedTypes[0]
-                : UnionType.Normalize(matchedTypes);
+                ? NarrowToPattern(selectorType, matchedTypes[0])
+                : UnionType.Normalize(matchedTypes
+                    .Select(t => NarrowToPattern(selectorType, t)).ToList());
             branchScope.Shadow(selectorVar, narrowed, kind);
         }
 

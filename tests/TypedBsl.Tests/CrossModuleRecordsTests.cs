@@ -549,6 +549,31 @@ public class CrossModuleRecordsTests
     }
 
     [Fact]
+    public void Generic_Record_Methods_Work_Across_Modules()
+    {
+        // Экспортированный generic-Record: метод вызывается из другого модуля
+        // и типизируется инстансом (`A.Box<Число>` → `T = Число`).
+        var ctx = MakeProject(new[]
+        {
+            ("A", """
+            Рекорд Box<T>(Value: T) Экспорт
+                Функция Get(): T
+                    Возврат this.Value;
+                КонецФункции
+            КонецРекорда
+            """),
+            ("B", """
+            Процедура Тест()
+                Б = Новый A.Box<Число>(5);
+                Ч: Число = Б.Get();
+            КонецПроцедуры
+            """),
+        });
+
+        Assert.Empty(AnalyzeModule(ctx, "B"));
+    }
+
+    [Fact]
     public void ResolveCrossModuleSignature_NotExported_ReturnsNull()
     {
         var ctx = MakeProject(new[]

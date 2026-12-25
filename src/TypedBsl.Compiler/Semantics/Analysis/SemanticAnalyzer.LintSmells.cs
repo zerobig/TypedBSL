@@ -556,11 +556,13 @@ public sealed partial class SemanticAnalyzer
             CheckExplicitAny(r.AliasType);
             foreach (var field in r.Fields) CheckExplicitAny(field.Type);
             foreach (var bound in r.GenericParamBoundsOrEmpty.Values) CheckExplicitAny(bound);
-            // У методов generic-Record'а helper'ов нет (P2-10 — это ошибка
-            // семантики), поэтому их аннотации проверяем здесь.
-            if (r.GenericParamsOrEmpty.Count == 0) continue;
+            // P2-10: аннотации методов Record'а проверяются через helper'ы —
+            // `RecordDesugarPass` кладёт копию метода в `module.Declarations`
+            // (у generic-Record'а helper тоже есть, с параметрами типа Record'а).
+            // Исключение — коллизия имён параметров типа: helper'а нет.
             foreach (var m in r.MethodsOrEmpty)
             {
+                if (!RecordMethodGenerics.HasCollision(r, m)) continue;
                 foreach (var p in m.Params) CheckExplicitAny(p.Type);
                 CheckExplicitAny(m.ReturnType);
                 foreach (var bound in m.GenericParamBoundsOrEmpty.Values) CheckExplicitAny(bound);

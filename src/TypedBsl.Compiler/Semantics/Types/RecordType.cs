@@ -33,6 +33,19 @@ public sealed record RecordType(
     /// </summary>
     public IReadOnlyList<Type>? TypeArgs { get; init; }
 
+    /// <summary>
+    /// P2-10: схема, из которой инстанцирован этот Record (<c>Box&lt;Число&gt;</c> →
+    /// схема <c>Box</c>). У самой схемы — <c>null</c>.
+    ///
+    /// Зачем: инстанс может содержать «чужие» параметры типа (например
+    /// <c>Box&lt;R&gt;</c>, где <c>R</c> — параметр типа метода <c>Map&lt;R&gt;</c>).
+    /// Подстановка <c>R → Число</c> в готовые поля/методы инстанса — неверна и
+    /// неполна: <c>T</c> там уже нет (заменён на <c>R</c>), а одноимённые
+    /// параметры метода затирались бы. Поэтому повторное инстанцирование идёт
+    /// от схемы: свежая подстановка <c>T → аргумент</c> по её полям/методам.
+    /// </summary>
+    public RecordType? Schema { get; init; }
+
     /// <summary>У Record'а есть параметры типа (<c>Рекорд Pair&lt;T&gt;</c>)?</summary>
     public bool IsGeneric => TypeParams is { Count: > 0 };
 
@@ -49,28 +62,81 @@ public sealed record RecordType(
     /// </summary>
     public RecordType? Instantiate(IReadOnlyList<Type> typeArgs)
     {
+        // Инстанс инстанцируется только от схемы: в его полях/методах уже
+        // подставлены старые аргументы (см. Schema).
+        if (Schema is { } schema)
+            return schema.Instantiate(typeArgs);
+
         if (TypeParams is not { Count: > 0 } parameters || typeArgs.Count != parameters.Count)
             return null;
+
+        // Кэш: сигнатура метода может ссылаться на саму схему
+        // (`Функция Map<R>(F: (T) => R): Box<R>`), и тогда инстанцирование
+        // возвращается к `Box<R>` → `Instantiate([R])` → ... Без кэша это
+        // бесконечная рекурсия, а с кэшем — один и тот же канонический инстанс.
+        var cache = InstanceCache.GetOrCreateValue(this);
+        if (TryGetCached(cache, typeArgs, out var cached)) return cached;
 
         var subst = new Dictionary<string, Type>(StringComparer.Ordinal);
         for (var i = 0; i < parameters.Count; i++)
             subst[parameters[i]] = typeArgs[i];
 
-        var fields = new RecordField[Fields.Count];
-        for (var i = 0; i < Fields.Count; i++)
-            fields[i] = new RecordField(Fields[i].Name,
-                TypeUnifier.Substitute(Fields[i].Type, subst));
-
-        Dictionary<string, FunctionType>? methods = null;
-        if (Methods is not null)
+        // Заполнение — на месте (как у скелета схемы): инстанс попадает в кэш
+        // до обхода полей/методов, чтобы рекурсивная ссылка на него сошлась.
+        var fields = new List<RecordField>(Fields.Count);
+        var methods = Methods is not null
+            ? new Dictionary<string, FunctionType>(StringComparer.OrdinalIgnoreCase)
+            : null;
+        var instance = this with
         {
-            methods = new Dictionary<string, FunctionType>(StringComparer.OrdinalIgnoreCase);
+            Fields = fields,
+            Methods = methods,
+            TypeArgs = typeArgs,
+            Schema = this,
+        };
+
+        cache.Add((typeArgs.ToArray(), instance));
+
+        foreach (var field in Fields)
+            fields.Add(new RecordField(field.Name, TypeUnifier.Substitute(field.Type, subst)));
+
+        if (Methods is not null && methods is not null)
             foreach (var (name, ft) in Methods)
                 methods[name] = (FunctionType)TypeUnifier.Substitute(ft, subst);
-        }
 
-        return this with { Fields = fields, Methods = methods, TypeArgs = typeArgs };
+        return instance;
     }
+
+    /// <summary>
+    /// P2-10: кэш инстансов схемы (см. <see cref="Instantiate"/>), по identity
+    /// схемы. Вне полей записи намеренно: сгенерированный <c>Equals</c> у record
+    /// сравнивает все поля, и кэш ломал бы структурное равенство типов.
+    /// Сбрасывается при дозаполнении схемы (<see cref="FillFieldsInPlace"/>,
+    /// <see cref="FillMethodsInPlace"/>): иначе инстанс, построенный на ранней
+    /// итерации fixpoint'а, остался бы с пустыми полями/методами.
+    /// </summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<
+        RecordType, List<(Type[] Args, RecordType Instance)>> InstanceCache = new();
+
+    private static bool TryGetCached(
+        List<(Type[] Args, RecordType Instance)> cache,
+        IReadOnlyList<Type> typeArgs,
+        out RecordType? result)
+    {
+        result = null;
+        foreach (var (args, instance) in cache)
+        {
+            if (args.Length != typeArgs.Count) continue;
+            var same = true;
+            for (var i = 0; i < args.Length && same; i++)
+                same = Equals(args[i], typeArgs[i]);
+            if (!same) continue;
+            result = instance;
+            return true;
+        }
+        return false;
+    }
+
     /// <summary>
     /// P-3: «заготовка» схемы для fixpoint'а полей. Список полей и словари методов
     /// <b>изменяемые</b>: итерации fixpoint'а дозаполняют их на месте
@@ -104,6 +170,7 @@ public sealed record RecordType(
                 $"RecordType '{Name}' не поддерживает дозаполнение полей на месте.");
         target.Clear();
         target.AddRange(fields);
+        InstanceCache.Remove(this);
     }
 
     /// <summary>P-3: дозаполнение методов заготовки (см. <see cref="CreateSkeleton"/>).</summary>
@@ -127,6 +194,8 @@ public sealed record RecordType(
                 foreach (var (name, names) in paramNames)
                     targetNames[name] = names;
         }
+
+        InstanceCache.Remove(this);
     }
 
     /// <summary>

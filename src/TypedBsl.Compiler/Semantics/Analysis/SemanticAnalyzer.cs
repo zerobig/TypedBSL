@@ -571,14 +571,15 @@ public sealed partial class SemanticAnalyzer
                 }
             }
 
-            // P2-10: методы generic-Record'а не поддержаны — сигнатура helper'а
-            // зависит от аргументов типа, которых в момент дезугара ещё нет.
-            if (r.GenericParamsOrEmpty.Count > 0 && validMethods.Count > 0)
+            // P2-10: методы generic-Record'а поддержаны — helper метода
+            // становится обобщённой функцией от параметров типа Record'а и
+            // метода (см. RecordMethodGenerics). Нельзя только одно: называть
+            // параметр типа метода так же, как параметр типа Record'а.
+            if (r.GenericParamsOrEmpty.Count > 0)
             {
-                Error(validMethods[0].Span,
-                    $"Record '{r.Name}': методы в generic-Record'е не поддерживаются — " +
-                    "вынесите их в функции модуля.");
-                validMethods.Clear();
+                foreach (var m in validMethods)
+                    if (RecordMethodGenerics.HasCollision(r, m))
+                        Error(m.Span, RecordMethodGenerics.CollisionMessage(r, m));
             }
 
             // P2-10: параметры типа Record'а — без дубликатов имён.

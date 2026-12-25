@@ -250,11 +250,58 @@ public class GenericRecordTests
         """));
     }
 
+    // ───────────── Методы generic-Record'а ─────────────
+
     [Fact]
-    public void Generic_Record_Methods_Are_Not_Supported()
+    public void Generic_Record_Method_Is_Typed_Through_Record_Type_Param()
     {
-        // Методы generic-Record'а требуют подстановки в сигнатуру helper'а —
-        // отложено (см. limitations.md), диагностика явная.
+        // Метод видит параметр типа Record'а: `Функция Get(): T` и
+        // `Процедура Set(NewValue: T)`; helper становится обобщённой функцией
+        // от параметров типа Record'а и метода.
+        var diags = Analyze("""
+        Рекорд Box<T>(Value: T)
+            Функция Get(): T
+                Возврат this.Value;
+            КонецФункции
+
+            Процедура Set(NewValue: T)
+                this.Value = NewValue;
+            КонецПроцедуры
+        КонецРекорда
+
+        Процедура Тест()
+            B = Новый Box<Число>(5);
+            B.Set(7);
+            Ч: Число = B.Get();
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Generic_Record_Method_Argument_Is_Checked_Against_Substituted_Type()
+    {
+        var errors = Errors("""
+        Рекорд Box<T>(Value: T)
+            Процедура Set(NewValue: T)
+                this.Value = NewValue;
+            КонецПроцедуры
+        КонецРекорда
+
+        Процедура Тест()
+            B = Новый Box<Число>(5);
+            B.Set("строка");
+        КонецПроцедуры
+        """);
+        var diag = Assert.Single(errors);
+        Assert.Contains("Аргумент", diag.Message);
+    }
+
+    [Fact]
+    public void Generic_Record_Method_Return_Type_Is_Inferred_From_Instance()
+    {
+        // Вывод типа-параметра идёт из `__this` (`Box<Число>` → `T = Число`):
+        // иначе `B.Get()` возвращал бы несвязанный `T` и `Ч: Число` не сошлось бы.
         var errors = Errors("""
         Рекорд Box<T>(Value: T)
             Функция Get(): T
@@ -264,10 +311,104 @@ public class GenericRecordTests
 
         Процедура Тест()
             B = Новый Box<Число>(5);
+            С: Строка = B.Get();
         КонецПроцедуры
         """);
+        Assert.Single(errors);
+    }
+
+    [Fact]
+    public void Generic_Record_Method_With_Own_Type_Param_Works()
+    {
+        // Метод generic-Record'а может иметь собственные параметры типа:
+        // helper получает и параметры Record'а, и параметры метода.
+        var diags = Analyze("""
+        Рекорд Box<T>(Value: T)
+            Функция Преобразовать<R>(Ф: (T) => R): R
+                Возврат Ф(this.Value);
+            КонецФункции
+        КонецРекорда
+
+        Функция Тест(): Число
+            B = Новый Box<Число>(5);
+            Возврат B.Преобразовать((Х: Число) => Х + 1);
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Generic_Record_Method_Type_Param_Collision_Is_Error()
+    {
+        // Одноимённые параметры типа Record'а и метода в helper'е неразличимы —
+        // компилятор сообщает об этом явно.
+        var errors = Errors("""
+        Рекорд Box<T>(Value: T)
+            Функция Преобразовать<T>(Ф: (T) => T): T
+                Возврат Ф(this.Value);
+            КонецФункции
+        КонецРекорда
+        """);
         var diag = Assert.Single(errors);
-        Assert.Contains("методы в generic-Record'е не поддерживаются", diag.Message);
+        Assert.Contains("T", diag.Message);
+    }
+
+    [Fact]
+    public void Generic_Record_Methods_Use_Self_Type()
+    {
+        // `ЭтотТип` в generic-Record'е — инстанс схемы с параметром типа:
+        // `Новый ЭтотТип(...)` в `Box<T>` — это `Новый Box<T>(...)`.
+        var diags = Analyze("""
+        Рекорд Box<T>(Value: T)
+            Функция Заменить(NewValue: T): ЭтотТип
+                Возврат Новый ЭтотТип(NewValue);
+            КонецФункции
+        КонецРекорда
+
+        Процедура Тест()
+            B = Новый Box<Число>(5);
+            С = B.Заменить(9);
+            Ч: Число = С.Value;
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Generic_Record_Narrowing_Preserves_Instance_Type()
+    {
+        // `ЭтоТипЗнч(З, Box)` и `Когда Box =>` называют «сырую» схему:
+        // проверка номинальная, а сужение сохраняет инстанс (`Box<Число>`),
+        // поэтому `З.Value` остаётся `Число`. Без сохранения инстанса
+        // селектор сузился бы до схемы `Box` и поле дало бы несвязанный `T`.
+        var diags = Analyze("""
+        Рекорд Box<T>(Value: T)
+            Функция Get(): T
+                Возврат this.Value;
+            КонецФункции
+        КонецРекорда
+
+        Функция Прочитать(З: Box<Число> | Неопределено): Число
+            Если ЭтоТипЗнч(З, Box) Тогда
+                Возврат З.Value + З.Get();
+            КонецЕсли;
+            Возврат 0;
+        КонецФункции
+
+        Функция Прочитать2(З: Box<Число> | Неопределено): Число
+            Возврат Выбор З
+                Когда Box => З.Value
+                Иначе    => 0
+            КонецВыбора;
+        КонецФункции
+
+        Процедура Тест()
+            Б = Новый Box<Число>(5);
+            Н: Число = Прочитать(Б);
+            М: Число = Прочитать2(Б);
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
     }
 
     // ───────────── Кодогенерация ─────────────
@@ -287,5 +428,113 @@ public class GenericRecordTests
         Assert.Contains("Функция __typedbsl_record_Pair(First, Second)", code);
         Assert.DoesNotContain("Pair<", code);
         Assert.DoesNotContain("<Число>", code);
+    }
+
+    [Fact]
+    public void Generic_Record_Method_Helpers_Are_Emitted_And_Are_Not_Generic_In_Bsl()
+    {
+        // Helper метода generic-Record'а — обычная функция модуля: параметры
+        // типа Record'а/метода в BSL не выводятся, а `__this` — первый параметр.
+        // `Новый ЭтотТип(...)` внутри метода — конструктор того же Record'а.
+        var code = Compile("""
+        Рекорд Box<T>(Value: T)
+            Функция Заменить(NewValue: T): ЭтотТип
+                Возврат Новый ЭтотТип(NewValue);
+            КонецФункции
+
+            Функция Get(): T
+                Возврат this.Value;
+            КонецФункции
+        КонецРекорда
+
+        Процедура Тест()
+            B = Новый Box<Число>(5);
+            С = B.Заменить(9);
+            Ч: Число = B.Get();
+        КонецПроцедуры
+        """);
+        Assert.Contains("Функция __typedbsl_record_Box_Заменить(__this, NewValue)", code);
+        Assert.Contains("Возврат __typedbsl_record_Box(NewValue);", code);
+        Assert.Contains("Функция __typedbsl_record_Box_Get(__this)", code);
+        Assert.Contains("Возврат __this.Value;", code);
+        Assert.Contains("С = __typedbsl_record_Box_Заменить(B, 9);", code);
+        Assert.Contains("Ч = __typedbsl_record_Box_Get(B);", code);
+        Assert.DoesNotContain("Box<", code);
+    }
+
+    [Fact]
+    public void Generic_Record_Method_Chains_Into_Another_Generic_Record()
+    {
+        // Метод `Map<R>` возвращает `Box<R>` — инстанцируется и `R` (из
+        // лямбды), и `T` (из получателя), поэтому продолжение цепочки
+        // (`….Get()`) снова типизировано.
+        var diags = Analyze("""
+        Рекорд Box<T>(Value: T)
+            Функция Get(): T
+                Возврат this.Value;
+            КонецФункции
+
+            Функция Map<R>(F: (T) => R): Box<R>
+                Возврат Новый Box<R>(F(this.Value));
+            КонецФункции
+        КонецРекорда
+
+        Функция Тест(): Число
+            B: Box<Число> = Новый Box<Число>(5);
+            Возврат B.Map(x => x * 2).Get();
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Generic_Record_Method_Result_Is_Instantiated_From_Schema()
+    {
+        // `Box<R>` из сигнатуры `Map<R>` — инстанс с «чужим» параметром `R`.
+        // После вывода `R = Число` его поля/методы строятся заново от схемы
+        // (`T → Число`), а не подстановкой в готовый инстанс: иначе `Value`
+        // остался бы `R`, а `Get()` возвращал бы `R` вместо `Число`.
+        var errors = Errors("""
+        Рекорд Box<T>(Value: T)
+            Функция Get(): T
+                Возврат this.Value;
+            КонецФункции
+
+            Функция Map<R>(F: (T) => R): Box<R>
+                Возврат Новый Box<R>(F(this.Value));
+            КонецФункции
+        КонецРекорда
+
+        Процедура Тест()
+            B: Box<Число> = Новый Box<Число>(5);
+            M = B.Map(x => x * 2);
+            Ч: Число = M.Value + M.Get();
+            С: Строка = M.Value;
+        КонецПроцедуры
+        """);
+        var diag = Assert.Single(errors);
+        Assert.Contains("Number", diag.Message);
+        Assert.DoesNotContain("'R'", diag.Message);
+    }
+
+    [Fact]
+    public void Generic_Record_Method_Chain_Keeps_Type_Argument()
+    {
+        // `B.Map(x => x * 2)` — `Box<Число>`, поэтому строка в `Box<Строка>`
+        // не принимается (аргумент типа не стёрся при выводе из получателя).
+        var diags = Analyze("""
+        Рекорд Box<T>(Value: T)
+            Функция Map<R>(F: (T) => R): Box<R>
+                Возврат Новый Box<R>(F(this.Value));
+            КонецФункции
+        КонецРекорда
+
+        Процедура Тест()
+            B: Box<Число> = Новый Box<Число>(5);
+            С: Box<Строка> = B.Map(x => x * 2);
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d => d.Message.Contains("Box<Строка>") || d.Message.Contains("несовместим") ||
+            d.Message.Contains("Нельзя присвоить"));
     }
 }

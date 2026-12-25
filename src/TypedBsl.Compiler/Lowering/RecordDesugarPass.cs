@@ -2,6 +2,7 @@
 using TypedBsl.Compiler.Compilation;
 using TypedBsl.Compiler.Semantics;
 using TypedBsl.Compiler.Semantics.Analysis;
+using TypedBsl.Compiler.Semantics.Types;
 
 namespace TypedBsl.Compiler.Lowering;
 
@@ -44,13 +45,17 @@ public sealed class RecordDesugarPass : IAstPass
         foreach (var rec in module.RecordsOrEmpty)
         {
             if (rec.Methods is null) continue;
-            // P2-10: методы generic-Record'а не поддерживаются (диагностика —
-            // в SemanticAnalyzer), helper'ы для них не генерируем.
-            if (rec.GenericParamsOrEmpty.Count > 0) continue;
             foreach (var m in rec.Methods)
             {
+                // P2-10: параметр типа метода с тем же именем, что у параметра
+                // типа Record'а, в helper'е неразличим — ошибку сообщает
+                // семантика, helper не генерируем.
+                if (RecordMethodGenerics.HasCollision(rec, m)) continue;
                 // P3-6: generic-параметры метода переносятся в helper как есть —
                 // helper становится обычной обобщённой функцией модуля.
+                // P2-10: к ним добавляются параметры типа Record'а, а `__this`
+                // типизируется инстансом схемы (`Схема<T>`) — тогда тип-параметр
+                // выводится из фактического аргумента вызова.
                 newDecls.Add(BuildMethodHelper(rec, m));
             }
         }
@@ -66,7 +71,7 @@ public sealed class RecordDesugarPass : IAstPass
         var thisParam = new ParamAst(
             rec.Span,
             "__this",
-            new NamedTypeRef(rec.Span, new QualifiedName(new[] { rec.Name })),
+            ThisTypeRef(rec),
             DefaultValue: null,
             ByVal: false);
 
@@ -87,8 +92,21 @@ public sealed class RecordDesugarPass : IAstPass
             IsAsync: method.IsAsync,
             CompilerDirectives: Array.Empty<string>(),
             Context: method.Context,
-            GenericParams: method.GenericParams,
-            GenericParamBounds: method.GenericParamBounds);
+            GenericParams: RecordMethodGenerics.Parameters(rec, method),
+            GenericParamBounds: RecordMethodGenerics.Bounds(rec, method));
+    }
+
+    /// <summary>
+    /// Тип <c>__this</c>: имя Record'а, а у generic-Record'а — инстанс с его
+    /// параметрами типа (<c>Схема&lt;T&gt;</c>). Именно инстанс делает вывод
+    /// типа-параметра возможным: <c>__typedbsl_record_Схема_Метод(С)</c> при
+    /// <c>С: Схема&lt;Строка&gt;</c> связывает <c>T = Строка</c>.
+    /// </summary>
+    private static TypeRef ThisTypeRef(RecordDeclAst rec)
+    {
+        var bare = new NamedTypeRef(rec.Span, new QualifiedName(new[] { rec.Name }));
+        var typeArgs = SelfType.TypeParamRefs(rec.Span, rec.GenericParams);
+        return typeArgs is null ? bare : bare with { TypeArgs = typeArgs };
     }
 
     // ───────────── this → __this ─────────────

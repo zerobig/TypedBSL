@@ -20,57 +20,89 @@ namespace TypedBsl.Compiler.Semantics.Types;
 /// Record'ы в TypedBSL не наследуются (методы производных не наследуют), так
 /// что «полиморфизма Self» здесь нет by design: подстановка всегда даёт имя
 /// того Record'а, внутри которого написано <c>ЭтотТип</c>.
+///
+/// В generic-Record'е (<c>Рекорд Схема&lt;T&gt;</c>) <c>ЭтотТип</c> — инстанс с
+/// параметрами самого Record'а: <c>Схема&lt;T&gt;</c> (см. <see cref="SelfTarget"/>).
+/// Так самоссылающиеся схемы (<c>Функция Необязательное(): ЭтотТип | Неопределено</c>)
+/// сохраняют связь с параметром типа.
 /// </summary>
 public static class SelfType
 {
     /// <summary>Имя Self-типа в исходнике (<c>ЭтотТип</c>).</summary>
     public const string Name = "ЭтотТип";
 
+    /// <summary>
+    /// Контекст подстановки Self-типа: имя Record'а и его параметры типа.
+    ///
+    /// В generic-Record'е <c>ЭтотТип</c> — не «сырая» схема, а инстанс с
+    /// параметрами самого Record'а: в <c>Рекорд Схема&lt;T&gt;</c> это
+    /// <c>Схема&lt;T&gt;</c>. Сырая схема потеряла бы связь значения с
+    /// параметром типа (<c>С.Необязательное()</c> вернуло бы
+    /// <c>Схема&lt;T | Неопределено&gt;</c> с несвязанным <c>T</c>).
+    /// </summary>
+    public readonly record struct SelfTarget(string Name, IReadOnlyList<string>? TypeParams = null);
+
     /// <summary>Имя в позиции типа — Self-тип (<c>ЭтотТип</c>, регистр не важен)?</summary>
     public static bool IsName(string? name)
         => name is not null && name.Equals(Name, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Подстановка Self-типа: <c>ЭтотТип</c> → <paramref name="recordName"/>
+    /// Аргументы типа для <c>ЭтотТип</c> без явно указанных аргументов:
+    /// в generic-Record'е — параметры самого Record'а (<c>Схема&lt;T&gt;</c>),
+    /// иначе <c>null</c> (обычное имя без аргументов).
+    /// </summary>
+    public static IReadOnlyList<TypeRef>? TypeParamRefs(
+        SourceSpan span, IReadOnlyList<string>? typeParams)
+        => typeParams is { Count: > 0 }
+            ? typeParams
+                .Select(p => (TypeRef)new NamedTypeRef(span, new QualifiedName(new[] { p })))
+                .ToList()
+            : null;
+
+    /// <summary>
+    /// Подстановка Self-типа: <c>ЭтотТип</c> → имя Record'а из
+    /// <paramref name="self"/> (в generic-Record'е — с аргументами типа)
     /// рекурсивно по аргументам generic-типов, union'ам, функциональным типам
-    /// и структурным литералам. <paramref name="recordName"/> = <c>null</c> —
+    /// и структурным литералам. <paramref name="self"/> = <c>null</c> —
     /// подстановка не нужна (ref остаётся как есть).
     /// </summary>
-    public static TypeRef? Substitute(TypeRef? tref, string? recordName)
+    public static TypeRef? Substitute(TypeRef? tref, SelfTarget? self)
     {
-        if (tref is null || recordName is null) return tref;
+        if (tref is null || self is null) return tref;
+        var target = self.Value;
 
         switch (tref)
         {
             case NamedTypeRef named:
                 if (IsSelfParts(named.Name))
                 {
-                    var selfArgs = named.TypeArgs?
-                        .Select(a => Substitute(a, recordName)!).ToList();
+                    var selfArgs = named.TypeArgs is not null
+                        ? named.TypeArgs.Select(a => Substitute(a, self)!).ToList()
+                        : TypeParamRefs(named.Span, target.TypeParams);
                     return named with
                     {
-                        Name = new QualifiedName(new[] { recordName }),
+                        Name = new QualifiedName(new[] { target.Name }),
                         TypeArgs = selfArgs,
                     };
                 }
                 if (named.TypeArgs is null) return named;
                 return named with
                 {
-                    TypeArgs = named.TypeArgs.Select(a => Substitute(a, recordName)!).ToList(),
+                    TypeArgs = named.TypeArgs.Select(a => Substitute(a, self)!).ToList(),
                 };
 
             case UnionTypeRef union:
                 return union with
                 {
                     Alternatives = union.Alternatives
-                        .Select(a => Substitute(a, recordName)!).ToList(),
+                        .Select(a => Substitute(a, self)!).ToList(),
                 };
 
             case FunctionTypeRef fn:
                 return fn with
                 {
-                    Parameters = fn.Parameters.Select(a => Substitute(a, recordName)!).ToList(),
-                    Return = Substitute(fn.Return, recordName)!,
+                    Parameters = fn.Parameters.Select(a => Substitute(a, self)!).ToList(),
+                    Return = Substitute(fn.Return, self)!,
                 };
 
             case StructTypeRef st:
@@ -78,50 +110,12 @@ public static class SelfType
                 {
                     Fields = st.Fields.ToDictionary(
                         kv => kv.Key,
-                        kv => Substitute(kv.Value, recordName)!,
+                        kv => Substitute(kv.Value, self)!,
                         StringComparer.Ordinal),
                 };
 
             default:
                 return tref;
-        }
-    }
-
-    /// <summary>
-    /// Вхождения Self-типа в выражении типа (span'ы <c>ЭтотТип</c>) — для
-    /// диагностик там, где подстановка невозможна (generic-Record: непонятно,
-    /// <c>Pair&lt;Чего&gt;</c>).
-    /// </summary>
-    public static IEnumerable<SourceSpan> FindSelfSpans(TypeRef? tref)
-    {
-        switch (tref)
-        {
-            case NamedTypeRef named:
-                if (IsSelfParts(named.Name)) yield return named.Span;
-                foreach (var arg in named.TypeArgsOrEmpty)
-                    foreach (var span in FindSelfSpans(arg))
-                        yield return span;
-                yield break;
-
-            case UnionTypeRef union:
-                foreach (var alt in union.Alternatives)
-                    foreach (var span in FindSelfSpans(alt))
-                        yield return span;
-                yield break;
-
-            case FunctionTypeRef fn:
-                foreach (var p in fn.Parameters)
-                    foreach (var span in FindSelfSpans(p))
-                        yield return span;
-                foreach (var span in FindSelfSpans(fn.Return))
-                    yield return span;
-                yield break;
-
-            case StructTypeRef st:
-                foreach (var field in st.Fields.Values)
-                    foreach (var span in FindSelfSpans(field))
-                        yield return span;
-                yield break;
         }
     }
 

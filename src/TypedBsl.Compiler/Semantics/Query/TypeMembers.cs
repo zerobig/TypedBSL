@@ -117,10 +117,12 @@ public static class TypeMembers
         string name, FunctionType ft, IReadOnlyList<string>? paramNames = null,
         string? localModule = null)
     {
+        // Типы параметров/возврата — в краткой форме (Record по имени, а не
+        // списком полей): сигнатура в подсказке должна читаться одной строкой.
         var parts = ft.Parameters
-            .Select((p, i) => $"{ParamName(paramNames, i)}: {TypeText.Format(p, localModule)}")
+            .Select((p, i) => $"{ParamName(paramNames, i)}: {TypeText.FormatShort(p, localModule)}")
             .ToList();
-        return $"{name}({string.Join(", ", parts)}): {TypeText.Format(ft.Return, localModule)}";
+        return $"{name}({string.Join(", ", parts)}): {TypeText.FormatShort(ft.Return, localModule)}";
     }
 
     /// <summary>

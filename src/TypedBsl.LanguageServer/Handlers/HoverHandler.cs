@@ -2,6 +2,7 @@
 using OmniSharp.Extensions.LanguageServer.Protocol.Document;
 using OmniSharp.Extensions.LanguageServer.Protocol.Models;
 using TypedBsl.Compiler.Semantics.Analysis;
+using TypedBsl.Compiler.Semantics.Query;
 using Range = OmniSharp.Extensions.LanguageServer.Protocol.Models.Range;
 
 namespace TypedBsl.LanguageServer;
@@ -47,39 +48,46 @@ public sealed class HoverHandler : HoverHandlerBase
         var occurrence = index.FindAt(line, col) ?? (col > 0 ? index.FindAt(line, col - 1) : null);
         Range? range = occurrence is null ? null : LspNavigation.ToRange(occurrence.Span);
 
-        // Приоритет: сигнатура (для CallExpr) > тип.
-        var signature = provider.GetSignatureAtPosition(line, col);
-        if (signature is not null)
-        {
-            return Task.FromResult<Hover?>(new Hover
-            {
-                Contents = new MarkedStringsOrMarkupContent(new MarkupContent
-                {
-                    Kind = MarkupKind.Markdown,
-                    Value = $"```typedbsl\n{signature}\n```",
-                }),
-                Range = range,
-            });
-        }
+        // Приоритет: сигнатура (для CallExpr и имён функций) > заголовок
+        // объявления типа > тип значения.
+        if (provider.GetSignatureAtPosition(line, col) is { } signature)
+            return BuildHoverAsync(signature, range);
+
+        // Имя объявления типа — как quick info TS/C# на `interface`/`type`:
+        // `Рекорд Точка`, `Псевдоним Состояние = Точка | Неопределено` (без
+        // разворота полей — схема видна в completion после точки).
+        if (provider.GetTypeDeclarationHeaderAtPosition(line, col) is { } header)
+            return BuildHoverAsync(header, range);
+
+        // Имя типа в аннотации (`С: СостояниеСхемы`, `): Схема`, альтернатива
+        // union'а) — тоже объявление, как TS на `interface`/`type` в позиции
+        // типа; само имя типа (`СостояниеСхемы`) — тавтология.
+        if (occurrence is { Role: OccurrenceRole.TypeReference }
+            && provider.GetTypeReferenceHeader(occurrence.Target) is { } referenceHeader)
+            return BuildHoverAsync(referenceHeader, range);
 
         var type = provider.GetTypeAtPosition(line, col);
         if (type is null) return Task.FromResult<Hover?>(null);
 
-        // Русский текст типа (Число/Строка, Массив<...>, Расширить<...>), как в
-        // исходнике и как в подсказке сигнатуры, а не `Type.ToString`: тот для
-        // примитивов даёт английское `Number`/`String` и дублирует поля
-        // производного Record'а, которые уже есть в его имени. Record'ы
+        // Краткий русский текст типа (Число/Строка, Массив<...>, Точка,
+        // Расширить<...>, `А | Б | В`), а не `Type.ToString`: тот для
+        // примитивов даёт английское `Number`/`String`, а для Record'а —
+        // список полей, который в подсказке превращается в шум. Record'ы
         // текущего модуля — без префикса модуля (`FormatType`).
-        return Task.FromResult<Hover?>(new Hover
+        return BuildHoverAsync(provider.FormatType(type), range);
+    }
+
+    /// <summary>Подсказка одним блоком кода <c>typedbsl</c> — как в исходнике.</summary>
+    private static Task<Hover?> BuildHoverAsync(string text, Range? range)
+        => Task.FromResult<Hover?>(new Hover
         {
             Contents = new MarkedStringsOrMarkupContent(new MarkupContent
             {
                 Kind = MarkupKind.Markdown,
-                Value = $"```typedbsl\n{provider.FormatType(type)}\n```",
+                Value = $"```typedbsl\n{text}\n```",
             }),
             Range = range,
         });
-    }
 
     protected override HoverRegistrationOptions CreateRegistrationOptions(
         HoverCapability capability, ClientCapabilities clientCapabilities)

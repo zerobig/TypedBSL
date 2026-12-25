@@ -69,6 +69,18 @@ public sealed partial class SemanticAnalyzer
         new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
+    /// P2-15h: правая часть объявления <c>Рекорд X = &lt;тип&gt;</c> — Record, из
+    /// чьей схемы скопированы поля X (<c>Расширить&lt;Point, {Цвет: Строка}&gt;</c>
+    /// либо другой Record). Нужна подсказке LSP: заголовок объявления печатается
+    /// в исходной форме — <c>Рекорд X = &lt;тип&gt;</c>.
+    /// </summary>
+    public RecordType? GetRecordAliasSource(string recordName)
+        => _recordAliasSources.TryGetValue(recordName, out var source) ? source : null;
+
+    private readonly Dictionary<string, RecordType> _recordAliasSources =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// P-2, P3-12: алиасы типов модуля
     /// (<c>Псевдоним Схема = Zod_Объект | Zod_Массив;</c>,
     /// <c>Псевдоним X&lt;T&gt; = T | Неопределено;</c>).
@@ -398,6 +410,7 @@ public sealed partial class SemanticAnalyzer
 
         _moduleRecords.Clear();
         _moduleAliases.Clear();
+        _recordAliasSources.Clear();
         var recordMap = _moduleRecords;
 
         // P2-10: typeVars/bounds generic-Record'ов — считаем один раз до fixpoint'а
@@ -661,6 +674,9 @@ public sealed partial class SemanticAnalyzer
                 var rhs = ResolveTypeRefWithRecords(r.AliasType!, _moduleScope, null, recordMap);
                 if (rhs is RecordType source)
                 {
+                    // Запоминаем источник схемы — для заголовка объявления в LSP
+                    // (`Рекорд X = Расширить<Point, {Цвет: Строка}>`).
+                    _recordAliasSources[r.Name] = source;
                     // Методы алиаса — как у обычного Record'а (валидированы в фазе B).
                     Dictionary<string, FunctionType>? sourceMethods = null;
                     Dictionary<string, IReadOnlyList<string>>? sourceMethodParamNames = null;

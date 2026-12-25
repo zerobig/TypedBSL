@@ -26,10 +26,12 @@ public class HoverTests
     }
 
     [Fact]
-    public async Task Hover_On_Record_Declaration_Name_Shows_Schema()
+    public async Task Hover_On_Record_Declaration_Name_Shows_Header()
     {
         // Имя в объявлении Record'а — не выражение (в таблице типов его нет);
-        // раньше hover там был пустым.
+        // подсказка здесь — заголовок объявления (`Рекорд Точка`), как quick
+        // info TS/C# на `interface Point`. Поля не разворачиваются: схема
+        // видна в completion после точки.
         var h = new LspTestHarness();
         h.Open("""
         Рекорд Точка(X: Число, Y: Число) КонецРекорда
@@ -39,9 +41,114 @@ public class HoverTests
         КонецФункции
         """);
         // «Точка» в `Рекорд Точка(...)` (LSP 0, col 9).
-        var text = (await h.HoverAtAsync(0, 9)).Markdown();
-        Assert.NotNull(text);
-        Assert.Contains("Точка{X: Число, Y: Число}", text);
+        Assert.Equal("```typedbsl\nРекорд Точка\n```",
+            (await h.HoverAtAsync(0, 9)).Markdown());
+    }
+
+    [Fact]
+    public async Task Hover_On_Alias_Declaration_Name_Shows_Alias_Header()
+    {
+        // Псевдоним — прозрачное имя, в таблице типов его нет: раньше hover на
+        // имени в объявлении был пустым. Теперь — `Псевдоним Имя = <тело>`,
+        // как quick info TS/C# на `type Result = …`.
+        var h = new LspTestHarness();
+        h.Open("""
+        Рекорд Точка(X: Число) КонецРекорда
+
+        Псевдоним Состояние = Точка | Неопределено;
+
+        Процедура Тест()
+        КонецПроцедуры
+        """);
+        // «Состояние» в `Псевдоним Состояние = ...` (LSP 2, col 12).
+        Assert.Equal("```typedbsl\nПсевдоним Состояние = Точка | Неопределено\n```",
+            (await h.HoverAtAsync(2, 12)).Markdown());
+    }
+
+    [Fact]
+    public async Task Hover_On_Named_Derived_Record_Declaration_Shows_Source()
+    {
+        // `Рекорд X = <тип>` — именованный производный Record: в заголовке
+        // видно, из какой схемы он получен, как в исходнике.
+        var h = new LspTestHarness();
+        h.Open("""
+        Рекорд Point(А: Число) КонецРекорда
+
+        Рекорд Полный = Расширить<Point, {Цвет: Строка}>;
+
+        Процедура Тест()
+        КонецПроцедуры
+        """);
+        // «Полный» в объявлении (LSP 2, col 9).
+        Assert.Equal("```typedbsl\nРекорд Полный = Расширить<Point, {Цвет: Строка}>\n```",
+            (await h.HoverAtAsync(2, 9)).Markdown());
+    }
+
+    [Fact]
+    public async Task Hover_On_Record_Type_Reference_Shows_Header()
+    {
+        // Имя типа в аннотации (`С: Точка`, `П: Пара<Число>`, `Ф: Полный`) —
+        // quick info как в TS на `interface Точка` в позиции типа: заголовок
+        // объявления, а не само имя типа (оно — тавтология).
+        var h = new LspTestHarness();
+        h.Open("""
+        Рекорд Точка(X: Число) КонецРекорда
+        Рекорд Пара<T>(Первый: T, Второй: T) КонецРекорда
+        Рекорд Полный = Расширить<Точка, {Цвет: Строка}>
+
+        Функция F(С: Точка, П: Пара<Число>, Ф: Полный): Число
+            Возврат С.X;
+        КонецФункции
+        """);
+        // Строка 4: `Функция F(С: Точка, П: Пара<Число>, Ф: Полный): Число`.
+        Assert.Equal("```typedbsl\nРекорд Точка\n```",
+            (await h.HoverAtAsync(4, 15)).Markdown());
+        Assert.Equal("```typedbsl\nРекорд Пара<T>\n```",
+            (await h.HoverAtAsync(4, 26)).Markdown());
+        Assert.Equal("```typedbsl\nРекорд Полный = Расширить<Точка, {Цвет: Строка}>\n```",
+            (await h.HoverAtAsync(4, 41)).Markdown());
+    }
+
+    [Fact]
+    public async Task Hover_On_Alias_Type_Reference_Shows_Alias_Header()
+    {
+        // Псевдоним прозрачен, поэтому раньше hover на имени типа в аннотации
+        // показывал только тело (`Точка | Неопределено`), а в типе возврата —
+        // ничего. Теперь — объявление целиком, как `type X = …` в TS.
+        var h = new LspTestHarness();
+        h.Open("""
+        Рекорд Точка(X: Число) КонецРекорда
+
+        Псевдоним Состояние = Точка | Неопределено;
+
+        Функция F(С: Состояние): Состояние
+            Возврат С;
+        КонецФункции
+        """);
+        // Строка 4: `Функция F(С: Состояние): Состояние` — параметр и возврат.
+        const string alias = "```typedbsl\nПсевдоним Состояние = Точка | Неопределено\n```";
+        Assert.Equal(alias, (await h.HoverAtAsync(4, 15)).Markdown());
+        Assert.Equal(alias, (await h.HoverAtAsync(4, 27)).Markdown());
+    }
+
+    [Fact]
+    public async Task Hover_On_Parameter_Name_Shows_Type_Not_Declaration()
+    {
+        // Имя параметра (`С`), в отличие от имени типа в аннотации, — значение:
+        // подсказка остаётся типом (как `(parameter) С: …` в TS).
+        var h = new LspTestHarness();
+        h.Open("""
+        Рекорд Точка(X: Число) КонецРекорда
+
+        Псевдоним Состояние = Точка | Неопределено;
+
+        Функция F(С: Состояние): Число
+            Возврат 0;
+        КонецФункции
+        """);
+        // Строка 4: `Функция F(С: Состояние): Число` — имя параметра `С`.
+        Assert.Equal("```typedbsl\nТочка | Неопределено\n```",
+            (await h.HoverAtAsync(4, 10)).Markdown());
     }
 
     [Fact]
@@ -95,7 +202,7 @@ public class HoverTests
         // «Т» в `Т = Новый Точка(1);` (LSP 3, col 4).
         var text = (await h.HoverAtAsync(3, 4)).Markdown();
         Assert.NotNull(text);
-        Assert.Contains("```typedbsl\nТочка{X: Число}\n```", text);
+        Assert.Equal("```typedbsl\nТочка\n```", text);
         Assert.DoesNotContain("Модуль.", text);
     }
 
@@ -222,8 +329,37 @@ public class HoverTests
         var hover = await h.HoverAtAsync(9, 4);
         var text = hover.Markdown();
         Assert.NotNull(text);
-        Assert.Contains("Полный{А: Число, Цвет: Строка}", text);
+        Assert.Contains("Полный | Неопределено", text);
         Assert.DoesNotContain("Расширить<", text);
+        Assert.DoesNotContain("Цвет: Строка", text);   // поля не разворачиваются
+    }
+
+    [Fact]
+    public async Task Hover_On_Long_Union_Folds_Alternatives()
+    {
+        // Длинный union в подсказке сворачивается: первые 4 альтернативы и
+        // «… (+K)» — как в IDE C#/TS, чтобы подсказка не превращалась в портянку.
+        var h = new LspTestHarness();
+        h.Open("""
+        Рекорд А(X: Число) КонецРекорда
+        Рекорд Б(X: Число) КонецРекорда
+        Рекорд В(X: Число) КонецРекорда
+        Рекорд Г(X: Число) КонецРекорда
+        Рекорд Д(X: Число) КонецРекорда
+
+        Функция Данные(): А | Б | В | Г | Д
+            Возврат Новый А(1);
+        КонецФункции
+
+        Процедура Тест()
+            Х = Данные();
+        КонецПроцедуры
+        """);
+        // «Х» в `Х = Данные();` — line 12 (LSP 11), col 4.
+        var text = (await h.HoverAtAsync(11, 4)).Markdown();
+        Assert.NotNull(text);
+        Assert.Contains("А | Б | В | Г | … (+1)", text);
+        Assert.DoesNotContain("| Д", text);
     }
 
     [Fact]

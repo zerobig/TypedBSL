@@ -140,12 +140,126 @@ public sealed partial class TypeInfoProvider
         => SemanticTokens.Compute(_module, _analyzer);
 
     /// <summary>
-    /// Текст типа для показа человеку (hover): как <see cref="TypeText.Format"/>,
-    /// но Record'ы <b>этого</b> модуля — без префикса модуля
-    /// (<c>Данные{…}</c>, а не <c>Модуль.Данные{…}</c>): в исходнике их пишут
-    /// без префикса. Чужие модули остаются квалифицированными.
+    /// Текст типа для показа человеку (hover, detail completion): краткий, как в
+    /// TS/C# — Record называется по имени, без разворота в поля
+    /// (<see cref="TypeText.FormatShort"/>), union — перечислением имён
+    /// альтернатив (длинный сворачивается в «… (+K)»). Record'ы <b>этого</b>
+    /// модуля — без префикса модуля (<c>Данные</c>, а не <c>Модуль.Данные</c>):
+    /// в исходнике их пишут без префикса. Чужие модули остаются
+    /// квалифицированными.
     /// </summary>
-    public string FormatType(Type t) => TypeText.Format(t, _module.ModuleName);
+    public string FormatType(Type t) => TypeText.FormatShort(t, _module.ModuleName);
+
+    /// <summary>
+    /// Заголовок объявления типа, если курсор на его имени — как quick info
+    /// TS/C# на <c>interface Point</c> / <c>type Result = …</c>:
+    /// <c>Рекорд Точка</c>, <c>Рекорд Полный = Расширить&lt;Point, {Цвет: Строка}&gt;</c>,
+    /// <c>Псевдоним Результат = Успех | Ошибка | Ожидание</c>.
+    ///
+    /// Список полей Record'а здесь не печатается: подсказка на объявлении — это
+    /// само объявление (как в TS/C#), а схема видна в completion после точки и в
+    /// подсказке на значении этого типа. <c>null</c> — курсор не на имени
+    /// Record'а или псевдонима.
+    /// </summary>
+    public string? GetTypeDeclarationHeaderAtPosition(int line, int col)
+    {
+        foreach (var record in _module.RecordsOrEmpty)
+        {
+            if (!NameSpanContains(record.NameSpan, line, col)) continue;
+            return RecordDeclarationHeader(record);
+        }
+
+        foreach (var alias in _module.AliasesOrEmpty)
+        {
+            if (!NameSpanContains(alias.NameSpan, line, col)) continue;
+            return AliasDeclarationHeader(alias);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Заголовок объявления типа, если курсор на <b>ссылке</b> на него — на имени
+    /// типа в аннотации (<c>С: СостояниеСхемы</c>, <c>): Схема</c>, тип поля
+    /// Record'а, альтернатива union'а, аргумент <c>Расширить&lt;Точка, …&gt;</c>).
+    /// Quick info TS/C# на <c>interface</c>/<c>type</c>: <c>Рекорд СостояниеСхемы</c>,
+    /// <c>Рекорд Пара&lt;T&gt;</c>, <c>Псевдоним Схема = A | B</c> — имя в позиции
+    /// типа само по себе тавтология (<c>СостояниеСхемы</c>).
+    ///
+    /// <paramref name="target"/> — цель вхождения из навигационного индекса
+    /// (<see cref="OccurrenceRole.TypeReference"/>). Поля Record'а, как и на
+    /// объявлении, не печатаются: схема видна в completion после точки.
+    /// <c>null</c> — цель не Record/псевдоним этого модуля (платформенный тип,
+    /// неизвестное имя, чужой псевдоним — для него тип под курсором уже
+    /// показывает развёрнутый union).
+    /// </summary>
+    public string? GetTypeReferenceHeader(NavigationSymbol target)
+    {
+        var foreign = target.ModuleName is { } targetModule
+            && !targetModule.Equals(_module.ModuleName, StringComparison.OrdinalIgnoreCase);
+
+        if (target.Kind == NavigationKind.Record)
+        {
+            var ast = foreign ? ForeignModuleAst(target.ModuleName) : _module;
+            var decl = ast?.RecordsOrEmpty.FirstOrDefault(r => r.NameSpan == target.NameSpan)
+                    ?? ast?.RecordsOrEmpty.FirstOrDefault(
+                            r => r.Name.Equals(target.Name, StringComparison.OrdinalIgnoreCase));
+            if (decl is null) return null;
+
+            var qualified = foreign ? $"{target.ModuleName}.{target.Name}" : target.Name;
+            var header = $"Рекорд {qualified}{TypeParamsSuffix(decl.GenericParamsOrEmpty)}";
+            // Источник производной схемы (`Рекорд X = Расширить<…>`) — только для
+            // своего модуля: в чужом его тип этим анализом уже не разрешить.
+            return !foreign && decl.IsAlias && _analyzer.GetRecordAliasSource(decl.Name) is { } source
+                ? $"{header} = {FormatType(source)}"
+                : header;
+        }
+
+        if (!foreign && target.Kind == NavigationKind.Alias)
+        {
+            var alias = _module.AliasesOrEmpty.FirstOrDefault(a => a.NameSpan == target.NameSpan)
+                     ?? _module.AliasesOrEmpty.FirstOrDefault(
+                            a => a.Name.Equals(target.Name, StringComparison.OrdinalIgnoreCase));
+            return alias is null ? null : AliasDeclarationHeader(alias);
+        }
+
+        return null;
+    }
+
+    /// <summary>AST чужого модуля проекта (по имени модуля) — для заголовков
+    /// объявлений, на которые ссылаются через <c>Модуль.Тип</c>.</summary>
+    private ModuleAst? ForeignModuleAst(string? moduleName)
+        => moduleName is not null && _project is not null
+           && _project.ByName.TryGetValue(moduleName, out var info)
+            ? info.Ast
+            : null;
+
+    /// <summary><c>Рекорд Имя&lt;T&gt;</c>; у именованного производного Record'а
+    /// (<c>Рекорд X = &lt;тип&gt;</c>) — с правой частью, как в исходнике.</summary>
+    private string RecordDeclarationHeader(RecordDeclAst record)
+    {
+        var header = $"Рекорд {record.Name}{TypeParamsSuffix(record.GenericParamsOrEmpty)}";
+        // Правая часть — Record, из которого скопированы поля (каноническое имя
+        // производной схемы: `Расширить<Point, {Цвет: Строка}>`).
+        return record.IsAlias && _analyzer.GetRecordAliasSource(record.Name) is { } source
+            ? $"{header} = {FormatType(source)}"
+            : header;
+    }
+
+    /// <summary><c>Псевдоним Имя&lt;T&gt; = &lt;тело&gt;</c>: тело — в краткой
+    /// форме (<c>Успех | Ошибка | Ожидание</c>). Не резолвилось (ошибка в
+    /// объявлении) — остаётся сам заголовок.</summary>
+    private string AliasDeclarationHeader(AliasDeclAst alias)
+    {
+        var header = $"Псевдоним {alias.Name}{TypeParamsSuffix(alias.GenericParamsOrEmpty)}";
+        return _analyzer.ModuleAliases.TryGetValue(alias.Name, out var resolved)
+            ? $"{header} = {FormatType(resolved.Body)}"
+            : header;
+    }
+
+    /// <summary>Параметры типа для заголовка: <c>&lt;T, U&gt;</c> либо пусто.</summary>
+    private static string TypeParamsSuffix(IReadOnlyList<string> typeParams)
+        => typeParams.Count == 0 ? string.Empty : $"<{string.Join(", ", typeParams)}>";
 
     /// <summary>
     /// Сигнатура платформенной функции/метода под cursor, либо <c>null</c>.

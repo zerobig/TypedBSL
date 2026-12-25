@@ -90,15 +90,8 @@ public static class InlayHints
 
         hints.Add(new InlayHintInfo(
             occurrence.Span.Line, occurrence.Span.EndColumn,
-            $": {ShortTypeText(type, localModule)}", InlayHintKind.Type));
+            $": {TypeText.FormatShort(type, localModule)}", InlayHintKind.Type));
     }
-
-    /// <summary>Текст типа для подсказки: Record — просто имя (без модуля и схемы
-    /// полей: `Точка`, а не `Модуль.Точка{X: Число}`), остальное — как в hover.</summary>
-    private static string ShortTypeText(Type type, string? localModule)
-        => type is RecordType rt && !DerivedRecords.IsDerivedName(rt.Name)
-            ? NavigationLookup.SplitRecordName(rt.Name).Record
-            : TypeText.Format(type, localModule);
 
     private static void AddConstructorHints(
         NewExprAst n, Func<NewExprAst, RecordType?> recordOf, List<InlayHintInfo> hints)

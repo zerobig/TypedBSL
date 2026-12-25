@@ -454,10 +454,12 @@ async function scenario01(ui) {
     await ui.shot('opened');
     await ui.markStart();
 
-    // 1. Схема Record'а — hover на имени в объявлении.
-    ui.step('hover «Рекорд ДанныеОСтранахМира» → схема Record’а');
-    const schema = await ui.hover('ДанныеОСтранахМира', { within: 'Рекорд', hold: 2200 });
-    ui.assert(schema, 'ДанныеОСтранахМира{', 'Население: Число', 'Площадь: Число');
+    // 1. Заголовок Record'а — hover на имени в объявлении (как quick info на
+    //    `interface` в TS/C#: только объявление, без разворота полей).
+    ui.step('hover «Рекорд ДанныеОСтранахМира» → заголовок Record’а');
+    const header = await ui.hover('ДанныеОСтранахМира', { within: 'Рекорд', hold: 2200 });
+    ui.assert(header, 'Рекорд ДанныеОСтранахМира');
+    ui.assertNot(header, 'Население: Число');
     await ui.shot('hover-record');
 
     // 2. Сигнатура функции — hover на имени в объявлении.
@@ -533,11 +535,22 @@ async function scenario02(ui, ctx) {
     await ui.shot('opened');
     await ui.markStart();
 
-    // 1. Hover на параметре-union.
+    // 1. Hover на параметре-union: альтернативы по именам Record'ов, без
+    //    разворота полей (схема поля — в completion после точки).
     ui.step('hover «Результат: Успех | Ошибка | Ожидание» → все альтернативы');
     const union = await ui.hover('Результат', { within: 'Функция Описание', hold: 2400 });
-    ui.assert(union, 'Успех{Данные: Строка}', 'Ошибка{Код: Число, Текст: Строка}', 'Ожидание{Секунд: Число}');
+    ui.assert(union, 'Успех | Ошибка | Ожидание');
+    ui.assertNot(union, 'Секунд');
     await ui.shot('hover-union');
+    await ui.hideHover();
+
+    // 1a. Hover на имени альтернативы в аннотации — заголовок объявления
+    //     (как `interface Ошибка` в TS, а не само имя типа).
+    ui.step('hover «Ошибка» в аннотации → «Рекорд Ошибка»');
+    const altHeader = await ui.hover('Ошибка', { within: 'Функция Описание', hold: 1800 });
+    ui.assert(altHeader, 'Рекорд Ошибка');
+    ui.assertNot(altHeader, 'Код: Число');
+    await ui.shot('hover-union-alternative');
     await ui.hideHover();
 
     // 2. В ветке `Когда Ошибка =>` курсор сразу после `Результат.` → completion

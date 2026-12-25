@@ -24,7 +24,9 @@ public sealed record SemanticTokenSpan(
 ///     функция / record (тип).
 ///   • <see cref="NamedTypeRef"/> в аннотациях — <c>type</c>.
 ///   • <see cref="NewExprAst.TypeNameSpan"/> (<c>Новый Запрос</c>) — <c>type</c>.
-///   • имена объявлений (<c>Функция А</c>, <c>Record Point</c>) — function/struct.
+///   • имена объявлений (<c>Функция А</c>, <c>Record Point</c>,
+///     <c>Псевдоним X</c>) — function/struct; правая часть
+///     <c>Псевдоним X = A | B</c> — <c>type</c>, как аннотация.
 ///   • <see cref="MemberAccessExprAst"/>.<c>Member</c> — property.
 /// </summary>
 public static class SemanticTokens
@@ -74,6 +76,16 @@ public static class SemanticTokens
                 }
                 foreach (var m in rd.MethodsOrEmpty)
                     Walk(m, module, analyzer, tokens);
+                return;
+
+            case AliasDeclAst a:
+                // `Псевдоним X = Zod_Строка | Zod_Число` — имя типа, как у
+                // Record'а (struct), а правая часть — `type`: без этого вся
+                // строка оставалась неподсвеченной (ChildrenOf аннотации типов
+                // не обходит, а для RecordDeclAst правая часть собирается
+                // вручную — CollectTypeRef(rd.AliasType)).
+                Add(tokens, a.NameSpan, Struct);
+                CollectTypeRef(a.Type, tokens);
                 return;
 
             case IdentifierExprAst id:

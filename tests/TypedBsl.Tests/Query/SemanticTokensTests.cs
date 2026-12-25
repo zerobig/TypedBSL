@@ -165,4 +165,35 @@ public class SemanticTokensTests
         Assert.Equal(SemanticTokens.Type, arg!.TokenType);
         Assert.Equal("Данные".Length, arg.Length);
     }
+
+    [Fact]
+    public void Alias_Name_And_Union_Alternatives_Are_Classified()
+    {
+        // P-2 (zod): `Псевдоним Тело = A | B;` — имя типа как у Record'а
+        // (struct), а Record'ы в правой части — type. Раньше AliasDeclAst
+        // в обходе не было, и вся строка оставалась обычными идентификаторами
+        // (ChildrenOf аннотации типов не обходит).
+        var tokens = Tokens("""
+        Рекорд A(X: Число) КонецРекорда
+        Рекорд B(X: Число) КонецРекорда
+
+        Псевдоним Тело = A | B;
+        """);
+
+        // line 3: "Псевдоним Тело = A | B;"
+        //   Тело — col 10, A — col 17, B — col 21
+        var alias = At(tokens, 3, 10);
+        Assert.NotNull(alias);
+        Assert.Equal(SemanticTokens.Struct, alias!.TokenType);
+        Assert.Equal("Тело".Length, alias.Length);
+
+        var a = At(tokens, 3, 17);
+        Assert.NotNull(a);
+        Assert.Equal(SemanticTokens.Type, a!.TokenType);
+        Assert.Equal("A".Length, a.Length);
+
+        var b = At(tokens, 3, 21);
+        Assert.NotNull(b);
+        Assert.Equal(SemanticTokens.Type, b!.TokenType);
+    }
 }

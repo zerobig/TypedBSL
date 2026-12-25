@@ -79,14 +79,16 @@ public class DemoScenarioTests
     // ───────────── Сценарий 1: ТаблицаЗначений<Record> ─────────────
 
     [Fact]
-    public async Task Scenario1_Hover_On_Record_Declaration_Shows_Schema()
+    public async Task Scenario1_Hover_On_Record_Declaration_Shows_Header()
     {
         var h = OpenDemo("01-typed-value-table.tbsl");
         // Строка 10: `Рекорд ДанныеОСтранахМира(` — имя Record'а.
+        // Подсказка на объявлении — сам заголовок объявления (`Рекорд Имя`),
+        // как quick info TS/C# на `interface`; поля показывает completion.
         var text = (await h.HoverAtAsync(9, 10)).Markdown();
         Assert.NotNull(text);
-        Assert.Contains("ДанныеОСтранахМира{", text);
-        Assert.Contains("Население: Число", text);
+        Assert.Contains("Рекорд ДанныеОСтранахМира", text);
+        Assert.DoesNotContain("Население: Число", text);
     }
 
     [Fact]
@@ -159,15 +161,15 @@ public class DemoScenarioTests
     // ───────────── Сценарий 2: Выбор + исчерпывающая проверка ─────────────
 
     [Fact]
-    public async Task Scenario2_Hover_On_Union_Parameter_Shows_All_Alternatives()
+    public async Task Scenario2_Hover_On_Union_Parameter_Shows_Alternatives()
     {
         var h = OpenDemo("02-pattern-matching.tbsl");
         // Строка 11: `Функция Описание(Результат: Успех | Ошибка | Ожидание): Строка Экспорт`
+        // Альтернативы — по именам Record'ов (как union в TS), без разворота полей.
         var text = (await h.HoverAtAsync(10, 20)).Markdown();
         Assert.NotNull(text);
-        Assert.Contains("Успех{Данные: Строка}", text);
-        Assert.Contains("Ошибка{Код: Число, Текст: Строка}", text);
-        Assert.Contains("Ожидание{Секунд: Число}", text);
+        Assert.Contains("Успех | Ошибка | Ожидание", text);
+        Assert.DoesNotContain("Ошибка{Код: Число, Текст: Строка}", text);
     }
 
     [Fact]

@@ -47,24 +47,25 @@ public sealed class HoverHandler : HoverHandlerBase
         var index = provider.GetNavigationIndex(doc.Ast);
         var occurrence = index.FindAt(line, col) ?? (col > 0 ? index.FindAt(line, col - 1) : null);
         Range? range = occurrence is null ? null : LspNavigation.ToRange(occurrence.Span);
+        var documentation = DocumentationFor(occurrence, doc);
 
         // Приоритет: сигнатура (для CallExpr и имён функций) > заголовок
         // объявления типа > тип значения.
         if (provider.GetSignatureAtPosition(line, col) is { } signature)
-            return BuildHoverAsync(signature, range);
+            return BuildHoverAsync(signature, range, documentation);
 
         // Имя объявления типа — как quick info TS/C# на `interface`/`type`:
         // `Рекорд Точка`, `Псевдоним Состояние = Точка | Неопределено` (без
         // разворота полей — схема видна в completion после точки).
         if (provider.GetTypeDeclarationHeaderAtPosition(line, col) is { } header)
-            return BuildHoverAsync(header, range);
+            return BuildHoverAsync(header, range, documentation);
 
         // Имя типа в аннотации (`С: СостояниеСхемы`, `): Схема`, альтернатива
         // union'а) — тоже объявление, как TS на `interface`/`type` в позиции
         // типа; само имя типа (`СостояниеСхемы`) — тавтология.
         if (occurrence is { Role: OccurrenceRole.TypeReference }
             && provider.GetTypeReferenceHeader(occurrence.Target) is { } referenceHeader)
-            return BuildHoverAsync(referenceHeader, range);
+            return BuildHoverAsync(referenceHeader, range, documentation);
 
         var type = provider.GetTypeAtPosition(line, col);
         if (type is null) return Task.FromResult<Hover?>(null);
@@ -74,20 +75,48 @@ public sealed class HoverHandler : HoverHandlerBase
         // примитивов даёт английское `Number`/`String`, а для Record'а —
         // список полей, который в подсказке превращается в шум. Record'ы
         // текущего модуля — без префикса модуля (`FormatType`).
-        return BuildHoverAsync(provider.FormatType(type), range);
+        return BuildHoverAsync(provider.FormatType(type), range, documentation);
     }
 
-    /// <summary>Подсказка одним блоком кода <c>typedbsl</c> — как в исходнике.</summary>
-    private static Task<Hover?> BuildHoverAsync(string text, Range? range)
-        => Task.FromResult<Hover?>(new Hover
+    /// <summary>
+    /// bsldoc над объявлением символа под курсором: описание, параметры и
+    /// возврат — как в std453. Только для символов текущего модуля: у чужого
+    /// комментарий лежит в другом файле (кросс-модульный bsldoc — отдельная
+    /// задача), а у переменных/полей bsldoc не бывает.
+    /// </summary>
+    private static BsldocSummary? DocumentationFor(
+        NavigationOccurrence? occurrence, DocumentStore.Entry doc)
+    {
+        var target = occurrence?.Target;
+        if (target is null) return null;
+        if (target.Kind is not (NavigationKind.Function or NavigationKind.RecordMethod
+            or NavigationKind.Record or NavigationKind.Alias)) return null;
+        if (!string.IsNullOrEmpty(target.ModuleName)
+            && !string.Equals(target.ModuleName, doc.Ast?.ModuleName, StringComparison.OrdinalIgnoreCase))
+            return null;
+        return BsldocSummary.Above(doc.Source, target.NameSpan.Line);
+    }
+
+    /// <summary>
+    /// Подсказка одним блоком кода <c>typedbsl</c> — как в исходнике; описание
+    /// из bsldoc (если есть) — отдельным разделом ниже, как документация в C#/TS.
+    /// </summary>
+    private static Task<Hover?> BuildHoverAsync(string text, Range? range, BsldocSummary? documentation = null)
+    {
+        var value = $"```typedbsl\n{text}\n```";
+        if (documentation is { IsEmpty: false })
+            value += "\n\n---\n\n" + documentation.ToMarkdown();
+
+        return Task.FromResult<Hover?>(new Hover
         {
             Contents = new MarkedStringsOrMarkupContent(new MarkupContent
             {
                 Kind = MarkupKind.Markdown,
-                Value = $"```typedbsl\n{text}\n```",
+                Value = value,
             }),
             Range = range,
         });
+    }
 
     protected override HoverRegistrationOptions CreateRegistrationOptions(
         HoverCapability capability, ClientCapabilities clientCapabilities)

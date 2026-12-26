@@ -562,5 +562,58 @@ public class HoverTests
         Assert.NotNull(text);
         Assert.Contains("ТаблицаЗначений<Данные>", text);
     }
+
+    [Fact]
+    public async Task Hover_On_Call_Shows_Bsldoc_Documentation()
+    {
+        // bsldoc (std453) над объявлением — второй раздел подсказки, как
+        // документация к методу в C#/TS; блок кода с сигнатурой остаётся первым.
+        var h = new LspTestHarness();
+        h.Open("""
+        // Сумма двух чисел.
+        //
+        // Параметры:
+        //   * А - Число - первое слагаемое
+        //
+        // Возвращаемое значение:
+        //   Число - сумма
+        Функция Сумма(А: Число): Число
+            Возврат А;
+        КонецФункции
+
+        Функция Тест(): Число
+            Возврат Сумма(1);
+        КонецФункции
+        """);
+        // «Сумма» в объявлении `Функция Сумма(А: Число): Число` (LSP 7, col 9).
+        var text = (await h.HoverAtAsync(7, 9)).Markdown();
+
+        Assert.NotNull(text);
+        Assert.StartsWith("```typedbsl\nСумма(А: Число): Число\n```", text);
+        Assert.Contains("---", text);
+        Assert.Contains("Сумма двух чисел.", text);
+        Assert.Contains("**Параметры:**", text);
+        Assert.Contains("`А` (`Число`) — первое слагаемое", text);
+        Assert.Contains("**Возвращает:** Число - сумма", text);
+    }
+
+    [Fact]
+    public async Task Hover_Without_Bsldoc_Has_No_Documentation_Section()
+    {
+        var h = new LspTestHarness();
+        h.Open("""
+        Функция Сумма(А: Число): Число
+            Возврат А;
+        КонецФункции
+
+        Функция Тест(): Число
+            Возврат Сумма(1);
+        КонецФункции
+        """);
+        // «Сумма» в объявлении (LSP 0, col 9).
+        var text = (await h.HoverAtAsync(0, 9)).Markdown();
+
+        Assert.Equal("```typedbsl\nСумма(А: Число): Число\n```", text);
+    }
 }
 

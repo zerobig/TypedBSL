@@ -13,6 +13,7 @@ import {
     hasBsldocAbove,
     parseSignature,
 } from './bsldocTemplate';
+import { registerProblemBadges } from './problemBadges';
 import { registerTestExplorer } from './testExplorer';
 import { findProjectManifests, isInsideFolder } from './workspaceProjects';
 
@@ -218,6 +219,10 @@ export function activate(context: vscode.ExtensionContext): void {
                 testExplorer.runTests({ manifest, suite, case: testCase ?? undefined })
         )
     );
+
+    // Бейджи проблем в Explorer и счётчик в статус-баре: считаются по
+    // диагностикам LSP (`source = "typedbsl"`), уже известным VS Code.
+    registerProblemBadges(context);
 
     // Не await: activate() не может быть async. LanguageClient сам
     // делает handshake, hover/completion ждут готовности.

@@ -1,6 +1,7 @@
 ﻿using OmniSharp.Extensions.LanguageServer.Protocol.Client.Capabilities;
 using OmniSharp.Extensions.LanguageServer.Protocol.Document;
 using OmniSharp.Extensions.LanguageServer.Protocol.Models;
+using TypedBsl.Compiler.Compilation.Project;
 using TypedBsl.Compiler.Semantics.Analysis;
 using TypedBsl.Compiler.Semantics.Query;
 using Range = OmniSharp.Extensions.LanguageServer.Protocol.Models.Range;
@@ -36,7 +37,8 @@ public sealed class HoverHandler : HoverHandlerBase
             request.Position.Line, request.Position.Character))
             return Task.FromResult<Hover?>(null);
 
-        var provider = _cache.GetOrCreate(uri, doc, _loader.GetProject(uri));
+        var project = _loader.GetProject(uri);
+        var provider = _cache.GetOrCreate(uri, doc, project);
         if (provider is null) return Task.FromResult<Hover?>(null);
 
         var line = request.Position.Line + 1;
@@ -47,7 +49,7 @@ public sealed class HoverHandler : HoverHandlerBase
         var index = provider.GetNavigationIndex(doc.Ast);
         var occurrence = index.FindAt(line, col) ?? (col > 0 ? index.FindAt(line, col - 1) : null);
         Range? range = occurrence is null ? null : LspNavigation.ToRange(occurrence.Span);
-        var documentation = DocumentationFor(occurrence, doc);
+        var documentation = DocumentationFor(occurrence, doc, project);
 
         // Приоритет: сигнатура (для CallExpr и имён функций) > заголовок
         // объявления типа > тип значения.
@@ -80,12 +82,13 @@ public sealed class HoverHandler : HoverHandlerBase
 
     /// <summary>
     /// bsldoc над объявлением символа под курсором: описание, параметры и
-    /// возврат — как в std453. Только для символов текущего модуля: у чужого
-    /// комментарий лежит в другом файле (кросс-модульный bsldoc — отдельная
-    /// задача), а у переменных/полей bsldoc не бывает.
+    /// возврат — как в std453. Комментарий ищется в тексте того модуля, где
+    /// лежит объявление: свой модуль — исходник редактора (в нём несохранённые
+    /// правки), чужой — <see cref="ModuleInfo.SourceText"/> из проекта
+    /// (кросс-модульный bsldoc). У переменных/полей bsldoc не бывает.
     /// </summary>
     private static BsldocSummary? DocumentationFor(
-        NavigationOccurrence? occurrence, DocumentStore.Entry doc)
+        NavigationOccurrence? occurrence, DocumentStore.Entry doc, ProjectContext? project)
     {
         var target = occurrence?.Target;
         if (target is null) return null;
@@ -93,7 +96,14 @@ public sealed class HoverHandler : HoverHandlerBase
             or NavigationKind.Record or NavigationKind.Alias)) return null;
         if (!string.IsNullOrEmpty(target.ModuleName)
             && !string.Equals(target.ModuleName, doc.Ast?.ModuleName, StringComparison.OrdinalIgnoreCase))
-            return null;
+        {
+            // Объявление в другом модуле проекта: AST комментариев не хранит —
+            // берём исходник модуля (он загружен вместе с проектом).
+            if (project is null || string.IsNullOrEmpty(target.ModuleName)) return null;
+            return project.ByName.TryGetValue(target.ModuleName, out var module)
+                ? BsldocSummary.Above(module, target.NameSpan.Line)
+                : null;
+        }
         return BsldocSummary.Above(doc.Source, target.NameSpan.Line);
     }
 

@@ -626,4 +626,107 @@ public class CompletionTests
         // Члены конкретных видов в общий тип не попадают.
         Assert.DoesNotContain("Реквизиты", labels);
     }
+
+    // ───────────── bsldoc: документация в completion ─────────────
+
+    [Fact]
+    public async Task Completion_On_Record_Method_Shows_Bsldoc_Documentation()
+    {
+        // Документация метода Record'а — bsldoc над его объявлением: комментарий
+        // берётся из исходника (в AST его нет).
+        var h = new LspTestHarness();
+        h.Open("""
+        Рекорд Точка(X: Число)
+            // Длина радиус-вектора.
+            Функция Длина(): Число
+                Возврат this.X;
+            КонецФункции
+        КонецРекорда
+
+        Функция F(Т: Точка)
+            Т.
+        КонецФункции
+        """);
+        // "    Т." — «Т» на 4, точка на 5, курсор после точки (LSP 8, 6).
+        var list = await h.CompletionAtAsync(8, 6);
+        var item = list.Items!.First(i => i.Label == "Длина");
+
+        Assert.NotNull(item.Documentation);
+        var doc = item.Documentation!.MarkupContent?.Value ?? item.Documentation.String;
+        Assert.Contains("Длина радиус-вектора.", doc);
+        // У поля bsldoc не бывает — документации нет.
+        Assert.Null(list.Items!.First(i => i.Label == "X").Documentation);
+    }
+
+    [Fact]
+    public async Task Completion_In_Expression_Shows_Bsldoc_For_Local_Function()
+    {
+        // В expression-позиции функции модуля видны как методы — с bsldoc.
+        var h = new LspTestHarness();
+        h.Open("""
+        // Сумма двух чисел.
+        Функция Сложить(А: Число, Б: Число): Число
+            Возврат А + Б;
+        КонецФункции
+
+        Функция F(): Число
+            Возврат Слож
+        КонецФункции
+        """);
+        // "    Возврат Слож" — курсор в конце строки (LSP 6, 16).
+        var list = await h.CompletionAtAsync(6, 16);
+        var item = list.Items!.First(i => i.Label == "Сложить");
+
+        Assert.NotNull(item.Documentation);
+        var doc = item.Documentation!.MarkupContent?.Value ?? item.Documentation.String;
+        Assert.Contains("Сумма двух чисел.", doc);
+    }
+
+    [Fact]
+    public async Task Completion_On_Module_Shows_Bsldoc_From_Other_Module()
+    {
+        // `Core.|` — документация экспортированных функций берётся из bsldoc
+        // в файле модуля Core (кросс-модульный bsldoc).
+        var dir = Path.Combine(Path.GetTempPath(), "ls_bsldoc_c_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "typedbsl.json"), """
+            { "version": 1, "modules": [
+                { "file": "Core.tbsl", "name": "Core", "kind": "server-common" },
+                { "file": "Main.tbsl", "name": "Main", "kind": "server" }
+            ] }
+            """);
+            var corePath = Path.GetFullPath(Path.Combine(dir, "Core.tbsl"));
+            var mainPath = Path.GetFullPath(Path.Combine(dir, "Main.tbsl"));
+            File.WriteAllText(corePath, """
+            // Сумма двух чисел.
+            Функция Плюс(А: Число, Б: Число): Число Экспорт
+                Возврат А + Б;
+            КонецФункции
+            """);
+            const string mainSource = """
+            Функция Тест(): Число
+                Возврат Core.Плюс(1, 2);
+            КонецФункции
+            """;
+            File.WriteAllText(mainPath, mainSource);
+
+            var h = new LspTestHarness(uri: new Uri(mainPath));
+            h.Open(mainSource);
+
+            // `Core.` в `Возврат Core.Плюс(1, 2)` — курсор сразу после точки
+            // (LSP line 1, col 17), как при наборе `Модуль.|`.
+            var list = await h.CompletionAtAsync(1, 17);
+            var item = list.Items!.First(i => i.Label == "Плюс");
+
+            Assert.NotNull(item.Documentation);
+            var doc = item.Documentation!.MarkupContent?.Value ?? item.Documentation.String;
+            Assert.Contains("Сумма двух чисел.", doc);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
 }

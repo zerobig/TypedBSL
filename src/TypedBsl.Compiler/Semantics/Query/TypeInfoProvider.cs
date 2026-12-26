@@ -44,6 +44,12 @@ public sealed partial class TypeInfoProvider
     private readonly Func<string, IReadOnlyCollection<string>?>? _knownPlatformNames;
     private readonly ProjectContext? _project;
 
+    /// <summary>
+    /// Исходник модуля (тот, что в редакторе, с несохранёнными правками):
+    /// нужен bsldoc — комментарий есть только в тексте, в AST его нет.
+    /// </summary>
+    private readonly string? _sourceText;
+
     public IReadOnlyList<Diagnostic> Diagnostics { get; }
 
     /// <param name="knownPlatformNames">
@@ -83,6 +89,7 @@ public sealed partial class TypeInfoProvider
     {
         _knownPlatformNames = knownPlatformNames;
         _project = project;
+        _sourceText = sourceText;
         var passCtx = new PassContext(
             strict, moduleKind, sourceText: null, project, dispatcherModuleName);
         var diags = new List<Diagnostic>();
@@ -493,7 +500,10 @@ public sealed partial class TypeInfoProvider
                         Signature: TypeMembers.BuildFunctionSignature(
                             kv.Key, fn,
                             _analyzer.ResolveCrossModuleSignature(moduleId.Name, kv.Key)?.ParamNames,
-                            _module.ModuleName))
+                            _module.ModuleName),
+                        // Документация — bsldoc из файла этого модуля.
+                        Documentation: DocMarkdown(ModuleDocumentation(moduleId.Name,
+                            m => BsldocSummary.FunctionLine(m, kv.Key))))
                     : new MemberInfo(kv.Key, kv.Value, MemberKind.Field))
                 .OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase)
                 .ToList();
@@ -511,6 +521,19 @@ public sealed partial class TypeInfoProvider
             return ValueLibraryMembers(library);
 
         var members = TypeMembers.MembersOf(baseType, _module.ModuleName).ToList();
+
+        // Члены Record'а: методам — документация из bsldoc (свой или чужой
+        // модуль). Поля остаются без документации: bsldoc у полей не бывает.
+        if (baseType is RecordType recordBaseType)
+        {
+            for (var i = 0; i < members.Count; i++)
+            {
+                if (members[i].Kind != MemberKind.Method) continue;
+                var memberDoc = DocMarkdown(RecordMethodDocumentation(recordBaseType, members[i].Name));
+                if (memberDoc is not null)
+                    members[i] = members[i] with { Documentation = memberDoc };
+            }
+        }
 
         // P2-8b: колонки строки таблицы значений (`Стр.|`). В самом
         // `СтрокаТаблицыЗначений` они — wildcard `<Имя колонки>: Любое` (в члены
@@ -592,7 +615,12 @@ public sealed partial class TypeInfoProvider
                     SymbolKind.Function => MemberKind.Method,
                     SymbolKind.Record => MemberKind.Field,
                     _ => MemberKind.Field,
-                }));
+                },
+                    // Документация — только у функций: bsldoc пишется над
+                    // объявлением функции, у переменных/параметров его не бывает.
+                    Documentation: sym.Kind == SymbolKind.Function
+                        ? LocalFunctionDocumentation(sym.Name)
+                        : null));
             }
             current = current.Parent;
         }
@@ -660,6 +688,9 @@ public sealed partial class TypeInfoProvider
         // Record: `Новый Point(X: Число, Y: Число)`. P1-6: Records — в type-namespace.
         if (scope?.LookupType(typeName)?.Type is RecordType rt)
         {
+            // bsldoc над объявлением Record'а: описание — у подписи, описания
+            // полей (`Параметры:`) — у самих параметров.
+            var doc = RecordDocumentation(rt);
             var sb = new StringBuilder();
             sb.Append(typeName).Append('(');
             var recParams = new List<SignatureParameterInfo>();
@@ -670,11 +701,13 @@ public sealed partial class TypeInfoProvider
                 var typeText = TypeDisplayName(rt.Fields[i].Type);
                 sb.Append(rt.Fields[i].Name).Append(": ").Append(typeText);
                 recParams.Add(new SignatureParameterInfo(
-                    rt.Fields[i].Name, typeText, false, null, start, sb.Length));
+                    rt.Fields[i].Name, typeText, false, null, start, sb.Length,
+                    ParamDoc(doc, rt.Fields[i].Name)));
             }
             sb.Append("): ").Append(typeName);
             return new SignatureHelpData(
-                sb.ToString(), recParams, ClampActive(activeParam, recParams.Count));
+                sb.ToString(), recParams, ClampActive(activeParam, recParams.Count),
+                DocMarkdown(doc));
         }
 
         if (!PlatformTypeRegistry.TryGet(typeName, out var info) || info.Constructors.Count == 0)
@@ -717,6 +750,11 @@ public sealed partial class TypeInfoProvider
                     f => f.Name.Equals(localId.Name, StringComparison.OrdinalIgnoreCase));
                 var paramNames = decl?.Params.Select(p => p.Name).ToList();
                 var defaults = decl?.Params.Select(p => p.DefaultValue).ToList();
+                // bsldoc над объявлением этой функции: описание — у подписи,
+                // описания параметров — у самих параметров.
+                var doc = decl?.NameSpan is { } declSpan
+                    ? LocalDocumentation(declSpan.Line)
+                    : null;
                 var (sig, ranges) = BuildSignatureWithRanges(localId.Name, localFn, paramNames, defaults);
                 var ps = localFn.Parameters
                     .Select((p, i) =>
@@ -725,10 +763,12 @@ public sealed partial class TypeInfoProvider
                         return new SignatureParameterInfo(
                             ParamName(paramNames, i), TypeDisplayName(p),
                             def is not null, DefaultText(def),
-                            ranges[i].Start, ranges[i].End);
+                            ranges[i].Start, ranges[i].End,
+                            ParamDoc(doc, ParamName(paramNames, i)));
                     })
                     .ToList();
-                return new SignatureHelpData(sig, ps, ClampActive(activeParam, ps.Count));
+                return new SignatureHelpData(sig, ps, ClampActive(activeParam, ps.Count),
+                    DocMarkdown(doc));
             }
         }
 
@@ -738,14 +778,19 @@ public sealed partial class TypeInfoProvider
             var sig = _analyzer.ResolveCrossModuleSignature(modId.Name, cm.Member);
             if (sig is { } s)
             {
+                // Документация — bsldoc из файла того модуля (кросс-модульный).
+                var doc = ModuleDocumentation(modId.Name,
+                    m => BsldocSummary.FunctionLine(m, cm.Member));
                 var (label, ranges) = BuildSignatureWithRanges(
                     $"{modId.Name}.{cm.Member}", s.Type, s.ParamNames);
                 var ps = s.Type.Parameters
                     .Select((p, i) => new SignatureParameterInfo(
                         ParamName(s.ParamNames, i), TypeDisplayName(p), false, null,
-                        ranges[i].Start, ranges[i].End))
+                        ranges[i].Start, ranges[i].End,
+                        ParamDoc(doc, ParamName(s.ParamNames, i))))
                     .ToList();
-                return new SignatureHelpData(label, ps, ClampActive(activeParam, ps.Count));
+                return new SignatureHelpData(label, ps, ClampActive(activeParam, ps.Count),
+                    DocMarkdown(doc));
             }
         }
 
@@ -762,14 +807,18 @@ public sealed partial class TypeInfoProvider
                 var method = rt.GetMethod(m.Member);
                 if (method is not null)
                 {
+                    // bsldoc — над объявлением метода в Record'е (свой или чужой модуль).
+                    var doc = RecordMethodDocumentation(rt, m.Member);
                     var paramNames = rt.GetMethodParamNames(m.Member);
                     var (sig, ranges) = BuildSignatureWithRanges(m.Member, method, paramNames);
                     var ps = method.Parameters
                         .Select((p, i) => new SignatureParameterInfo(
                             ParamName(paramNames, i), TypeDisplayName(p), false, null,
-                            ranges[i].Start, ranges[i].End))
+                            ranges[i].Start, ranges[i].End,
+                            ParamDoc(doc, ParamName(paramNames, i))))
                         .ToList();
-                    return new SignatureHelpData(sig, ps, ClampActive(activeParam, ps.Count));
+                    return new SignatureHelpData(sig, ps, ClampActive(activeParam, ps.Count),
+                        DocMarkdown(doc));
                 }
             }
 
@@ -812,6 +861,97 @@ public sealed partial class TypeInfoProvider
             }
         }
 
+        return null;
+    }
+
+    // ───────────── bsldoc: документация объявлений ─────────────
+
+    /// <summary>
+    /// bsldoc над объявлением этого модуля (строка — 1-based, как
+    /// <c>SourceSpan.Line</c>): текст берётся из исходника редактора — AST
+    /// комментариев не хранит.
+    /// </summary>
+    private BsldocSummary? LocalDocumentation(int declarationLine)
+        => _sourceText is null ? null : BsldocSummary.Above(_sourceText, declarationLine);
+
+    /// <summary>
+    /// bsldoc объявления в модуле по имени: свой модуль — по исходнику
+    /// редактора (в нём несохранённые правки), чужой — по
+    /// <see cref="ProjectContext.ByName"/> (текст модуля из манифеста).
+    /// <paramref name="findLine"/> — строка объявления в AST модуля.
+    /// </summary>
+    private BsldocSummary? ModuleDocumentation(string? moduleName, Func<ModuleAst, int?> findLine)
+    {
+        if (string.IsNullOrEmpty(moduleName)
+            || string.Equals(moduleName, _module.ModuleName, StringComparison.OrdinalIgnoreCase))
+        {
+            var line = findLine(_module);
+            return line is null ? null : LocalDocumentation(line.Value);
+        }
+        var context = _project;
+        if (context is null || !context.ByName.TryGetValue(moduleName, out var module)) return null;
+        var foreignLine = findLine(module.Ast);
+        return foreignLine is null ? null : BsldocSummary.Above(module, foreignLine.Value);
+    }
+
+    /// <summary>
+    /// bsldoc над объявлением Record'а (<c>Рекорд Точка</c>): Record ищется в
+    /// модуле из его nominal-имени (<c>Модуль.Точка</c>), без префикса — в своём.
+    /// У производных Record'ов и проекций объявления нет.
+    /// </summary>
+    private BsldocSummary? RecordDocumentation(RecordType rt)
+    {
+        if (DerivedRecords.IsDerivedName(rt.Name) || TypeProjections.IsProjectionName(rt.Name)) return null;
+        var (module, name) = SplitRecordName(rt.Name);
+        return ModuleDocumentation(module, m => BsldocSummary.RecordLine(m, name));
+    }
+
+    /// <summary>bsldoc над объявлением функции этого модуля (markdown для completion).</summary>
+    private string? LocalFunctionDocumentation(string functionName)
+    {
+        if (_sourceText is null) return null;
+        var line = BsldocSummary.FunctionLine(_module, functionName);
+        return line is null ? null : DocMarkdown(LocalDocumentation(line.Value));
+    }
+
+    /// <summary>bsldoc над объявлением метода Record'а.</summary>
+    private BsldocSummary? RecordMethodDocumentation(RecordType rt, string methodName)
+    {
+        if (DerivedRecords.IsDerivedName(rt.Name) || TypeProjections.IsProjectionName(rt.Name)) return null;
+        var (module, name) = SplitRecordName(rt.Name);
+        return ModuleDocumentation(module, m => BsldocSummary.RecordMethodLine(m, name, methodName));
+    }
+
+    /// <summary>
+    /// Nominal-имя Record'а → (модуль, имя): <c>Модуль.Точка</c> → («Модуль»,
+    /// «Точка»); без точки — Record своего модуля.
+    /// </summary>
+    private static (string? Module, string Name) SplitRecordName(string recordTypeName)
+    {
+        var dot = recordTypeName.IndexOf('.');
+        return dot < 0
+            ? (null, recordTypeName)
+            : (recordTypeName[..dot], recordTypeName[(dot + 1)..]);
+    }
+
+    /// <summary>
+    /// Markdown-документация bsldoc для completion/signature help. <c>null</c> —
+    /// комментария нет; в отличие от hover разделитель <c>---</c> не нужен:
+    /// подсказка и так отдельный блок.
+    /// </summary>
+    private static string? DocMarkdown(BsldocSummary? summary)
+        => summary is { IsEmpty: false } ? summary.ToMarkdown() : null;
+
+    /// <summary>
+    /// Описание параметра из bsldoc (<c>Параметры:</c>) по имени — для
+    /// <c>ParameterInformation.documentation</c>.
+    /// </summary>
+    private static string? ParamDoc(BsldocSummary? summary, string? name)
+    {
+        if (summary is null || string.IsNullOrEmpty(name)) return null;
+        foreach (var p in summary.Parameters)
+            if (string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase))
+                return string.IsNullOrEmpty(p.Description) ? null : p.Description;
         return null;
     }
 

@@ -135,6 +135,15 @@ public sealed class CompletionHandler : CompletionHandlerBase
                 // текущего модуля — без префикса модуля).
                 Detail = m.Detail ?? m.Signature
                     ?? (provider is null ? TypeText.Format(m.Type) : provider.FormatType(m.Type)),
+                // Документация — bsldoc над объявлением (markdown), если он есть:
+                // у методов Record'а и функций модуля проекта (`Модуль.|`).
+                Documentation = m.Documentation is null
+                    ? null
+                    : new StringOrMarkupContent(new MarkupContent
+                    {
+                        Kind = MarkupKind.Markdown,
+                        Value = m.Documentation,
+                    }),
                 InsertText = insertText,
                 InsertTextFormat = isMethod
                     ? InsertTextFormat.Snippet

@@ -83,6 +83,10 @@ public sealed class AnalysisCache
             project: project,
             dispatcherModuleName: DispatcherFor(module, project),
             knownPlatformNames: KnownNamesFor(project),
+            // Исходник редактора — для bsldoc (документация в completion и
+            // signature help): комментарий есть только в тексте, в AST его нет.
+            // Линтер в этом прогоне выключен, на диагностики не влияет.
+            sourceText: doc.Source,
             moduleKind: module?.Kind ?? ModuleKind.Server,
             objectModuleName: ObjectModuleName(module));
     }

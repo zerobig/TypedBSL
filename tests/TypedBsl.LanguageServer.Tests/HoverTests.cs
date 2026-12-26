@@ -598,6 +598,59 @@ public class HoverTests
     }
 
     [Fact]
+    public async Task Hover_On_Cross_Module_Call_Shows_Bsldoc_From_Other_Module()
+    {
+        // bsldoc лежит в файле другого модуля проекта: комментарий берётся
+        // оттуда (ModuleInfo.SourceText), а не из текущего файла.
+        var dir = Path.Combine(Path.GetTempPath(), "ls_bsldoc_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "typedbsl.json"), """
+            { "version": 1, "modules": [
+                { "file": "Core.tbsl", "name": "Core", "kind": "server-common" },
+                { "file": "Main.tbsl", "name": "Main", "kind": "server" }
+            ] }
+            """);
+            var corePath = Path.GetFullPath(Path.Combine(dir, "Core.tbsl"));
+            var mainPath = Path.GetFullPath(Path.Combine(dir, "Main.tbsl"));
+            File.WriteAllText(corePath, """
+            // Сумма двух чисел.
+            //
+            // Параметры:
+            //   * А - Число - первое слагаемое
+            //
+            // Возвращаемое значение:
+            //   Число - сумма
+            Функция Плюс(А: Число, Б: Число): Число Экспорт
+                Возврат А + Б;
+            КонецФункции
+            """);
+            const string mainSource = """
+            Функция Тест(): Число
+                Возврат Core.Плюс(1, 2);
+            КонецФункции
+            """;
+            File.WriteAllText(mainPath, mainSource);
+
+            var h = new LspTestHarness(uri: new Uri(mainPath));
+            h.Open(mainSource);
+
+            // «Плюс» в `Возврат Core.Плюс(1, 2);` (LSP line 1, col 17).
+            var text = (await h.HoverAtAsync(1, 17)).Markdown();
+
+            Assert.NotNull(text);
+            Assert.Contains("Сумма двух чисел.", text);
+            Assert.Contains("**Параметры:**", text);
+            Assert.Contains("**Возвращает:** Число - сумма", text);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
     public async Task Hover_Without_Bsldoc_Has_No_Documentation_Section()
     {
         var h = new LspTestHarness();

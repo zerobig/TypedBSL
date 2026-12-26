@@ -1,4 +1,6 @@
-﻿using TypedBsl.Compiler.Semantics.Query;
+﻿using TypedBsl.Compiler;
+using TypedBsl.Compiler.Ast;
+using TypedBsl.Compiler.Semantics.Query;
 using Xunit;
 
 /// <summary>
@@ -98,5 +100,37 @@ public class BsldocSummaryTests
 
         **Возвращает:** Число - сумма координат, умноженная на К
         """.Replace("\r\n", "\n"), doc.ToMarkdown());
+    }
+
+    [Fact]
+    public void Finds_Declaration_Lines_In_Module_Ast()
+    {
+        // Строки объявлений нужны там, где известны только модуль и имя:
+        // документация в completion, signature help и кросс-модульный hover.
+        var source = """
+        Рекорд Точка(X: Число)
+            Функция Длина(): Число
+                Возврат this.X;
+            КонецФункции
+        КонецРекорда
+
+        Псевдоним Схема = Точка | Неопределено;
+
+        Функция Сумма(А: Число): Число
+            Возврат А;
+        КонецФункции
+        """;
+        var parse = new BslParserService().Parse(source);
+        Assert.True(parse.Success, string.Join("; ", parse.Errors));
+        var module = new AstBuilder().Build(parse.Tree);
+
+        Assert.Equal(1, BsldocSummary.RecordLine(module, "Точка"));
+        Assert.Null(BsldocSummary.RecordLine(module, "НетТакого"));
+        Assert.Equal(2, BsldocSummary.RecordMethodLine(module, "Точка", "Длина"));
+        Assert.Null(BsldocSummary.RecordMethodLine(module, "Точка", "НетТакого"));
+        Assert.Null(BsldocSummary.RecordMethodLine(module, "НетТакого", "Длина"));
+        Assert.Equal(7, BsldocSummary.AliasLine(module, "Схема"));
+        Assert.Equal(9, BsldocSummary.FunctionLine(module, "Сумма"));
+        Assert.Null(BsldocSummary.FunctionLine(module, "НетТакой"));
     }
 }

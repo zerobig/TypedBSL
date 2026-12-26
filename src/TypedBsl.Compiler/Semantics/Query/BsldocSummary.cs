@@ -1,3 +1,6 @@
+using TypedBsl.Compiler.Ast;
+using TypedBsl.Compiler.Compilation.Project;
+
 namespace TypedBsl.Compiler.Semantics.Query;
 
 /// <summary>Параметр из секции «Параметры:» bsldoc-комментария.</summary>
@@ -86,7 +89,62 @@ public sealed record BsldocSummary(
         return summary.IsEmpty ? null : summary;
     }
 
-    /// <summary>Markdown для hover/документации: описание, параметры, возврат.</summary>
+    /// <summary>
+    /// bsldoc над объявлением в другом модуле проекта: текст — из
+    /// <see cref="ModuleInfo.SourceText"/> (AST комментариев не хранит).
+    /// <c>null</c> — текста нет или блока нет.
+    /// </summary>
+    public static BsldocSummary? Above(ModuleInfo module, int declarationLine)
+        => module.SourceText is { } text ? Above(text, declarationLine) : null;
+
+    /// <summary>
+    /// Строка объявления функции модуля (1-based, как <c>SourceSpan.Line</c>) —
+    /// для bsldoc там, где известны только модуль и имя (completion, signature
+    /// help, кросс-модульный hover). <c>null</c> — такой функции в модуле нет.
+    /// </summary>
+    public static int? FunctionLine(ModuleAst module, string name)
+    {
+        foreach (var f in module.Declarations)
+            if (string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase))
+                return f.NameSpan?.Line;
+        return null;
+    }
+
+    /// <summary>Строка объявления Record'а модуля; <c>null</c> — Record'а нет.</summary>
+    public static int? RecordLine(ModuleAst module, string name)
+    {
+        foreach (var r in module.RecordsOrEmpty)
+            if (string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase))
+                return r.NameSpan?.Line;
+        return null;
+    }
+
+    /// <summary>Строка объявления метода Record'а; <c>null</c> — метода нет.</summary>
+    public static int? RecordMethodLine(ModuleAst module, string recordName, string methodName)
+    {
+        foreach (var r in module.RecordsOrEmpty)
+        {
+            if (!string.Equals(r.Name, recordName, StringComparison.OrdinalIgnoreCase)) continue;
+            foreach (var m in r.MethodsOrEmpty)
+                if (string.Equals(m.Name, methodName, StringComparison.OrdinalIgnoreCase))
+                    return m.NameSpan?.Line;
+            return null;
+        }
+        return null;
+    }
+
+    /// <summary>Строка объявления union-алиаса типа; <c>null</c> — алиаса нет.</summary>
+    public static int? AliasLine(ModuleAst module, string name)
+    {
+        foreach (var a in module.AliasesOrEmpty)
+            if (string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase))
+                return a.NameSpan?.Line;
+        return null;
+    }
+
+    /// <summary>
+    /// Markdown для hover/документации: описание, параметры, возврат.
+    /// </summary>
     public string ToMarkdown()
     {
         var parts = new List<string>();

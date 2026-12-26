@@ -553,4 +553,44 @@ public class SignatureHelpTests
         Assert.Equal(1, sig.ActiveParameter);
     }
 
+    [Fact]
+    public async Task Signature_Shows_Bsldoc_Documentation()
+    {
+        // bsldoc над объявлением функции — документация подсказки (как
+        // doc-комментарии в C#/TS), а описания параметров — у параметров.
+        var h = new LspTestHarness();
+        h.Open("""
+        // Сумма двух чисел.
+        //
+        // Параметры:
+        //   * А - Число - первое слагаемое
+        //
+        // Возвращаемое значение:
+        //   Число - сумма
+        Функция Сложить(А: Число, Б: Число): Число
+            Возврат А + Б;
+        КонецФункции
+
+        Функция F(): Число
+            Возврат Сложить()
+        КонецФункции
+        """);
+        // "    Возврат Сложить()" — "("(19), cursor после "(" = 20.
+        var sig = await h.SignatureHelpAtAsync(12, 20);
+        Assert.NotNull(sig);
+        var signature = sig!.Signatures?.First();
+        Assert.NotNull(signature);
+
+        var doc = signature!.Documentation?.MarkupContent?.Value
+            ?? signature.Documentation?.String;
+        Assert.NotNull(doc);
+        Assert.Contains("Сумма двух чисел.", doc);
+        Assert.Contains("**Возвращает:** Число - сумма", doc);
+
+        var first = signature.Parameters!.First();
+        Assert.Equal("первое слагаемое", first.Documentation?.String);
+        // У второго параметра в bsldoc строки нет — документации нет.
+        Assert.Null(signature.Parameters!.ElementAt(1).Documentation);
+    }
+
 }

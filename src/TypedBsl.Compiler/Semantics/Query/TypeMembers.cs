@@ -12,12 +12,18 @@ public enum MemberKind { Field, Property, Method }
 /// Нужен там, где тип надо показать в «человеческом» виде (колонки
 /// <c>ТаблицаЗначений</c>: <c>Число</c>, <c>Любой</c> — см. P2-8b).
 /// </param>
+/// <param name="Documentation">
+/// Документация члена (bsldoc над объявлением, markdown) для
+/// <c>CompletionItem.documentation</c>. <c>null</c> — комментария нет
+/// (платформенные члены, поля Record'ов, переменные).
+/// </param>
 public sealed record MemberInfo(
     string Name,
     Type Type,
     MemberKind Kind,
     string? Signature = null,
-    string? Detail = null);
+    string? Detail = null,
+    string? Documentation = null);
 
 /// <summary>
 /// Члены типа для completion после <c>.</c>.

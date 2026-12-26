@@ -68,14 +68,18 @@ public sealed class SignatureHelpHandler : SignatureHelpHandlerBase
         var ps = d.Parameters
             .Select(p =>
             {
+                var doc = p.Documentation is null
+                    ? null
+                    : new StringOrMarkupContent(p.Documentation);
+
                 // Range [Start, End) в Signature — подсветка активного параметра.
                 if (p.Start >= 0)
-                    return new LspParameterInformation { Label = (p.Start, p.End) };
+                    return new LspParameterInformation { Label = (p.Start, p.End), Documentation = doc };
 
                 var s = $"{p.Name}: {p.TypeName}";
                 if (p.IsOptional)
                     s += " = " + (p.Default ?? "Неопределено");
-                return new LspParameterInformation { Label = s };
+                return new LspParameterInformation { Label = s, Documentation = doc };
             })
             .ToList();
 
@@ -86,6 +90,13 @@ public sealed class SignatureHelpHandler : SignatureHelpHandlerBase
                 new LspSignatureInformation
                 {
                     Label = d.Signature,
+                    Documentation = d.Documentation is null
+                        ? null
+                        : new StringOrMarkupContent(new MarkupContent
+                        {
+                            Kind = MarkupKind.Markdown,
+                            Value = d.Documentation,
+                        }),
                     Parameters = new Container<LspParameterInformation>(ps),
                 },
             }),

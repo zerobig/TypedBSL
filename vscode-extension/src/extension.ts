@@ -16,6 +16,7 @@ import {
 import { registerBslPreview } from './bslPreview';
 import { registerProblemBadges } from './problemBadges';
 import { registerProjectInit } from './projectInit';
+import { registerProjectTree } from './projectTree';
 import { registerTestExplorer } from './testExplorer';
 import { findProjectManifests, isInsideFolder } from './workspaceProjects';
 
@@ -234,9 +235,16 @@ export function activate(context: vscode.ExtensionContext): void {
     // исходником (запрос typedbsl/compile — тот же pipeline, что у CLI).
     registerBslPreview(context, () => client);
 
+    // Панель «TypedBSL: Проект»: проекты окна → модули (с Records) и наборы
+    // тестов; действия открывают файл, запускают тесты, показывают BSL.
+    const projectTree = registerProjectTree(context, () => client, testExplorer, manifestWatcher);
+
     // Не await: activate() не может быть async. LanguageClient сам
     // делает handshake, hover/completion ждут готовности.
-    void client.start().then(() => testExplorer.refresh());
+    void client.start().then(() => {
+        void testExplorer.refresh();
+        void projectTree.refresh();
+    });
 }
 
 // ───────────── Команда «вставить шаблон bsldoc» (std453) ─────────────

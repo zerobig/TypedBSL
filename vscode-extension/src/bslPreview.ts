@@ -36,6 +36,25 @@ export function previewPath(sourceFsPath: string): string {
     return sourceFsPath.replace(/\.tbsl$/i, '.bsl');
 }
 
+/// Файл-источник для превью: аргумент команды (URI или узел дерева со своим
+/// `resourceUri`) либо активный редактор. Не `.tbsl` — `undefined`
+/// (у внешней декларации `<Имя>.d.tbsl` расширение `.tbsl` тоже есть).
+function sourceUri(arg?: unknown): vscode.Uri | undefined {
+    let uri: vscode.Uri | undefined;
+    if (arg instanceof vscode.Uri) {
+        uri = arg;
+    } else if (arg && typeof arg === 'object' && 'resourceUri' in arg) {
+        const candidate = (arg as { resourceUri?: unknown }).resourceUri;
+        if (candidate instanceof vscode.Uri) uri = candidate;
+    }
+    if (!uri) {
+        const active = vscode.window.activeTextEditor?.document.uri;
+        uri = active?.scheme === 'file' ? active : undefined;
+    }
+    if (!uri || uri.scheme !== 'file') return undefined;
+    return uri.fsPath.toLowerCase().endsWith('.tbsl') ? uri : undefined;
+}
+
 /// Регистрирует команду `typedbsl.showGeneratedBsl` и провайдер содержимого
 /// виртуального документа с BSL.
 export function registerBslPreview(
@@ -87,7 +106,8 @@ export function registerBslPreview(
             onDidChange: changed.event,
             provideTextDocumentContent: (uri) => previews.get(uri.toString())?.code ?? '',
         }),
-        vscode.commands.registerCommand('typedbsl.showGeneratedBsl', () => show()),
+        vscode.commands.registerCommand(
+            'typedbsl.showGeneratedBsl', (arg?: unknown) => show(arg)),
         // Сохранение исходника — повод перечитать BSL: ProjectPipeline видит
         // именно сохранённые файлы.
         vscode.workspace.onDidSaveTextDocument((doc) => {
@@ -100,17 +120,18 @@ export function registerBslPreview(
         }),
     );
 
-    /// Команда: скомпилировать активный `.tbsl` и открыть BSL рядом с ним.
-    async function show(): Promise<void> {
-        const document = vscode.window.activeTextEditor?.document;
-        if (!document || document.uri.scheme !== 'file'
-            || !document.uri.fsPath.toLowerCase().endsWith('.tbsl')) {
+    /// Команда: скомпилировать `.tbsl` и открыть BSL рядом с ним. Источник —
+    /// аргумент команды (URI или узел панели «Проект» со своим `resourceUri`)
+    /// либо активный редактор (палитра и контекстное меню редактора).
+    async function show(arg?: unknown): Promise<void> {
+        const source = sourceUri(arg);
+        if (!source) {
             vscode.window.showWarningMessage(
                 'TypedBSL: откройте `.tbsl`-файл, чтобы увидеть сгенерированный BSL.');
             return;
         }
 
-        const result = await compile(document.uri);
+        const result = await compile(source);
         if (!result) return;
 
         if (result.errors.length > 0) {
@@ -123,13 +144,13 @@ export function registerBslPreview(
         if (result.code.length === 0) {
             // Внешняя декларация (.d.tbsl) или пустой модуль: BSL не генерируется.
             vscode.window.showInformationMessage(
-                `TypedBSL: для «${path.basename(document.uri.fsPath)}» BSL не генерируется ` +
+                `TypedBSL: для «${path.basename(source.fsPath)}» BSL не генерируется ` +
                 '(внешняя декларация или пустой модуль).');
             return;
         }
 
-        const previewUri = previewUriFor(document.uri);
-        previews.set(previewUri.toString(), { source: document.uri.toString(), code: result.code });
+        const previewUri = previewUriFor(source);
+        previews.set(previewUri.toString(), { source: source.toString(), code: result.code });
         changed.fire(previewUri);
         const preview = await vscode.window.showTextDocument(previewUri, {
             viewColumn: vscode.ViewColumn.Beside,

@@ -81,6 +81,8 @@ var server = await LanguageServer.From(options =>
         .WithHandler<TestsListHandler>()
         .WithHandler<TestsRunHandler>()
         .WithHandler<ProjectInitHandler>()
+        // Панель «TypedBSL: Проект»: проекты окна → модули → Records.
+        .WithHandler<ProjectsListHandler>()
         // Превью BSL: кастомный запрос typedbsl/compile («Показать сгенерированный BSL»).
         .WithHandler<CompileHandler>();
 });

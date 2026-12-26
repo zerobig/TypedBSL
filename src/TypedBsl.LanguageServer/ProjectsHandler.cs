@@ -1,6 +1,10 @@
 using MediatR;
 using OmniSharp.Extensions.JsonRpc;
+using OmniSharp.Extensions.LanguageServer.Protocol.Models;
+using TypedBsl.Compiler.Compilation;
 using TypedBsl.Compiler.Compilation.Project;
+using TypedBsl.Compiler.Semantics.Query;
+using Range = OmniSharp.Extensions.LanguageServer.Protocol.Models.Range;
 
 namespace TypedBsl.LanguageServer;
 
@@ -80,5 +84,157 @@ public sealed class ProjectInitHandler : IJsonRpcRequestHandler<ProjectInitParam
         }
 
         return Task.FromResult(result);
+    }
+}
+
+// ───────────── Кастомный запрос typedbsl/projects/list ─────────────
+//
+// Панель «TypedBSL: Проект» в VS Code: проекты окна → модули (имя, вид
+// модуля, внешняя декларация) → Records модуля. Отдельного разбора файлов
+// панель не заводит: список строится по уже загруженному
+// ProjectContext (ProjectLoader — тот же кэш, что у диагностик и Ctrl+T) и
+// DocumentSymbols.Compute по его AST.
+
+/// <summary>Параметры <c>typedbsl/projects/list</c>.</summary>
+[Method("typedbsl/projects/list")]
+public sealed class ProjectsListParams : IRequest<ProjectsListResult>
+{
+    /// <summary>
+    /// Манифесты проектов (абсолютные пути к <c>typedbsl.json</c>). Пусто —
+    /// проекты окна, известные серверу (<see cref="WorkspaceState.Manifests"/>),
+    /// как у <c>typedbsl/tests/list</c>.
+    /// </summary>
+    public List<string>? Manifests { get; set; }
+}
+
+/// <summary>Ответ <c>typedbsl/projects/list</c>: проекты окна с модулями и Records.</summary>
+public sealed class ProjectsListResult
+{
+    public List<ProjectDto> Projects { get; set; } = new();
+
+    /// <summary>Проекты, которые не загрузились (манифест исчез, нет прав и т.п.).</summary>
+    public List<string> Errors { get; set; } = new();
+}
+
+/// <summary>Проект окна (<c>typedbsl.json</c>).</summary>
+public sealed class ProjectDto
+{
+    /// <summary>Имя проекта: поле <c>name</c> манифеста, иначе имя каталога.</summary>
+    public string Name { get; set; } = "";
+
+    /// <summary>Абсолютный путь к манифесту — узел дерева открывает его.</summary>
+    public string Manifest { get; set; } = "";
+
+    /// <summary>Каталог манифеста (описание узла проекта и относительные пути модулей).</summary>
+    public string Directory { get; set; } = "";
+
+    public List<ProjectModuleDto> Modules { get; set; } = new();
+
+    /// <summary>
+    /// Диагностики загрузки проекта (<c>LoadProjectPass</c>): битый манифест,
+    /// нет файла модуля, ошибка разбора модуля. Показываются у узла проекта,
+    /// чтобы пустой список модулей не выглядел нормой.
+    /// </summary>
+    public List<string> Errors { get; set; } = new();
+}
+
+/// <summary>Модуль проекта: имя в 1С, файл, вид.</summary>
+public sealed class ProjectModuleDto
+{
+    public string Name { get; set; } = "";
+
+    /// <summary>Абсолютный путь к файлу модуля — открывается по клику в дереве.</summary>
+    public string File { get; set; } = "";
+
+    /// <summary>Вид модуля как в манифесте: <c>server-common</c>, <c>client-common</c>, <c>object-module</c>, …</summary>
+    public string Kind { get; set; } = "";
+
+    /// <summary>Внешняя декларация (<c>.d.tbsl</c>): только для анализа, BSL не генерируется.</summary>
+    public bool External { get; set; }
+
+    /// <summary>Records модуля в порядке объявления (по AST, без компиляции).</summary>
+    public List<ProjectRecordDto> Records { get; set; } = new();
+}
+
+/// <summary>Record модуля: имя и позиция имени в файле (переход по клику).</summary>
+public sealed class ProjectRecordDto
+{
+    public string Name { get; set; } = "";
+
+    public Range Range { get; set; } = new(new Position(0, 0), new Position(0, 0));
+}
+
+/// <summary>
+/// <c>typedbsl/projects/list</c>: проекты окна с модулями и Records — для
+/// панели «TypedBSL: Проект». Контекст проекта берётся из кэша
+/// <see cref="ProjectLoader"/>: если проект уже загружен диагностиками или
+/// деревом тестов, ответ строится без повторного разбора.
+/// </summary>
+public sealed class ProjectsListHandler : IJsonRpcRequestHandler<ProjectsListParams, ProjectsListResult>
+{
+    private readonly ProjectLoader _loader;
+    private readonly WorkspaceState _workspace;
+
+    public ProjectsListHandler(ProjectLoader loader, WorkspaceState workspace)
+    {
+        _loader = loader;
+        _workspace = workspace;
+    }
+
+    public Task<ProjectsListResult> Handle(ProjectsListParams request, CancellationToken cancellationToken)
+    {
+        var result = new ProjectsListResult();
+        foreach (var manifest in Manifests(request))
+        {
+            var full = Path.GetFullPath(manifest);
+            var context = _loader.GetProjectByManifest(full);
+            if (context is null)
+            {
+                result.Errors.Add($"Проект не загрузился: {full}");
+                continue;
+            }
+
+            var project = new ProjectDto
+            {
+                Name = context.ProjectName,
+                Manifest = full,
+                Directory = context.ManifestDirectory,
+            };
+            foreach (var diagnostic in context.LoadDiagnostics)
+                project.Errors.Add(diagnostic.Message);
+
+            foreach (var module in context.Modules)
+            {
+                var dto = new ProjectModuleDto
+                {
+                    Name = module.Name,
+                    File = Path.GetFullPath(module.FilePath),
+                    Kind = module.Kind.ToKindName(),
+                    External = module.External,
+                };
+                foreach (var symbol in DocumentSymbols.Compute(module.Ast))
+                {
+                    if (symbol.Kind != DocumentSymbolKind.Record) continue;
+                    dto.Records.Add(new ProjectRecordDto
+                    {
+                        Name = symbol.Name,
+                        Range = LspNavigation.ToRange(symbol.NameSpan),
+                    });
+                }
+                project.Modules.Add(dto);
+            }
+            result.Projects.Add(project);
+        }
+        return Task.FromResult(result);
+    }
+
+    private IEnumerable<string> Manifests(ProjectsListParams request)
+    {
+        if (request.Manifests is { Count: > 0 })
+            return request.Manifests.Where(m => !string.IsNullOrWhiteSpace(m));
+
+        // Явного списка нет — все проекты окна, о которых знает сервер
+        // (initializationOptions.projects + открытые документы + watcher).
+        return _workspace.Manifests;
     }
 }

@@ -80,7 +80,9 @@ var server = await LanguageServer.From(options =>
         // Test Explorer VS Code: кастомные запросы typedbsl/tests/list и /run.
         .WithHandler<TestsListHandler>()
         .WithHandler<TestsRunHandler>()
-        .WithHandler<ProjectInitHandler>();
+        .WithHandler<ProjectInitHandler>()
+        // Превью BSL: кастомный запрос typedbsl/compile («Показать сгенерированный BSL»).
+        .WithHandler<CompileHandler>();
 });
 
 await server.WaitForExit;

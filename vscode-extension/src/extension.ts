@@ -13,6 +13,7 @@ import {
     hasBsldocAbove,
     parseSignature,
 } from './bsldocTemplate';
+import { registerBslPreview } from './bslPreview';
 import { registerProblemBadges } from './problemBadges';
 import { registerProjectInit } from './projectInit';
 import { registerTestExplorer } from './testExplorer';
@@ -228,6 +229,10 @@ export function activate(context: vscode.ExtensionContext): void {
     // Команда «TypedBSL: инициализировать проект»: `typedbsl.json` в выбранном
     // каталоге — скан делает сервер (тот же ProjectInitializer, что у `--init`).
     registerProjectInit(context, () => client);
+
+    // «TypedBSL: показать сгенерированный BSL»: виртуальный документ рядом с
+    // исходником (запрос typedbsl/compile — тот же pipeline, что у CLI).
+    registerBslPreview(context, () => client);
 
     // Не await: activate() не может быть async. LanguageClient сам
     // делает handshake, hover/completion ждут готовности.

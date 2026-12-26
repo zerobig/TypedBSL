@@ -10,7 +10,7 @@
 | `TypedBsl.Compiler` | Ядро: парсинг, семантика, lowering, кодогенерация. Не зависит от UI/LSP. |
 | `TypedBsl.Testing` | Тестовый фреймворк и прогон в OneScript: `Утверждения.tbsl` + `Тесты.tbsl` (вшиты ресурсами), `TestProjectRunner` (общий для CLI и LSP), `TestDiscovery`, `TestOutputParser`, `OneScriptTestLayout`, `OscriptLocator`. |
 | `TypedBsl.Cli` | Консольная утилита (`typedbsl`): single-file, project-режимы и `typedbsl test` (тонкая обёртка над `TestProjectRunner`). |
-| `TypedBsl.LanguageServer` | LSP-сервер (diagnostics, completion, hover, signature help, folding, навигация: definition/references/rename/documentSymbol/callHierarchy/inlayHint/codeLens; Test Explorer: `typedbsl/tests/list` и `typedbsl/tests/run`). |
+| `TypedBsl.LanguageServer` | LSP-сервер (diagnostics, completion, hover, signature help, folding, навигация: definition/references/rename/documentSymbol/callHierarchy/inlayHint/codeLens; Test Explorer: `typedbsl/tests/list` и `typedbsl/tests/run`; превью BSL: `typedbsl/compile`). |
 | `TypedBsl.Playground` | WASM-демо (Blazor): редактор + сгенерированный BSL. |
 
 ## Конвейер компиляции

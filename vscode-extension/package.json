@@ -67,6 +67,10 @@
       {
         "command": "typedbsl.initProject",
         "title": "TypedBSL: инициализировать проект (typedbsl.json)"
+      },
+      {
+        "command": "typedbsl.showGeneratedBsl",
+        "title": "TypedBSL: показать сгенерированный BSL"
       }
     ],
     "menus": {
@@ -85,6 +89,11 @@
           "command": "typedbsl.insertBsldoc",
           "when": "editorLangId == typedbsl",
           "group": "navigation@9"
+        },
+        {
+          "command": "typedbsl.showGeneratedBsl",
+          "when": "editorLangId == typedbsl",
+          "group": "navigation@10"
         }
       ]
     },

@@ -42,7 +42,8 @@ public sealed class SemanticAnalyzePass : IAstPass
             currentDispatcherModuleName: context.DispatcherModuleName,
             lint: _lint,
             moduleKind: context.ModuleKind,
-            objectModuleName: objectName);
+            objectModuleName: objectName,
+            declarationsOnly: context.DeclarationsOnly);
         // P4-14d: подавление lint-правил управляющими комментариями
         // (`// typedbsl-lint-disable-next-line self-assign` и т.п.). Нужен
         // исходник — есть только в PassContext; без него фильтр — no-op.

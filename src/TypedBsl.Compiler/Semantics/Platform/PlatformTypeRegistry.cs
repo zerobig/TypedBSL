@@ -424,21 +424,12 @@ public static class PlatformTypeRegistry
     }
 
     /// <summary>
-    /// Русское имя типа для подписи. В отличие от <see cref="Type.ToString"/>
-    /// (который для примитивов даёт английское «Number»/«String») возвращает
-    /// «Число»/«Строка» — как в исходных данных платформы.
+    /// Имя типа для подписи в исходнике TypedBSL: примитивы — «Число»/«Строка»,
+    /// неразрешённый тип — «Любое». Отдельной таблицы имён нет: тип печатает себя
+    /// сам (<see cref="PrimitiveType.ToString"/>, <see cref="UnknownType.ToString"/>),
+    /// поэтому подпись в сигнатуре и текст диагностики всегда совпадают.
     /// </summary>
-    public static string TypeDisplayName(Type t) => t switch
-    {
-        PrimitiveType { Kind: PrimitiveKind.Number } => "Число",
-        PrimitiveType { Kind: PrimitiveKind.String } => "Строка",
-        PrimitiveType { Kind: PrimitiveKind.Boolean } => "Булево",
-        PrimitiveType { Kind: PrimitiveKind.Date } => "Дата",
-        PrimitiveType { Kind: PrimitiveKind.Undefined } => "Неопределено",
-        PrimitiveType { Kind: PrimitiveKind.Null } => "Null",
-        UnknownType => "Любое",
-        _ => t.ToString(),
-    };
+    public static string TypeDisplayName(Type t) => t.ToString();
 
     private static string BuildSignature(
         string name, IReadOnlyList<PlatformParameter> ps, string returnTypeName)

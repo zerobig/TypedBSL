@@ -74,13 +74,15 @@ public sealed class ProjectPipeline
 
         foreach (var m in ctx.Modules)
         {
-            // Lint — про корректность тел; у external-декларации тел нет по
-            // определению, поэтому её не линтим (иначе: «объявляет возврат, но
-            // в теле нет 'Возврат'» на каждой сигнатуре). Модули, переданные
-            // текстом (тестовый фреймворк), тоже не линтуются — см. ModuleInfo.Lint.
+            // Внешняя декларация (.d.tbsl) линтуется тоже, но только правилами
+            // уровня сигнатур и bsldoc: правил про тела у неё нет (см.
+            // PassContext.DeclarationsOnly). Модули, переданные текстом
+            // (тестовый фреймворк), не линтуются — см. ModuleInfo.Lint.
             var (finalAst, comments, moduleDiags) =
-                ProcessModule(m, ctx, lint && !m.External && m.Lint, timings);
-            allDiags.AddRange(moduleDiags);
+                ProcessModule(m, ctx, lint && m.Lint, timings);
+            // Диагностики модуля помечаем файлом: в проекте модулей много, и
+            // CLI без имени файла не показал бы, где искать ошибку.
+            allDiags.AddRange(TagFile(moduleDiags, RelativeSourcePath(m, ctx)));
             if (HasErrors(moduleDiags))
                 return new ProjectPipelineResult(Array.Empty<CompiledModule>(), allDiags);
             finalAsts[m.Name] = finalAst;
@@ -103,7 +105,7 @@ public sealed class ProjectPipeline
                 rt.Ast,
                 emitDirectives: false,
                 dispatcherModuleName: null));
-            allDiags.AddRange(cg.Diagnostics);
+            allDiags.AddRange(TagFile(cg.Diagnostics, rt.Name + ".bsl"));
             if (HasErrors(cg.Diagnostics))
                 return new ProjectPipelineResult(compiled, allDiags);
 
@@ -126,11 +128,11 @@ public sealed class ProjectPipeline
                     ? c
                     : CommentAttachments.Empty,
                 moduleNames: ctx.KnownModuleNames));
-            allDiags.AddRange(cg.Diagnostics);
+            allDiags.AddRange(TagFile(cg.Diagnostics, RelativeSourcePath(m, ctx)));
             if (HasErrors(cg.Diagnostics))
                 return new ProjectPipelineResult(compiled, allDiags);
 
-            var relSource = Path.GetRelativePath(ctx.ManifestDirectory, m.FilePath);
+            var relSource = RelativeSourcePath(m, ctx);
             var relBsl = RelativeOutputPath(m, relSource);
             compiled.Add(new CompiledModule(m.Name, m.Kind, cg.Code, relBsl));
         }
@@ -167,7 +169,8 @@ public sealed class ProjectPipeline
             module.Kind,
             sourceText: module.SourceText,
             project: project,
-            dispatcherModuleName: DispatcherFor(module.Kind, project));
+            dispatcherModuleName: DispatcherFor(module.Kind, project),
+            declarationsOnly: module.External);
 
         // P4-16: тот же список, что и в однофайловом режиме. Отличия только в
         // окружении (ProjectContext приходит через PassContext), а control
@@ -207,6 +210,20 @@ public sealed class ProjectPipeline
 
         return (current, passCtx.Get<CommentAttachments>() ?? CommentAttachments.Empty, diags);
     }
+
+    /// <summary>
+    /// Путь исходника модуля относительно каталога манифеста (в выводе CLI).
+    /// Слэши — прямые: так путь одинаков в манифесте, диагностиках и на всех ОС.
+    /// </summary>
+    private static string RelativeSourcePath(ModuleInfo module, ProjectContext project)
+        => Path.GetRelativePath(project.ManifestDirectory, module.FilePath).Replace('\\', '/');
+
+    /// <summary>
+    /// Проставить диагностикам имя файла модуля (<see cref="Diagnostic.File"/>):
+    /// их печатает CLI, а в проекте модулей много. Явно проставленное не трогаем.
+    /// </summary>
+    private static IEnumerable<Diagnostic> TagFile(IReadOnlyList<Diagnostic> diags, string file)
+        => diags.Select(d => d.File is null ? d with { File = file } : d);
 
     private static bool HasErrors(IReadOnlyList<Diagnostic> diags)
         => diags.Any(d => d.Severity == DiagnosticSeverity.Error);

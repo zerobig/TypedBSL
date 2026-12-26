@@ -6,9 +6,9 @@ namespace TypedBsl.Compiler.Semantics.Types;
 /// <c>ТаблицаЗначений&lt;Данные&gt;</c>,
 /// <c>Расширить&lt;Point, {Цвет: Строка}&gt;</c>.
 ///
-/// Отличается от <see cref="object.ToString"/>: тот про диагностику и для
-/// примитивов даёт английское <c>Number</c>/<c>String</c> (так и в сообщениях
-/// об ошибках: <c>Cannot assign 'String' to 'Number'</c>). Показ человеку —
+/// Отличается от <see cref="object.ToString"/>: тот печатает тип «как в
+/// диагностике» (примитивы — тоже по-русски, см. <see cref="PrimitiveType.ToString"/>),
+/// а здесь тип раскрывается до исходниковой записи. Показ человеку —
 /// подсказка LSP — идёт через <see cref="FormatShort"/>: там Record называется
 /// по имени, а не списком полей.
 ///

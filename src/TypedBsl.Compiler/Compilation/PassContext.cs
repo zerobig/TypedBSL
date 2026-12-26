@@ -33,18 +33,28 @@ public sealed class PassContext
     /// </summary>
     public string? DispatcherModuleName { get; }
 
+    /// <summary>
+    /// Модуль — только объявления (<c>.d.tbsl</c>, <c>external: true</c>):
+    /// тел у методов нет по определению. Влияет на lint: правила про тела
+    /// (нет <c>Возврат</c>, недостижимый код, code smells) не применяются,
+    /// правила уровня сигнатур и bsldoc — применяются.
+    /// </summary>
+    public bool DeclarationsOnly { get; }
+
     public PassContext(
         bool isStrict = false,
         ModuleKind moduleKind = ModuleKind.Server,
         string? sourceText = null,
         ProjectContext? project = null,
-        string? dispatcherModuleName = null)
+        string? dispatcherModuleName = null,
+        bool declarationsOnly = false)
     {
         IsStrict = isStrict;
         ModuleKind = moduleKind;
         SourceText = sourceText;
         Project = project;
         DispatcherModuleName = dispatcherModuleName;
+        DeclarationsOnly = declarationsOnly;
     }
 
     public void OverrideModuleKind(ModuleKind kind) => ModuleKind = kind;

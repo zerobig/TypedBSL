@@ -121,7 +121,7 @@ public class TypeProjectionTests
         """);
         // Тип поля — Необязательно<Строка>, а не Строка.
         Assert.Contains(diags, d =>
-            d.Message.Contains("Необязательно<Строка>") && d.Message.Contains("Number"));
+            d.Message.Contains("Необязательно<Строка>") && d.Message.Contains("Число"));
     }
 
     [Fact]

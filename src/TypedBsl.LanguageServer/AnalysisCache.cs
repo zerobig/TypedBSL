@@ -135,7 +135,10 @@ public sealed class AnalysisCache
             lint: true,
             sourceText: doc.Source,
             moduleKind: module?.Kind ?? ModuleKind.Server,
-            objectModuleName: ObjectModuleName(module));
+            objectModuleName: ObjectModuleName(module),
+            // Внешняя декларация (.d.tbsl): тел нет, поэтому правила про тела
+            // не считаются и в редакторе — как в CLI (PassContext.DeclarationsOnly).
+            declarationsOnly: module?.External ?? false);
         var diagnostics = LintSuppressions.Filter(
             provider.Diagnostics.Where(d => LintRuleCodes.IsKnown(d.Code)).ToList(),
             doc.Source);

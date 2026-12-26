@@ -1,4 +1,4 @@
-using TypedBsl.Compiler;
+﻿using TypedBsl.Compiler;
 using TypedBsl.Compiler.Ast;
 using TypedBsl.Compiler.Compilation;
 using TypedBsl.Compiler.Compilation.Project;
@@ -244,7 +244,7 @@ public class QueryTests
             X = 5;
         КонецФункции
         """);
-        Assert.Equal("Number", p.GetTypeAtPosition(2, 8)!.ToString());
+        Assert.Equal("Число", p.GetTypeAtPosition(2, 8)!.ToString());
     }
 
     [Fact]
@@ -261,7 +261,7 @@ public class QueryTests
         """);
         var t = p.GetTypeAtPosition(3, 12);
         Assert.NotNull(t);
-        Assert.Equal("Number", t!.ToString());
+        Assert.Equal("Число", t!.ToString());
     }
 
     [Fact]
@@ -273,7 +273,7 @@ public class QueryTests
         КонецФункции
         """);
         // X в `Возврат X` — line 2, col 12
-        Assert.Equal("String", p.GetTypeAtPosition(2, 12)!.ToString());
+        Assert.Equal("Строка", p.GetTypeAtPosition(2, 12)!.ToString());
     }
 
     [Fact]
@@ -296,7 +296,7 @@ public class QueryTests
         // Если narrowing не сработал — union member access → Unknown.
         var t = p.GetTypeAtPosition(6, 18);
         Assert.NotNull(t);
-        Assert.Equal("Number", t!.ToString());
+        Assert.Equal("Число", t!.ToString());
     }
 
     [Fact]
@@ -326,7 +326,7 @@ public class QueryTests
         КонецФункции
         """);
         // На `+` (между токенами) — самый глубокий узел = Binary, тип Number.
-        Assert.Equal("Number", p.GetTypeAtPosition(2, 9)!.ToString());
+        Assert.Equal("Число", p.GetTypeAtPosition(2, 9)!.ToString());
     }
 
     [Fact]
@@ -344,7 +344,7 @@ public class QueryTests
         // Line 3: "    N = A;" — A на col 8.
         var t = p.GetTypeAtPosition(3, 8);
         Assert.NotNull(t);
-        Assert.Equal("Массив<Number>", t!.ToString());
+        Assert.Equal("Массив<Число>", t!.ToString());
     }
 
     [Fact]
@@ -374,7 +374,7 @@ public class QueryTests
         КонецФункции
         """);
         // X в `Сумма + X` — line 4, col 24.
-        Assert.Equal("Number", p.GetTypeAtPosition(4, 24)!.ToString());
+        Assert.Equal("Число", p.GetTypeAtPosition(4, 24)!.ToString());
     }
 
     [Fact]
@@ -390,7 +390,7 @@ public class QueryTests
         КонецФункции
         """);
         // б в заголовке — line 3, col 16.
-        Assert.Equal("Number", p.GetTypeAtPosition(3, 16)!.ToString());
+        Assert.Equal("Число", p.GetTypeAtPosition(3, 16)!.ToString());
     }
 
     [Fact]
@@ -403,7 +403,7 @@ public class QueryTests
         КонецФункции
         """);
         // I в заголовке `Для I = 1 По 10` — line 2, col 8.
-        Assert.Equal("Number", p.GetTypeAtPosition(2, 8)!.ToString());
+        Assert.Equal("Число", p.GetTypeAtPosition(2, 8)!.ToString());
     }
 
     [Fact]
@@ -419,7 +419,7 @@ public class QueryTests
         """);
         // в в заголовке `Для Каждого в Из б` — line 3, col 16.
         // Тип — КлючИЗначение (не Структура), согласно справке 1С.
-        Assert.Equal("КлючИЗначение{Ключ: String, Значение: Number}",
+        Assert.Equal("КлючИЗначение{Ключ: Строка, Значение: Число}",
             p.GetTypeAtPosition(3, 16)!.ToString());
     }
 
@@ -435,7 +435,7 @@ public class QueryTests
             КонецЦикла;
         КонецФункции
         """);
-        Assert.Equal("КлючИЗначение{Ключ: String, Значение: Number | String}",
+        Assert.Equal("КлючИЗначение{Ключ: Строка, Значение: Число | Строка}",
             p.GetTypeAtPosition(3, 16)!.ToString());
     }
 
@@ -452,7 +452,7 @@ public class QueryTests
             ж = е.Получить(0);
         КонецФункции
         """);
-        const string expected = "Массив<String | Number>";
+        const string expected = "Массив<Строка | Число>";
         Assert.Equal(expected, p.GetTypeAtPosition(2, 4)!.ToString());  // е = Новый Массив
         Assert.Equal(expected, p.GetTypeAtPosition(3, 4)!.ToString());  // е.Добавить("1")
         Assert.Equal(expected, p.GetTypeAtPosition(4, 4)!.ToString());  // е.Добавить(2)

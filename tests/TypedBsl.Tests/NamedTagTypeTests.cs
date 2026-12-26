@@ -74,7 +74,7 @@ public class NamedTagTypeTests
         КонецФункции
         """);
         var diag = Assert.Single(diags);
-        Assert.Contains("ИменованныйТип<Number, \"Идентификатор\">", diag.Message);
+        Assert.Contains("ИменованныйТип<Число, \"Идентификатор\">", diag.Message);
     }
 
     [Fact]
@@ -107,7 +107,7 @@ public class NamedTagTypeTests
             Возврат 1;
         КонецФункции
         """);
-        Assert.Contains(assign, d => d.Message.Contains("ИменованныйТип<Number, \"Другой\">"));
+        Assert.Contains(assign, d => d.Message.Contains("ИменованныйТип<Число, \"Другой\">"));
     }
 
     [Fact]

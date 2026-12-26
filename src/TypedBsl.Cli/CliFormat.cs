@@ -15,4 +15,17 @@ internal static class CliFormat
         DiagnosticSeverity.Warning => "Предупреждение",
         _ => severity.ToString(),
     };
+
+    /// <summary>
+    /// Позиция диагностики: «(5:10)» — если файл не известен (одиночный режим),
+    /// «(src/Модуль.tbsl:5:10)» — в проектном режиме, где диагностики приходят
+    /// от многих модулей и без имени файла непонятно, где искать.
+    /// </summary>
+    public static string Position(Diagnostic d) => d.File is null
+        ? $"({d.Span.Line}:{d.Span.Column})"
+        : $"({d.File}:{d.Span.Line}:{d.Span.Column})";
+
+    /// <summary>Строка диагностики для вывода: «Ошибка (file:5:10): текст».</summary>
+    public static string DiagnosticLine(Diagnostic d)
+        => $"{SeverityText(d.Severity)} {Position(d)}: {d.Message}";
 }

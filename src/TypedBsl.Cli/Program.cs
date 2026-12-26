@@ -202,12 +202,12 @@ if (parsed.ProjectPath is not null)
     if (parsed.DiagnosticsOnly)
     {
         foreach (var d in result.Diagnostics)
-            Console.WriteLine($"{SeverityText(d.Severity)} ({d.Span.Line}:{d.Span.Column}): {d.Message}");
+            Console.WriteLine($"{CliFormat.DiagnosticLine(d)}");
         return Finish(result.HasErrors ? 1 : 0);
     }
 
     foreach (var d in result.Diagnostics)
-        Console.Error.WriteLine($"{SeverityText(d.Severity)} ({d.Span.Line}:{d.Span.Column}): {d.Message}");
+        Console.Error.WriteLine($"{CliFormat.DiagnosticLine(d)}");
 
     if (result.HasErrors) return Finish(1);
 
@@ -309,12 +309,17 @@ var moduleAst = Measure("AST", () => new AstBuilder().Build(parseResult.Tree));
 var pipeline = parsed.Lint
     ? CompilationPipeline.CreateWithLint()
     : CompilationPipeline.CreateDefault();
+// `.d.tbsl` — только объявления: тел нет, поэтому --lint применяет к нему
+// правила уровня сигнатур и bsldoc (иначе «нет Возврат» на каждой сигнатуре).
+var declarationsOnly = parsed.SourcePath is not null
+    && ProjectInitializer.IsDeclarationFile(parsed.SourcePath);
 var pipelineResult = pipeline
     .Run(moduleAst,
          isStrict: parsed.Strict,
          moduleKind: parsed.ModuleKind,
          sourceText: source,
-         timings: timings);
+         timings: timings,
+         declarationsOnly: declarationsOnly);
 
 var effectiveKind = pipelineResult.ModuleKind;
 var emitDirectives = !parsed.NoDirectives && effectiveKind.EmitsDirectives();
@@ -329,19 +334,19 @@ if (parsed.DiagnosticsOnly)
         diagnostics.AddRange(cg.Diagnostics);
     }
     foreach (var d in diagnostics)
-        Console.WriteLine($"{SeverityText(d.Severity)} ({d.Span.Line}:{d.Span.Column}): {d.Message}");
+        Console.WriteLine($"{CliFormat.DiagnosticLine(d)}");
     return Finish(diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error) ? 1 : 0);
 }
 
 foreach (var d in pipelineResult.Diagnostics)
-    Console.Error.WriteLine($"{SeverityText(d.Severity)} ({d.Span.Line}:{d.Span.Column}): {d.Message}");
+    Console.Error.WriteLine($"{CliFormat.DiagnosticLine(d)}");
 
 if (pipelineResult.HasErrors) return Finish(1);
 
 var codegen = Measure("Кодогенерация", () => new BslCodeGenerator().Generate(
     pipelineResult.FinalModule, emitDirectives: emitDirectives));
 foreach (var d in codegen.Diagnostics)
-    Console.Error.WriteLine($"{SeverityText(d.Severity)} ({d.Span.Line}:{d.Span.Column}): {d.Message}");
+    Console.Error.WriteLine($"{CliFormat.DiagnosticLine(d)}");
 
 if (!codegen.Success) return Finish(1);
 
@@ -356,9 +361,6 @@ else
 }
 
 return Finish(0);
-
-// P4-4: строка диагностики в выводе CLI — «Ошибка (5:10): …» / «Предупреждение (5:10): …».
-static string SeverityText(DiagnosticSeverity severity) => CliFormat.SeverityText(severity);
 
 // P3-19: --timings — таблица замеров по этапам в stderr перед выходом.
 int Finish(int exitCode)

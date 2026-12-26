@@ -210,13 +210,22 @@ public sealed partial class SemanticAnalyzer
     private readonly ModuleKind _moduleKind;
     private readonly string? _objectModuleName;
 
+    /// <summary>
+    /// Модуль — только объявления (<c>.d.tbsl</c>): тел у методов нет по
+    /// определению, поэтому lint-правила про тела (нет <c>Возврат</c>,
+    /// недостижимый код, code smells) не применяются — остаются правила уровня
+    /// сигнатур (неиспользуемый generic-параметр, тип возврата, «Любое»).
+    /// </summary>
+    private readonly bool _declarationsOnly;
+
     public SemanticAnalyzer(
         bool strict = false,
         ProjectContext? projectContext = null,
         string? currentDispatcherModuleName = null,
         bool lint = false,
         ModuleKind moduleKind = ModuleKind.Server,
-        string? objectModuleName = null)
+        string? objectModuleName = null,
+        bool declarationsOnly = false)
     {
         _strict = strict;
         _projectContext = projectContext;
@@ -224,6 +233,7 @@ public sealed partial class SemanticAnalyzer
         _lint = lint;
         _moduleKind = moduleKind;
         _objectModuleName = objectModuleName;
+        _declarationsOnly = declarationsOnly;
     }
 
     public IReadOnlyList<Diagnostic> Analyze(ModuleAst module)
@@ -747,7 +757,9 @@ public sealed partial class SemanticAnalyzer
         // `ЭтоТипЗнч(X, Схема)` в позиции значения через LookupType).
         foreach (var a in aliasList)
         {
-            if (!_moduleScope.TryDeclareType(a.Name, _moduleAliases[a.Name].Body))
+            // В type-namespace — тело с именем алиаса (<see cref="TypeAlias.Named"/>):
+            // диагностики по значению такого типа печатают `Статус`, а не `A | B`.
+            if (!_moduleScope.TryDeclareType(a.Name, _moduleAliases[a.Name].Named(_moduleAliases[a.Name].Body)))
                 Error(a.Span, $"Дублирующийся тип '{a.Name}'.");
         }
 

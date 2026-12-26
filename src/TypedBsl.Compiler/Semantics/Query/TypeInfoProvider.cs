@@ -85,7 +85,8 @@ public sealed partial class TypeInfoProvider
         bool lint = false,
         string? sourceText = null,
         ModuleKind moduleKind = ModuleKind.Server,
-        string? objectModuleName = null)
+        string? objectModuleName = null,
+        bool declarationsOnly = false)
     {
         _knownPlatformNames = knownPlatformNames;
         _project = project;
@@ -108,7 +109,8 @@ public sealed partial class TypeInfoProvider
         _module = current;
 
         _analyzer = new SemanticAnalyzer(strict, project, dispatcherModuleName,
-            lint: lint, moduleKind: moduleKind, objectModuleName: objectModuleName);
+            lint: lint, moduleKind: moduleKind, objectModuleName: objectModuleName,
+            declarationsOnly: declarationsOnly);
         diags.AddRange(_analyzer.Analyze(_module));
         Diagnostics = diags;
     }
@@ -1022,12 +1024,8 @@ public sealed partial class TypeInfoProvider
     {
         switch (t)
         {
-            case PrimitiveType { Kind: PrimitiveKind.Number }: return "Число";
-            case PrimitiveType { Kind: PrimitiveKind.String }: return "Строка";
-            case PrimitiveType { Kind: PrimitiveKind.Boolean }: return "Булево";
-            case PrimitiveType { Kind: PrimitiveKind.Date }: return "Дата";
-            case PrimitiveType { Kind: PrimitiveKind.Undefined }: return "Неопределено";
-            case PrimitiveType { Kind: PrimitiveKind.Null }: return "Null";
+            // Примитивы печатают себя сами — «Число»/«Строка»/… (см. PrimitiveType.ToString).
+            case PrimitiveType p: return p.ToString();
             // R7: литеральный тип показывается литералом: `"pickup"`.
             case LiteralType lit: return $"\"{lit.Value}\"";
             case ArrayType at: return $"Массив<{TypeDisplayName(at.Element)}>";

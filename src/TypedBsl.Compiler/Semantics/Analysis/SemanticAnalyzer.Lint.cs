@@ -46,6 +46,9 @@ public sealed partial class SemanticAnalyzer
         CheckUnusedTypeParams(f);
         CheckUninferableTypeParams(f);
         CheckMissingReturnAnnotation(f);
+        // Объявления без тел (`.d.tbsl`, <see cref="_declarationsOnly"/>):
+        // правила про тела здесь дали бы «нет Возврат» на каждой сигнатуре.
+        if (_declarationsOnly) return;
         CheckMissingReturn(f, returnType);
         CheckMissingReturnValue(f);
         CheckFlowRules(f.Body);

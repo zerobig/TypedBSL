@@ -27,6 +27,24 @@ public sealed record TypeAlias(
     public bool IsGeneric => TypeParams is { Count: > 0 };
 
     /// <summary>
+    /// Тело алиаса для показа: если это union, ему проставляется имя алиаса
+    /// (<see cref="UnionType.AliasName"/>), чтобы диагностика говорила
+    /// «Статус», а не печатала развёрнутый список альтернатив.
+    /// Идентичность типа не меняется: <see cref="UnionType"/> сравнивается по
+    /// альтернативам, <c>AliasName</c> в равенстве не участвует.
+    /// </summary>
+    /// <param name="typeArgs">аргументы ссылки — для generic-алиаса имя печатается
+    /// с ними (<c>X&lt;Число&gt;</c>).</param>
+    public Type Named(Type body, IReadOnlyList<Type>? typeArgs = null)
+    {
+        if (body is not UnionType u || u.AliasName is not null) return body;
+        var display = typeArgs is { Count: > 0 }
+            ? $"{Name}<{string.Join(", ", typeArgs.Select(a => TypeText.Format(a)))}>"
+            : Name;
+        return u with { AliasName = display };
+    }
+
+    /// <summary>
     /// P3-12: подстановка аргументов ссылки в тело generic-алиаса
     /// (<c>X&lt;Строка&gt;</c> → <c>Body</c> с <c>T = Строка</c>), как
     /// <see cref="RecordType.Instantiate"/> у generic-схемы.

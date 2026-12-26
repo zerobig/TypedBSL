@@ -615,7 +615,7 @@ public class UnionTests
         """);
         Assert.Contains(diags, d =>
             d.Severity == DiagnosticSeverity.Error &&
-            d.Message.Contains("Number | String"));
+            d.Message.Contains("Число | Строка"));
     }
 
     [Fact]

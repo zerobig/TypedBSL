@@ -262,6 +262,7 @@ public class ProjectInitTests
         var warning = Assert.Single(result.Warnings);
         Assert.Contains("forms/Модели.tbsl", warning);
         Assert.Contains("common/Модели.tbsl", warning);
+        Assert.Contains("№1", warning);   // номер записи манифеста — где искать дубль
         Assert.Single(ProjectManifest.Load(manifestPath).Modules);
     }
 

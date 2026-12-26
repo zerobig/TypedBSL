@@ -80,7 +80,7 @@ public class ShadowingTests
         """);
         var d = Assert.Single(diags);
         Assert.Contains("Нельзя присвоить", d.Message);
-        Assert.Contains("Number", d.Message);
+        Assert.Contains("Число", d.Message);
     }
 
     [Fact]
@@ -136,7 +136,7 @@ public class ShadowingTests
         """);
         var d = Assert.Single(diags);
         Assert.Contains("Аргумент 1", d.Message);
-        Assert.Contains("Number", d.Message);
+        Assert.Contains("Число", d.Message);
     }
 
     [Fact]
@@ -154,7 +154,7 @@ public class ShadowingTests
         """);
         var d = Assert.Single(diags);
         Assert.Contains("Тип возвращаемого значения", d.Message);
-        Assert.Contains("String", d.Message);
+        Assert.Contains("Строка", d.Message);
     }
 
     [Fact]

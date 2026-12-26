@@ -202,7 +202,7 @@ public class DerivedRecordTests
         """);
         var diag = Assert.Single(diags);
         Assert.Equal(DiagnosticSeverity.Error, diag.Severity);
-        Assert.Contains("в поле 'Цвет' типа 'String'", diag.Message);
+        Assert.Contains("в поле 'Цвет' типа 'Строка'", diag.Message);
     }
 
     [Fact]
@@ -275,7 +275,7 @@ public class DerivedRecordTests
         """);
         var diag = Assert.Single(diags);
         Assert.Equal(DiagnosticSeverity.Error, diag.Severity);
-        Assert.Contains("Нельзя присвоить 'String' в 'Number'", diag.Message);
+        Assert.Contains("Нельзя присвоить 'Строка' в 'Число'", diag.Message);
     }
 
     [Fact]
@@ -321,7 +321,7 @@ public class DerivedRecordTests
         var diag = Assert.Single(diags);
         Assert.Equal(DiagnosticSeverity.Error, diag.Severity);
         Assert.Contains($"Первый аргумент '{ctor}' должен быть Record'ом", diag.Message);
-        Assert.Contains("'Number'", diag.Message);
+        Assert.Contains("'Число'", diag.Message);
     }
 
     // ───────────── Идентичность и совместимость ─────────────

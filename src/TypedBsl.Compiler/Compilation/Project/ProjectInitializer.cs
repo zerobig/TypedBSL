@@ -62,10 +62,13 @@ public static class ProjectInitializer
                 m => string.Equals(m.Name, entry.Name, StringComparison.OrdinalIgnoreCase));
             if (conflict is not null)
             {
+                // Номер записи (с 1) — чтобы в манифесте можно было найти
+                // конфликтующую запись, не сверяя пути глазами.
+                var conflictIndex = manifest.Modules.IndexOf(conflict) + 1;
                 warnings.Add(
                     $"Имя модуля '{entry.Name}' из '{relative}' уже занято " +
-                    $"'{conflict.File}' — запись пропущена. Переименуйте модуль " +
-                    "(имя файла или control comment) и повторите --init.");
+                    $"'{conflict.File}' (запись манифеста №{conflictIndex}) — запись пропущена. " +
+                    "Переименуйте модуль (имя файла или control comment) и повторите --init.");
                 continue;
             }
 

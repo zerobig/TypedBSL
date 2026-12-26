@@ -68,7 +68,7 @@ public class SemanticAnalyzerTests
         Assert.Contains("Нельзя присвоить", d.Message);
         // R7: значение — литерал `"строка"` (ToString литерального типа).
         Assert.Contains("\"строка\"", d.Message);
-        Assert.Contains("Number", d.Message);
+        Assert.Contains("Число", d.Message);
     }
 
     [Fact]

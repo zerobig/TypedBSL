@@ -109,7 +109,7 @@ public class RecordAliasTests
         """);
         var diag = Assert.Single(diags);
         Assert.Equal(DiagnosticSeverity.Error, diag.Severity);
-        Assert.Contains("Number", diag.Message);
+        Assert.Contains("Число", diag.Message);
     }
 
     [Fact]
@@ -155,7 +155,7 @@ public class RecordAliasTests
         var diag = Assert.Single(diags);
         Assert.Equal(DiagnosticSeverity.Error, diag.Severity);
         Assert.Contains("Правая часть объявления Record'а 'Плохой' должна быть Record'ом", diag.Message);
-        Assert.Contains("'Number'", diag.Message);
+        Assert.Contains("'Число'", diag.Message);
     }
 
     [Fact]

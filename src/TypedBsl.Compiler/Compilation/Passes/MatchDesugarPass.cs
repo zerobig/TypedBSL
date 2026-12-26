@@ -307,10 +307,12 @@ public sealed class MatchDesugarPass : IAstPass
                 {
                     var name = tp.TypeName.ToString();
 
-                    // Primitive? → ТипЗнч(selector) = Тип("...")
+                    // Primitive? → ТипЗнч(selector) = Тип("..."). Имя примитива для
+                    // Тип("...") — то же, что в диагностике (Число, Строка, ...):
+                    // см. PrimitiveType.ToString().
                     var fromName = TypeConversion.FromName(name);
                     if (fromName is PrimitiveType pt)
-                        return TypeEqualsTypeCall(tp, selector, MapPrimitiveTypeName(pt.Kind));
+                        return TypeEqualsTypeCall(tp, selector, pt.ToString());
 
                     // P2-2y: платформенный тип (`Запрос`, `Массив`, `СправочникСсылка.X`)
                     // → ТипЗнч(selector) = Тип("<имя типа 1С>"). Локальный Record с тем
@@ -371,17 +373,6 @@ public sealed class MatchDesugarPass : IAstPass
 
         return new IdentifierExprAst(SourceSpan.None, name);
     }
-
-    private static string MapPrimitiveTypeName(PrimitiveKind kind) => kind switch
-    {
-        PrimitiveKind.Number => "Число",
-        PrimitiveKind.String => "Строка",
-        PrimitiveKind.Boolean => "Булево",
-        PrimitiveKind.Date => "Дата",
-        PrimitiveKind.Undefined => "Неопределено",
-        PrimitiveKind.Null => "Null",
-        _ => throw new InvalidOperationException(),
-    };
 
     // ───────────── nested-case check ─────────────
 

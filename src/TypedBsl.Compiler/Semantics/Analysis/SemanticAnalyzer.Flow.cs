@@ -111,8 +111,10 @@ public sealed partial class SemanticAnalyzer
 
     /// <summary>
     /// Распознаёт guard <c>ЭтоТипЗнч(X, T)</c> или <c>НЕ ЭтоТипЗнч(X, T)</c>.
-    /// Возвращает имя <c>X</c>, тип <c>T</c> (RecordType), флаг инверсии и
-    /// Kind исходной переменной. <c>null</c> — не guard либо X/T не резолвятся.
+    /// Цель guard'а — переменная (<c>X</c>) либо путь поля (<c>X.Поле</c>,
+    /// вложенный — тоже). Возвращает имя цели, тип <c>T</c> (RecordType), флаг
+    /// инверсии и Kind корневой переменной. <c>null</c> — не guard либо X/T не
+    /// резолвятся.
     /// </summary>
     private (string VarName, Type GuardType, bool Negated, SymbolKind Kind)? MatchTypeGuard(
         ExprAst cond, Scope scope)
@@ -125,13 +127,13 @@ public sealed partial class SemanticAnalyzer
             core = u.Operand;
         }
 
-        // ЭтоТипЗнч(X, T)
+        // ЭтоТипЗнч(X, T)  /  ЭтоТипЗнч(X.Поле, T)
         if (core is CallExprAst { Target: IdentifierExprAst { Name: "ЭтоТипЗнч" } } call)
         {
             if (call.Arguments.Count < 2) return null;
-            if (call.Arguments[0] is not IdentifierExprAst varArg) return null;
+            if (PathText(call.Arguments[0]) is not { } path) return null;
 
-            var original = scope.Lookup(varArg.Name);
+            var original = scope.Lookup(RootName(path));
             if (original is null) return null;
 
             var typeArgExpr = call.Arguments[1];
@@ -139,20 +141,26 @@ public sealed partial class SemanticAnalyzer
             var rt = ResolveTypeArg(typeArgExpr, scope);
             if (rt is null) return null;
 
+            // Селектор — переменная (`X`) либо поле (`X.Поле`). Тип поля берём из
+            // scope; если он ещё не резолвится (корень — union), считаем Unknown:
+            // сам guard всё равно сужает по имени паттерна.
+            var selectorType = path.Contains('.')
+                ? ResolveTypeByName(scope, EmptyNarrowings, path) ?? Type.Unknown
+                : original.Type;
+
             // P2-10 (1б): имя generic-Record'а в guard'е — номинал; сужение
             // сохраняет инстанс переменной (`Схема<Строка>` остаётся им).
-            return (varArg.Name, NarrowToPattern(original.Type, rt), negated, original.Kind);
+            return (path, NarrowToPattern(selectorType, rt), negated, original.Kind);
         }
 
-        // ТипЗнч(X) = Тип("Запрос")  /  ТипЗнч(X) <> Тип("Запрос")  (P2-1f)
+        // ТипЗнч(X) = Тип("Запрос")  /  ТипЗнч(X.Поле) <> Тип("Запрос")  (P2-1f)
         if (core is BinaryExprAst { Op: BinaryOp.Eq or BinaryOp.Neq } typeBin)
         {
-            if (TryMatchTypeOfGuard(typeBin) is { } tg)
+            if (TryMatchTypeOfGuard(typeBin) is { } tg
+                && scope.Lookup(RootName(tg.VarName)) is { } tgRoot)
             {
-                var original = scope.Lookup(tg.VarName);
-                if (original is null) return null;
                 var finalNegated = negated ^ (typeBin.Op == BinaryOp.Neq);
-                return (tg.VarName, tg.GuardType, finalNegated, original.Kind);
+                return (tg.VarName, tg.GuardType, finalNegated, tgRoot.Kind);
             }
         }
 
@@ -164,19 +172,8 @@ public sealed partial class SemanticAnalyzer
             if (varSide is LiteralExprAst && constSide is not LiteralExprAst)
                 (varSide, constSide) = (constSide, varSide);  // инверсия сторон
 
-            // Сторона переменной: X либо X.Поле (narrowing поля).
-            string? varName = null;
-            string? fieldName = null;
-            if (varSide is IdentifierExprAst varId)
-            {
-                varName = varId.Name;
-            }
-            else if (varSide is MemberAccessExprAst { Target: IdentifierExprAst rootId } ma)
-            {
-                varName = rootId.Name;
-                fieldName = ma.Member;
-            }
-            if (varName is null) return null;
+            // Сторона переменной: X либо путь X.Поле (narrowing поля).
+            if (PathText(varSide) is not { } key) return null;
 
             // R7: X = "литерал" / X <> "литерал" — сужение до литерального типа
             // (в отрицательной ветке — комплемент: union без этого литерала).
@@ -185,16 +182,15 @@ public sealed partial class SemanticAnalyzer
             if (constSide is LiteralExprAst litSide
                 && TypeOfLiteral(litSide) is LiteralType litGuard)
             {
-                var litOriginal = scope.Lookup(varName);
+                var litOriginal = scope.Lookup(RootName(key));
                 if (litOriginal is null) return null;
-                var litKey = fieldName is null ? varName : $"{varName}.{fieldName}";
                 var litNegated = negated ^ (bin.Op == BinaryOp.Neq);
-                return (litKey, litGuard, litNegated, litOriginal.Kind);
+                return (key, litGuard, litNegated, litOriginal.Kind);
             }
 
             if (!IsUndefinedOrNullLiteral(constSide)) return null;
 
-            var original = scope.Lookup(varName);
+            var original = scope.Lookup(RootName(key));
             if (original is null) return null;
 
             var nullType = constSide is LiteralExprAst { Kind: LiteralKind.Null }
@@ -202,8 +198,6 @@ public sealed partial class SemanticAnalyzer
                 : Type.Undefined;
 
             // Ключ сужения: переменная "X" либо путь "X.Поле".
-            var key = fieldName is null ? varName : $"{varName}.{fieldName}";
-
             // Neq: "X не null" → Negated=true (complement), GuardType=nullType.
             // Eq:  "X = null"  → Negated=false (Shadow nullType).
             // НЕ снаружи инвертирует.
@@ -212,6 +206,25 @@ public sealed partial class SemanticAnalyzer
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Путь выражения-цели guard'а: <c>X</c>, <c>X.Поле</c>, <c>X.Поле.Поле2</c>.
+    /// <c>null</c> — не цепочка имён (вызов, индексация, литерал): такого ключа
+    /// в scope нет, сужать нечего.
+    /// </summary>
+    private static string? PathText(ExprAst? expr) => expr switch
+    {
+        IdentifierExprAst id => id.Name,
+        MemberAccessExprAst m when PathText(m.Target) is { } prefix => $"{prefix}.{m.Member}",
+        _ => null,
+    };
+
+    /// <summary>Корень пути: <c>X</c> у <c>X.Поле.Поле2</c>.</summary>
+    private static string RootName(string path)
+    {
+        var dot = path.IndexOf('.');
+        return dot <= 0 ? path : path[..dot];
     }
 
     private static bool IsUndefinedOrNullLiteral(ExprAst expr)
@@ -234,9 +247,10 @@ public sealed partial class SemanticAnalyzer
     private static bool TryGetTypeOfVar(ExprAst expr, out string varName)
     {
         varName = "";
-        if (expr is CallExprAst { Target: IdentifierExprAst { Name: "ТипЗнч" }, Arguments: [IdentifierExprAst id] })
+        if (expr is CallExprAst { Target: IdentifierExprAst { Name: "ТипЗнч" }, Arguments: [var arg] }
+            && PathText(arg) is { } path)
         {
-            varName = id.Name;
+            varName = path;
             return true;
         }
         return false;
@@ -368,6 +382,7 @@ public sealed partial class SemanticAnalyzer
         {
             RecordType rt when rt.GetField(member) is { } f => f.Type,
             PlatformType pt when pt.GetField(member) is { } pf => pf.Type,
+            StructType st when st.Fields.TryGetValue(member, out var sf) => sf,
             _ => null,
         };
     }
@@ -462,14 +477,18 @@ public sealed partial class SemanticAnalyzer
     /// следующий guard видит результат предыдущего (накопленное сужение той же
     /// переменной). Отличие от <see cref="ApplyGuard"/> — читает текущий тип из
     /// <paramref name="target"/>, а не из оригинального scope.
+    /// <paramref name="body"/> — тело ветки: guard по пути поля, корень которого
+    /// в теле переприсваивается, пропускается (сужение устарело бы).
     /// </summary>
     private void ApplyGuardChain(
         Scope target,
         IReadOnlyList<(string VarName, Type GuardType, bool Negated, SymbolKind Kind)> guards,
-        Scope originalScope)
+        Scope originalScope,
+        BlockStmtAst? body = null)
     {
         foreach (var g in guards)
         {
+            if (body is not null && !IsPathGuardStable(g.VarName, body)) continue;
             var current = ResolveTypeByName(target, EmptyNarrowings, g.VarName)
                        ?? ResolveTypeByName(originalScope, EmptyNarrowings, g.VarName);
             if (current is null) continue;
@@ -482,6 +501,36 @@ public sealed partial class SemanticAnalyzer
             if (neg is not null) target.Shadow(g.VarName, neg, g.Kind);
         }
     }
+
+    /// <summary>
+    /// Устойчиво ли сужение пути <c>X.Поле</c> внутри блока: если корень пути
+    /// переприсваивается в теле (<c>X = …</c>), «Поле» — уже другое, и сужение
+    /// врало бы. Для обычной переменной (<c>X</c>) проверять не нужно:
+    /// присваивание обновляет shadow в <see cref="CheckBlock"/>.
+    /// </summary>
+    private static bool IsPathGuardStable(string varName, BlockStmtAst body)
+        => !varName.Contains('.') || !AssignsRoot(body, RootName(varName));
+
+    private static bool AssignsRoot(BlockStmtAst block, string root)
+        => block.Statements.Any(s => AssignsRoot(s, root));
+
+    private static bool AssignsRoot(StmtAst stmt, string root) => stmt switch
+    {
+        AssignmentStmtAst a => PathText(a.Target) is { } t
+            && RootName(t).Equals(root, StringComparison.OrdinalIgnoreCase),
+        ForStmtAst f => f.Variable.Equals(root, StringComparison.OrdinalIgnoreCase)
+                        || AssignsRoot(f.Body, root),
+        ForEachStmtAst fe => fe.Variable.Equals(root, StringComparison.OrdinalIgnoreCase)
+                             || AssignsRoot(fe.Body, root),
+        IfStmtAst i => AssignsRoot(i.ThenBody, root)
+                       || i.ElseIfs.Any(e => AssignsRoot(e.Body, root))
+                       || (i.ElseBody is not null && AssignsRoot(i.ElseBody, root)),
+        WhileStmtAst w => AssignsRoot(w.Body, root),
+        TryStmtAst tr => AssignsRoot(tr.TryBody, root) || AssignsRoot(tr.ExceptBody, root),
+        BlockStmtAst b => AssignsRoot(b, root),
+        LabelStmtAst { Inner: { } inner } => AssignsRoot(inner, root),
+        _ => false,
+    };
 
     // ───────────── Narrowing после «Если» (P2-1i) ─────────────
 
@@ -516,7 +565,7 @@ public sealed partial class SemanticAnalyzer
         var thenGuards = CollectAndGuards(i.Condition, scope);
         var thenScope = new NarrowScope(scope);
         ApplyNarrowings(scope, thenScope, narrowings);
-        ApplyGuardChain(thenScope, thenGuards, scope);
+        ApplyGuardChain(thenScope, thenGuards, scope, i.ThenBody);
         var thenState = CheckBlock(i.ThenBody, thenScope, returnType);
         if (!AlwaysTerminates(i.ThenBody))
             branches.Add((thenState, thenScope, thenGuards.Select(g => g.VarName).ToList()));
@@ -531,6 +580,10 @@ public sealed partial class SemanticAnalyzer
             TypeOf(cond, elseIfScope);
 
             var elseIfGuard = MatchTypeGuard(cond, elseIfScope);
+            // Guard по пути поля, корень которого переприсваивается в ветке, дал бы
+            // устаревшее сужение — не применяем его к телу.
+            if (elseIfGuard is { } eg && !IsPathGuardStable(eg.VarName, body))
+                elseIfGuard = null;
             ApplyGuard(elseIfScope, elseIfGuard, narrowings, scope);
             var elseIfState = CheckBlock(body, elseIfScope, returnType);
             if (!AlwaysTerminates(body))

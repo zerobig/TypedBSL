@@ -57,7 +57,7 @@ public class PlatformTypeRegistryTests
         Assert.Empty(empty.Type.Parameters);
         Assert.IsType<PrimitiveType>(empty.ReturnType);
         var rt = (PrimitiveType)empty.ReturnType;
-        Assert.Equal("Boolean", rt.ToString());
+        Assert.Equal("Булево", rt.ToString());
         Assert.Equal("Пустой(): Булево", empty.Signature);
 
     }

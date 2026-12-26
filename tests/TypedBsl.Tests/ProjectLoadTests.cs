@@ -129,6 +129,9 @@ public class ProjectLoadTests
         var ctx = new ProjectContext(false, p.Root);
         var result = new LoadProjectPass().Run(ctx);
         Assert.Contains(result.Diagnostics, d => d.Message.Contains("Дублирующееся имя модуля"));
+        // Сообщение называет записи списка "modules" (с 1), а не только файлы:
+        // так конфликт видно в манифесте, не сверяя пути глазами.
+        Assert.Contains(result.Diagnostics, d => d.Message.Contains("№1 ('A.tbsl') и №2 ('B.tbsl')"));
         Assert.Single(ctx.Modules);  // только первый прошёл
     }
 

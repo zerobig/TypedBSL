@@ -217,4 +217,47 @@ public class LintDiagnosticsTests
         var lintConcrete = h.Cache.GetLintDiagnostics(h.Uri, concrete, null);
         Assert.DoesNotContain(lintConcrete, d => d.Code == LintRuleCodes.ExplicitAny);
     }
+
+    /// <summary>
+    /// Внешняя декларация (<c>.d.tbsl</c>, <c>external: true</c>) в редакторе —
+    /// как в CLI: тел у методов нет, поэтому правила про тела
+    /// (<c>missing-return</c>/<c>missing-return-value</c>) не считаются, а
+    /// bsldoc экспортного метода — считается.
+    /// </summary>
+    [Fact]
+    public void AnalysisCache_Lint_On_External_Declaration_Skips_Body_Rules()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "ls_lint_ext_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(dir, "extern"));
+        try
+        {
+            const string decl = """
+                Функция ИзСтроки(СтрокаJSON: Строка): Строка Экспорт
+                КонецФункции
+                """;
+            File.WriteAllText(Path.Combine(dir, "typedbsl.json"), """
+            { "version": 1, "modules": [
+                { "file": "extern/_JSON.d.tbsl", "name": "_JSON", "external": true }
+            ] }
+            """);
+            var path = Path.Combine(dir, "extern", "_JSON.d.tbsl");
+            File.WriteAllText(path, decl);
+            var uri = new Uri(path);
+
+            var h = new LspTestHarness(uri: uri);
+            var doc = h.Open(decl, moduleName: "_JSON");
+            var project = h.Loader.GetProject(uri);
+
+            var lint = h.Cache.GetLintDiagnostics(uri, doc, project);
+
+            Assert.DoesNotContain(lint, d =>
+                d.Code == LintRuleCodes.MissingReturn ||
+                d.Code == LintRuleCodes.MissingReturnValue);
+            Assert.Contains(lint, d => d.Code == LintRuleCodes.MissingBsldoc);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
 }

@@ -250,9 +250,9 @@ public class ReturnFlowTests
 
         Б: Число = А(Истина);
         """, strict: true, lint: false);
-        // Имена типов в диагностиках печатаются как в системе типов (Number/Undefined).
+        // Имена типов в диагностиках — как в исходнике (Число/Неопределено).
         Assert.Contains(diags, d =>
-            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Number | Undefined"));
+            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Число | Неопределено"));
     }
 
     [Fact]

@@ -16,7 +16,7 @@ public class Semantic_MetadataLoaderTests
             </Type>
             """);
         var t = MetadataTypeMapper.MapTypeElement(xml.Root);
-        Assert.Equal("String", t.ToString());
+        Assert.Equal("Строка", t.ToString());
     }
 
     [Fact]

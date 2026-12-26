@@ -17,6 +17,15 @@ public sealed record UnionType : Type
 {
     public IReadOnlyList<Type> Alternatives { get; }
 
+    /// <summary>
+    /// Имя union-алиаса (<c>Псевдоним Статус = …</c>), через которое тип попал в
+    /// код: <c>Статус</c> вместо развёрнутого списка альтернатив. Только для
+    /// показа (диагностики, подсказки) — <b>не</b> влияет на идентичность типа:
+    /// <see cref="Equals(UnionType?)"/> и <see cref="GetHashCode"/> сравнивают
+    /// только альтернативы. <c>null</c> — алиаса нет.
+    /// </summary>
+    public string? AliasName { get; init; }
+
     public UnionType(IReadOnlyList<Type> alternatives)
     {
         var flat = new List<Type>(alternatives.Count);
@@ -66,5 +75,11 @@ public sealed record UnionType : Type
         return h;
     }
 
-    public override string ToString() => string.Join(" | ", Alternatives);
+    /// <summary>
+    /// Текст для диагностик и подсказок: если union пришёл через алиас
+    /// (<see cref="AliasName"/>) — печатается имя алиаса, иначе развёрнутый
+    /// список альтернатив. Канонический текст (имя производного Record'а) —
+    /// <see cref="TypeText.Format"/>, он всегда разворачивает альтернативы.
+    /// </summary>
+    public override string ToString() => AliasName ?? string.Join(" | ", Alternatives);
 }

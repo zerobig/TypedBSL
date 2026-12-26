@@ -20,7 +20,22 @@ public enum PrimitiveKind { Number, String, Boolean, Date, Undefined, Null }
 
 public sealed record PrimitiveType(PrimitiveKind Kind) : Type
 {
-    public override string ToString() => Kind.ToString();
+    /// <summary>
+    /// Имена — как в исходнике TypedBSL (<c>Число</c>, а не <c>Number</c>):
+    /// <see cref="object.ToString"/> попадает в диагностики, а сообщения
+    /// компилятора должны читаться на языке кода. Совпадает с
+    /// <see cref="TypeText.Format"/> (там же — Records и структуры).
+    /// </summary>
+    public override string ToString() => Kind switch
+    {
+        PrimitiveKind.Number => "Число",
+        PrimitiveKind.String => "Строка",
+        PrimitiveKind.Boolean => "Булево",
+        PrimitiveKind.Date => "Дата",
+        PrimitiveKind.Undefined => "Неопределено",
+        PrimitiveKind.Null => "Null",
+        _ => Kind.ToString(),
+    };
 }
 
 public sealed record FunctionType(
@@ -37,7 +52,11 @@ public sealed record NamedType(string QualifiedName) : Type
 
 public sealed record UnknownType : Type
 {
-    public override string ToString() => "?";
+    /// <summary>
+    /// «Любое» — как в аннотации и в подсказках (<see cref="TypeText.Format"/>):
+    /// неразрешённый тип в диагностике не должен выглядеть как «?».
+    /// </summary>
+    public override string ToString() => "Любое";
 }
 
 public static class TypeConversion

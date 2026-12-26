@@ -272,11 +272,10 @@ public class ProjectPipelineTests
 
         var result = new ProjectPipeline().Run(p.ManifestPath, isStrict: true);
         var diag = Assert.Single(result.Diagnostics);
-        // Диагностика — на английских именах примитивов (`Undefined`), как и
-        // весь остальной текст ошибок; `ToString` производного Record'а —
-        // только каноническое имя.
+        // Диагностика печатает типы как в исходнике (`Неопределено`); `ToString`
+        // производного Record'а — только каноническое имя.
         Assert.Contains(
-            "Расширить<УправлениеКонтактнойИнформацией.ДанныеОСтране, {УчастникЕАЭС: Булево}> | Undefined",
+            "Расширить<УправлениеКонтактнойИнформацией.ДанныеОСтране, {УчастникЕАЭС: Булево}> | Неопределено",
             diag.Message);
         Assert.DoesNotContain("Наименование", diag.Message);   // поля базы не дублируются
     }
@@ -814,5 +813,84 @@ public class ProjectPipelineTests
 
         Assert.True(result.HasErrors);
         Assert.Contains("Имя модуля 'A' уже занято", string.Join("; ", result.Diagnostics));
+    }
+
+    [Fact]
+    public void Module_Diagnostics_Carry_Source_File()
+    {
+        // В проекте модулей много: диагностика должна знать свой файл
+        // (относительно каталога манифеста), иначе CLI не подскажет, где искать.
+        using var p = new TempProject("""
+        { "version": 1, "modules": [
+            { "file": "A.tbsl", "name": "A", "kind": "server-common" },
+            { "file": "sub/B.tbsl", "name": "B", "kind": "server-common" }
+        ] }
+        """);
+        p.Write("A.tbsl", """
+        Функция Удвоить(X: Число): Число Экспорт
+            Возврат X * 2;
+        КонецФункции
+        """);
+        p.Write("sub/B.tbsl", """
+        Функция Сломано(): Число Экспорт
+            Возврат "строка";
+        КонецФункции
+        """);
+
+        // strict: присваивание строки в Число — ошибка (в нестрогом режиме — предупреждение).
+        var result = new ProjectPipeline().Run(p.ManifestPath, isStrict: true);
+
+        Assert.True(result.HasErrors);
+        var error = result.Diagnostics.First(d => d.Severity == DiagnosticSeverity.Error);
+        Assert.Equal("sub/B.tbsl", error.File);
+    }
+
+    [Fact]
+    public void Lint_On_Declaration_Runs_Signature_Rules_Only()
+    {
+        // `.d.tbsl` — только объявления: тел нет, поэтому правила про тела
+        // («объявляет возврат, но в теле нет 'Возврат'») к нему не применяются,
+        // а правила уровня сигнатур и bsldoc — применяются.
+        using var p = new TempProject("""
+        { "version": 1, "modules": [
+            { "file": "extern/Модуль.d.tbsl", "name": "Модуль", "external": true }
+        ] }
+        """);
+        p.Write("extern/Модуль.d.tbsl", """
+        Функция БезАннотации(Х: Число) Экспорт
+        КонецФункции
+
+        Функция САннотацией(Х: Число): Число Экспорт
+        КонецФункции
+        """);
+
+        var result = new ProjectPipeline().Run(p.ManifestPath, lint: true);
+
+        var diags = result.Diagnostics
+            .Where(d => d.Code is not null)
+            .Select(d => d.Code!)
+            .ToList();
+        Assert.Contains(LintRuleCodes.MissingReturnAnnotation, diags);
+        Assert.Contains(LintRuleCodes.MissingBsldoc, diags);
+        Assert.DoesNotContain(LintRuleCodes.MissingReturn, diags);
+    }
+
+    [Fact]
+    public void External_Declaration_Is_Not_Linted_Without_Lint_Flag()
+    {
+        using var p = new TempProject("""
+        { "version": 1, "modules": [
+            { "file": "extern/Модуль.d.tbsl", "name": "Модуль", "external": true }
+        ] }
+        """);
+        p.Write("extern/Модуль.d.tbsl", """
+        Функция САннотацией(Х: Число): Число Экспорт
+        КонецФункции
+        """);
+
+        var result = new ProjectPipeline().Run(p.ManifestPath);
+
+        Assert.False(result.HasErrors);
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code == LintRuleCodes.MissingBsldoc);
     }
 }

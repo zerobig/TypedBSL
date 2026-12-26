@@ -92,8 +92,7 @@ public static class TestCommand
         TestProjectRun run, ParsedArgs args, TextWriter stdout, TextWriter stderr)
     {
         foreach (var d in run.Diagnostics)
-            stderr.WriteLine(
-                $"{CliFormat.SeverityText(d.Severity)} ({d.Span.Line}:{d.Span.Column}): {d.Message}");
+            stderr.WriteLine(CliFormat.DiagnosticLine(d));
 
         if (run.Status == TestProjectRunStatus.RunError)
         {

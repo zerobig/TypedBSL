@@ -59,7 +59,7 @@ public class TupleTests
         """);
         var diag = Assert.Single(diags);
         Assert.Contains("Элемент кортежа 2", diag.Message);
-        Assert.Contains("String", diag.Message);
+        Assert.Contains("Строка", diag.Message);
     }
 
     [Fact]
@@ -123,7 +123,7 @@ public class TupleTests
             Возврат К[1];
         КонецФункции
         """);
-        Assert.Contains(diags, d => d.Message.Contains("String") && d.Message.Contains("Number"));
+        Assert.Contains(diags, d => d.Message.Contains("Строка") && d.Message.Contains("Число"));
     }
 
     [Fact]

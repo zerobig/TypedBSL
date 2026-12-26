@@ -640,6 +640,14 @@ public sealed partial class SemanticAnalyzer
             return Type.Unknown;
         }
 
+        // Narrowing пути: `X.Поле` (или `X.Поле.Поле2`) сужено guard'ом в текущем
+        // scope (`X.Поле <> Неопределено`, `ЭтоТипЗнч(X.Поле, T)`,
+        // `ТипЗнч(X.Поле) = Тип("…")`). Берём суженный тип как есть: исходный
+        // тип пути (часто union) только помешал бы проверке существования члена.
+        if (PathText(m) is { } narrowedPath
+            && scope.Lookup(narrowedPath)?.Type is { } narrowedType)
+            return narrowedType;
+
         var target = TypeOf(m.Target, scope);
 
         // P2-8: колонка строки таблицы значений, известная из
@@ -717,7 +725,7 @@ public sealed partial class SemanticAnalyzer
         if (target is RecordType rt)
         {
             var field = rt.GetField(m.Member);
-            if (field is not null) return ApplyFieldNarrowing(field.Type, m, scope);
+            if (field is not null) return field.Type;
 
             var msg = $"Record '{rt.Name}' не имеет поля '{m.Member}'.";
             if (_strict) Error(MemberSpan(m), msg);
@@ -731,7 +739,7 @@ public sealed partial class SemanticAnalyzer
         if (target is PlatformType pt)
         {
             var field = pt.GetField(m.Member);
-            if (field is not null) return ApplyFieldNarrowing(field.Type, m, scope);
+            if (field is not null) return field.Type;
 
             if (pt.HasUnknownFields) return Type.Unknown;
 
@@ -803,20 +811,6 @@ public sealed partial class SemanticAnalyzer
     {
         var start = m.Span.EndColumn - m.Member.Length;
         return new SourceSpan(m.Span.EndLine, start, m.Span.EndLine, m.Span.EndColumn);
-    }
-
-    /// <summary>
-    /// Narrowing поля: если scope содержит сужение пути <c>X.Поле</c> (после
-    /// <c>X.Поле &lt;&gt; Неопределено</c>), возвращает суженный тип вместо исходного.
-    /// </summary>
-    private static Type ApplyFieldNarrowing(Type fieldType, MemberAccessExprAst m, Scope scope)
-    {
-        if (m.Target is IdentifierExprAst id)
-        {
-            var narrowed = scope.Lookup($"{id.Name}.{m.Member}")?.Type;
-            if (narrowed is not null) return narrowed;
-        }
-        return fieldType;
     }
 
     /// <summary>
@@ -1463,6 +1457,17 @@ public sealed partial class SemanticAnalyzer
                                         "ЭтоТипЗнч проверяет конкретный Record — перечислите " +
                                         "альтернативы алиаса через 'Или' " +
                                         "(ЭтоТипЗнч(X, A) Или ЭтоТипЗнч(X, B)).");
+                                // Платформенный тип (в том числе примитив) — не Record:
+                                // у него нет маркера __typedbsl_type, поэтому ЭтоТипЗнч
+                                // для него бессмыслен. Подсказываем рабочую форму.
+                                else if (TypeConversion.FromName(id.Name) is PrimitiveType
+                                    || PlatformTypeRegistry.TryGet(id.Name, out _))
+                                    Error(id.Span,
+                                        $"Аргумент 2: '{id.Name}' — платформенный тип, а не Record. " +
+                                        "ЭтоТипЗнч проверяет только Record'ы (по маркеру типа " +
+                                        "в структуре). Для платформенных типов используйте " +
+                                        $"ТипЗнч(X) = Тип(\"{id.Name}\") — такую проверку " +
+                                        "компилятор понимает как сужение (narrowing).");
                                 else
                                     Error(id.Span,
                                         $"Аргумент 2: неизвестное имя '{id.Name}'. " +
@@ -1489,8 +1494,19 @@ public sealed partial class SemanticAnalyzer
                             // Не имя Record'а — проверяем как выражение строкового типа
                             var argType = TypeOf(nameArg, scope, Type.String);
                             if (!TypeCompat.IsCompatible(Type.String, argType))
+                            {
+                                // Частая ошибка: `ЭтоТипЗнч(X, Тип("Массив"))` — во второй
+                                // аргумент передают объект Тип. Указываем рабочую форму.
+                                var hint = nameArg is CallExprAst
+                                    { Target: IdentifierExprAst { Name: "Тип" or "Type" } }
+                                    ? " Второй аргумент — имя Record'а; для платформенных " +
+                                      "типов пишите 'ТипЗнч(X) = Тип(\"Массив\")' " +
+                                      "(такую проверку компилятор понимает как сужение)."
+                                    : "";
                                 TypeErrorOrWarn(nameArg.Span,
-                                    $"Аргумент 2: ожидается 'Строка' или имя Record'а, получено '{argType}'.");
+                                    $"Аргумент 2: ожидается 'Строка' или имя Record'а, " +
+                                    $"получено '{argType}'.{hint}");
+                            }
                         }
                     }
 

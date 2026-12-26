@@ -102,6 +102,8 @@ public sealed class CompilationPipeline
 
     /// <param name="timings">P3-19: куда складывать замеры времени по проходам.
     /// <c>null</c> — не мерить (обычный путь).</param>
+    /// <param name="declarationsOnly">модуль — только объявления (<c>.d.tbsl</c>):
+    /// lint применяет правила уровня сигнатур и bsldoc, но не правила про тела.</param>
     public PipelineResult Run(
         ModuleAst module,
         bool isStrict = false,
@@ -109,10 +111,11 @@ public sealed class CompilationPipeline
         string? sourceText = null,
         ProjectContext? project = null,
         string? dispatcherModuleName = null,
-        PipelineTimings? timings = null)
+        PipelineTimings? timings = null,
+        bool declarationsOnly = false)
     {
         var ctx = new PassContext(
-            isStrict, moduleKind, sourceText, project, dispatcherModuleName);
+            isStrict, moduleKind, sourceText, project, dispatcherModuleName, declarationsOnly);
         var allDiagnostics = new List<Diagnostic>();
         var current = module;
 

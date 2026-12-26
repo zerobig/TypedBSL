@@ -145,7 +145,7 @@ public class GenericRecordTests
         var diag = Assert.Single(errors);
         // R7: значение — литерал `"строка"`, он и печатается в диагностике.
         Assert.Contains("Нельзя присвоить '\"строка\"' в поле 'First'", diag.Message);
-        Assert.Contains("'Number'", diag.Message);
+        Assert.Contains("'Число'", diag.Message);
     }
 
     [Fact]
@@ -234,7 +234,7 @@ public class GenericRecordTests
         КонецПроцедуры
         """);
         var diag = Assert.Single(errors);
-        Assert.Contains("не удовлетворяет ограничению 'Number'", diag.Message);
+        Assert.Contains("не удовлетворяет ограничению 'Число'", diag.Message);
     }
 
     [Fact]
@@ -513,7 +513,7 @@ public class GenericRecordTests
         КонецПроцедуры
         """);
         var diag = Assert.Single(errors);
-        Assert.Contains("Number", diag.Message);
+        Assert.Contains("Число", diag.Message);
         Assert.DoesNotContain("'R'", diag.Message);
     }
 

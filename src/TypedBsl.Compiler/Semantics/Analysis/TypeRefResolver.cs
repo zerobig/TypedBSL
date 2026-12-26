@@ -272,7 +272,9 @@ public sealed class TypeRefResolver
             if (argsRef.Count > 0)
                 _report(named.Span,
                     $"Алиас типа '{name}' не имеет параметров типа: передано {argsRef.Count}.");
-            return alias.Body;
+            // Имя алиаса — только для показа (`Статус` вместо «A | B»):
+            // идентичность union'а та же (сравниваются альтернативы).
+            return alias.Named(alias.Body);
         }
 
         var parameters = alias.TypeParams!;
@@ -298,7 +300,7 @@ public sealed class TypeRefResolver
             }
         }
 
-        return alias.Instantiate(args) ?? Type.Unknown;
+        return alias.Named(alias.Instantiate(args) ?? Type.Unknown, args);
     }
 
     private Type ResolveFallback(

@@ -259,7 +259,7 @@ public class RecordRuntimeTests
         """);
         Assert.Contains(diags, d =>
             d.Severity == DiagnosticSeverity.Error
-            && d.Message.Contains("Нельзя присвоить 'String' в поле 'Y' типа 'Number'"));
+            && d.Message.Contains("Нельзя присвоить 'Строка' в поле 'Y' типа 'Число'"));
     }
 
     [Fact]

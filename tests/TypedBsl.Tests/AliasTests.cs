@@ -220,7 +220,9 @@ public class AliasTests
         КонецПроцедуры
         """);
         var diag = Assert.Single(errors);
-        Assert.Contains("Number | Undefined", diag.Message);
+        // Диагностика говорит именем алиаса: `X<Число>`, а не `Число | Неопределено`.
+        Assert.Contains("'X<Число>'", diag.Message);
+        Assert.DoesNotContain("Неопределено", diag.Message);
     }
 
     [Fact]
@@ -273,7 +275,7 @@ public class AliasTests
         КонецПроцедуры
         """);
         var diag = Assert.Single(errors);
-        Assert.Contains("не удовлетворяет ограничению 'Number'", diag.Message);
+        Assert.Contains("не удовлетворяет ограничению 'Число'", diag.Message);
         Assert.Contains("параметра 'T'", diag.Message);
     }
 
@@ -370,6 +372,77 @@ public class AliasTests
         """);
         var diag = Assert.Single(errors);
         Assert.Contains("алиас типа, а не Record", diag.Message);
+    }
+
+    [Fact]
+    public void Alias_Name_Is_Shown_In_Union_Diagnostics()
+    {
+        // Доступ к полю на несуженном union'е печатает имя алиаса (`Схема`),
+        // а не развёрнутый список альтернатив: код написан через алиас, и
+        // диагностика должна говорить на его языке. Идентичность union'а при
+        // этом не меняется (сравниваются альтернативы).
+        var errors = Errors("""
+        Рекорд A(X: Число) КонецРекорда
+        Рекорд B(Y: Число) КонецРекорда
+        Псевдоним Схема = A | B;
+
+        Функция Тест(С: Схема): Число
+            Возврат С.X;
+        КонецФункции
+        """);
+        var diag = Assert.Single(errors);
+        Assert.Contains("на union-типе 'Схема'", diag.Message);
+        Assert.DoesNotContain("A{X: Число}", diag.Message);
+    }
+
+    [Fact]
+    public void Generic_Alias_Name_Is_Shown_With_Type_Args()
+    {
+        var errors = Errors("""
+        Псевдоним X<T> = T | Неопределено;
+
+        Функция Тест(З: X<Число>): Число
+            Возврат З.НетТакогоПоля;
+        КонецФункции
+        """);
+        var diag = Assert.Single(errors);
+        Assert.Contains("X<Число>", diag.Message);
+    }
+
+    [Fact]
+    public void EtoTipZnch_By_PlatformType_Is_Error_With_Hint()
+    {
+        // Второй аргумент — платформенный тип (`Массив`), а не Record: маркера
+        // `__typedbsl_type` у него нет. В диагностике — рабочая форма проверки.
+        var errors = Errors("""
+        Функция Тест(З: Любое): Число
+            Если ЭтоТипЗнч(З, Массив) Тогда
+                Возврат 1;
+            КонецЕсли;
+            Возврат 0;
+        КонецФункции
+        """);
+        var diag = Assert.Single(errors);
+        Assert.Contains("'Массив' — платформенный тип, а не Record", diag.Message);
+        Assert.Contains("ТипЗнч(X) = Тип(\"Массив\")", diag.Message);
+    }
+
+    [Fact]
+    public void EtoTipZnch_With_Type_Object_Is_Error_With_Hint()
+    {
+        // `ЭтоТипЗнч(З, Тип("Массив"))` — во втором аргументе объект Тип,
+        // а не имя Record'а. Диагностика подсказывает `ТипЗнч(З) = Тип(...)`.
+        var errors = Errors("""
+        Функция Тест(З: Любое): Число
+            Если ЭтоТипЗнч(З, Тип("Массив")) Тогда
+                Возврат 1;
+            КонецЕсли;
+            Возврат 0;
+        КонецФункции
+        """);
+        var diag = Assert.Single(errors);
+        Assert.Contains("Аргумент 2", diag.Message);
+        Assert.Contains("ТипЗнч(X) = Тип(\"Массив\")", diag.Message);
     }
 
     [Fact]

@@ -69,7 +69,7 @@ public class LiteralTypeTests
         КонецФункции
         """));
         Assert.Contains("\"pickup\" | \"delivery\"", diag.Message);
-        Assert.Contains("'String'", diag.Message);
+        Assert.Contains("'Строка'", diag.Message);
     }
 
     [Fact]

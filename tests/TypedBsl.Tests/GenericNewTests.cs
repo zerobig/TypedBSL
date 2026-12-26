@@ -68,7 +68,7 @@ public class GenericNewTests
         """);
         var diag = Assert.Single(diags);
         Assert.Equal(DiagnosticSeverity.Error, diag.Severity);
-        Assert.Contains("Нельзя присвоить 'String' в 'Number'", diag.Message);
+        Assert.Contains("Нельзя присвоить 'Строка' в 'Число'", diag.Message);
     }
 
     [Fact]
@@ -209,7 +209,7 @@ public class GenericNewTests
         Assert.Equal(DiagnosticSeverity.Error, diag.Severity);
         // R7: фактический тип аргумента — литеральный (`"строка"`), а не Строка.
         Assert.Contains("\"строка\"", diag.Message);
-        Assert.Contains("'Number'", diag.Message);
+        Assert.Contains("'Число'", diag.Message);
     }
 
     [Fact]
@@ -238,7 +238,7 @@ public class GenericNewTests
         Assert.Equal(DiagnosticSeverity.Error, diag.Severity);
         // R7: фактический тип аргумента — литеральный (`"строка"`), а не Строка.
         Assert.Contains("\"строка\"", diag.Message);
-        Assert.Contains("'Number'", diag.Message);
+        Assert.Contains("'Число'", diag.Message);
     }
 
     // ───────────── Диагностика параметров типа ─────────────

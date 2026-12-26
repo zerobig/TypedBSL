@@ -102,8 +102,15 @@ public sealed class LoadProjectPass : IProjectPass
         foreach (var entry in manifest.Modules)
             context.RegisterModuleName(entry.Name ?? string.Empty);
 
-        foreach (var entry in manifest.Modules)
+        // Записи нумеруются с 1 — как в списке "modules" манифеста: номер
+        // попадает в сообщение о дубле имени, чтобы было видно, какие записи
+        // списка конфликтуют, не сверяя файлы глазами.
+        var firstIndexByName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        for (var index = 0; index < manifest.Modules.Count; index++)
         {
+            var entry = manifest.Modules[index];
+            var position = index + 1;
             if (string.IsNullOrEmpty(entry.File))
             {
                 diagnostics.Add(Error("Элемент манифеста с пустым 'file'."));
@@ -168,6 +175,10 @@ public sealed class LoadProjectPass : IProjectPass
                 continue;
             }
 
+            // Первая запись манифеста с таким именем — её номер попадёт в
+            // сообщение о дубле, даже если сама запись дальше не загрузится.
+            firstIndexByName.TryAdd(name, position);
+
             ModuleKind kind;
             if (entry.Kind is not null)
             {
@@ -183,11 +194,13 @@ public sealed class LoadProjectPass : IProjectPass
                 kind = cc.ModuleKind ?? ModuleKind.Server;
             }
 
-            if (context.ByName.TryGetValue(name, out var existing))
+            if (context.ByName.ContainsKey(name))
             {
+                var first = firstIndexByName.TryGetValue(name, out var i) ? i : 0;
+                var firstFile = first > 0 ? manifest.Modules[first - 1].File : "?";
                 diagnostics.Add(Error(
-                    $"Дублирующееся имя модуля '{name}' (файлы: " +
-                    $"{existing.FilePath} и {entry.File})."));
+                    $"Дублирующееся имя модуля '{name}': записи манифеста " +
+                    $"№{first} ('{firstFile}') и №{position} ('{entry.File}')."));
                 continue;
             }
 

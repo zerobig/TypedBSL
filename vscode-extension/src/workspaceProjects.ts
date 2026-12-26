@@ -68,3 +68,14 @@ export function isInsideFolder(child: string, parent: string): boolean {
     const relative = path.relative(path.resolve(parent), path.resolve(child));
     return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
 }
+
+/// Совпадение путей файлов/каталогов: нормализация + регистр (Windows).
+/// Сервер присылает абсолютные пути манифестов (`typedbsl/tests/*`), а
+/// расширение ищет их же среди найденных в окне.
+export function samePath(a: string, b: string): boolean {
+    const left = path.resolve(a);
+    const right = path.resolve(b);
+    return process.platform === 'win32'
+        ? left.toLowerCase() === right.toLowerCase()
+        : left === right;
+}

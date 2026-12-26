@@ -63,6 +63,10 @@
       {
         "command": "typedbsl.runTest",
         "title": "TypedBSL: запустить кейс"
+      },
+      {
+        "command": "typedbsl.initProject",
+        "title": "TypedBSL: инициализировать проект (typedbsl.json)"
       }
     ],
     "menus": {
@@ -95,6 +99,12 @@
           ".tbsl"
         ],
         "configuration": "./language-configuration.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "typedbsl",
+        "path": "./snippets/typedbsl.json"
       }
     ],
     "grammars": [

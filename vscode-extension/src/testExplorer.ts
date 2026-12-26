@@ -1,6 +1,7 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { LanguageClient } from 'vscode-languageclient/node';
+import { samePath } from './workspaceProjects';
 
 // Test Explorer: дерево тестов TypedBSL в панели Testing.
 //
@@ -302,15 +303,6 @@ export function registerTestExplorer(
             suiteItem.children.forEach((child) => cases.push(child));
         });
         return cases;
-    }
-
-    /// Совпадение путей манифеста: нормализация + регистр (Windows).
-    function samePath(a: string, b: string): boolean {
-        const left = path.resolve(a);
-        const right = path.resolve(b);
-        return process.platform === 'win32'
-            ? left.toLowerCase() === right.toLowerCase()
-            : left === right;
     }
 
     /// Элементы дерева для запроса прогона: кейс, кейсы набора или все

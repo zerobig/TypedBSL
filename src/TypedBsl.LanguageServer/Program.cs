@@ -79,7 +79,8 @@ var server = await LanguageServer.From(options =>
         .WithHandler<CodeActionsHandler>()
         // Test Explorer VS Code: кастомные запросы typedbsl/tests/list и /run.
         .WithHandler<TestsListHandler>()
-        .WithHandler<TestsRunHandler>();
+        .WithHandler<TestsRunHandler>()
+        .WithHandler<ProjectInitHandler>();
 });
 
 await server.WaitForExit;

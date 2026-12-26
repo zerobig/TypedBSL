@@ -14,6 +14,7 @@ import {
     parseSignature,
 } from './bsldocTemplate';
 import { registerProblemBadges } from './problemBadges';
+import { registerProjectInit } from './projectInit';
 import { registerTestExplorer } from './testExplorer';
 import { findProjectManifests, isInsideFolder } from './workspaceProjects';
 
@@ -223,6 +224,10 @@ export function activate(context: vscode.ExtensionContext): void {
     // Бейджи проблем в Explorer и счётчик в статус-баре: считаются по
     // диагностикам LSP (`source = "typedbsl"`), уже известным VS Code.
     registerProblemBadges(context);
+
+    // Команда «TypedBSL: инициализировать проект»: `typedbsl.json` в выбранном
+    // каталоге — скан делает сервер (тот же ProjectInitializer, что у `--init`).
+    registerProjectInit(context, () => client);
 
     // Не await: activate() не может быть async. LanguageClient сам
     // делает handshake, hover/completion ждут готовности.

@@ -260,10 +260,14 @@ public sealed class LspTestHarness
             .ToList();
     }
 
-    public async Task<CodeLensContainer?> CodeLensAsync()
+    /// <param name="uri">
+    /// Документ, для которого запрашиваются CodeLens; по умолчанию — <see cref="Uri"/>
+    /// (проектные тесты передают URI файла в каталоге манифеста).
+    /// </param>
+    public async Task<CodeLensContainer?> CodeLensAsync(Uri? uri = null)
         => await CodeLens.Handle(new CodeLensParams
         {
-            TextDocument = new TextDocumentIdentifier { Uri = DocumentUri },
+            TextDocument = new TextDocumentIdentifier { Uri = DocumentUri.From(uri ?? Uri) },
         }, CancellationToken.None);
 }
 

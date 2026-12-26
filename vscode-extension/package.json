@@ -59,12 +59,20 @@
       {
         "command": "typedbsl.insertBsldoc",
         "title": "TypedBSL: вставить шаблон bsldoc"
+      },
+      {
+        "command": "typedbsl.runTest",
+        "title": "TypedBSL: запустить кейс"
       }
     ],
     "menus": {
       "commandPalette": [
         {
           "command": "typedbsl.showReferences",
+          "when": "false"
+        },
+        {
+          "command": "typedbsl.runTest",
           "when": "false"
         }
       ],

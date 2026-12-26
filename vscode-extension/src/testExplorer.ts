@@ -67,10 +67,12 @@ export interface TestsRunResult {
     diagnostics: TestRunDiagnosticDto[];
 }
 
-/// Контроллер Test Explorer и функция обновления дерева.
+/// Контроллер Test Explorer, обновление дерева и прогон извне дерева.
 export interface TestExplorer {
     controller: vscode.TestController;
     refresh(): Promise<void>;
+    /// Прогон по запросу извне дерева (CodeLens «▷ Запустить кейс/набор»).
+    runTests(params: TestsRunParams): Promise<void>;
 }
 
 /// Регистрирует контроллер `typedbsl` в панели Testing. `getClient` — доступ к
@@ -302,6 +304,62 @@ export function registerTestExplorer(
         return cases;
     }
 
+    /// Совпадение путей манифеста: нормализация + регистр (Windows).
+    function samePath(a: string, b: string): boolean {
+        const left = path.resolve(a);
+        const right = path.resolve(b);
+        return process.platform === 'win32'
+            ? left.toLowerCase() === right.toLowerCase()
+            : left === right;
+    }
+
+    /// Элементы дерева для запроса прогона: кейс, кейсы набора или все
+    /// наборы проекта (по манифесту и, если задано, имени набора).
+    function findRunItems(params: TestsRunParams): vscode.TestItem[] {
+        const items: vscode.TestItem[] = [];
+        for (const [id, meta] of suiteMeta) {
+            if (!samePath(meta.manifest, params.manifest)) continue;
+            if (params.suite && meta.suite.name !== params.suite) continue;
+            if (params.case) {
+                const item = caseItems.get(`${id}|${params.case}`);
+                if (item) items.push(item);
+                continue;
+            }
+            const suiteItem = controller.items.get(id);
+            if (suiteItem) items.push(...collectCases(suiteItem));
+        }
+        return items;
+    }
+
+    /// Прогон по запросу извне дерева (CodeLens «▷ Запустить кейс/набор»):
+    /// тот же `typedbsl/tests/run`, результат раскрашивается в Test Explorer,
+    /// поэтому кейсы видны и в дереве Testing, и в редакторе.
+    async function runTests(params: TestsRunParams): Promise<void> {
+        const client = getClient();
+        if (!client) return;
+
+        let items = findRunItems(params);
+        if (items.length === 0) {
+            // Дерево могло отстать (файл только что сохранён) — перечитываем.
+            await refresh();
+            items = findRunItems(params);
+        }
+        if (items.length === 0) {
+            vscode.window.showWarningMessage(
+                `TypedBSL: набор «${params.suite ?? params.manifest}» не найден — обновите список проектов окна.`);
+            return;
+        }
+
+        const cts = new vscode.CancellationTokenSource();
+        const run = controller.createTestRun(new vscode.TestRunRequest(items));
+        try {
+            await runOnce(client, run, params, items, cts.token);
+        } finally {
+            run.end();
+            cts.dispose();
+        }
+    }
+
     // Список тестов меняется вместе с исходниками наборов и манифестами.
     context.subscriptions.push(
         vscode.workspace.onDidSaveTextDocument((document) => {
@@ -319,6 +377,6 @@ export function registerTestExplorer(
         vscode.workspace.onDidChangeWorkspaceFolders(() => void refresh()),
     );
 
-    return { controller, refresh };
+    return { controller, refresh, runTests };
 }
 

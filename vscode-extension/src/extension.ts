@@ -207,6 +207,18 @@ export function activate(context: vscode.ExtensionContext): void {
     // тем же конвейером, что и `typedbsl test`.
     const testExplorer = registerTestExplorer(context, () => client, manifestWatcher);
 
+    // CodeLens «▷ Запустить кейс/набор» (server → Command `typedbsl.runTest`):
+    // аргументы приходят от сервера — uri документа, путь к typedbsl.json, имя
+    // набора и имя кейса (null — весь набор); прогон и раскраска результата —
+    // через Test Explorer.
+    context.subscriptions.push(
+        vscode.commands.registerCommand(
+            'typedbsl.runTest',
+            (manifest: string, suite: string, testCase?: string | null) =>
+                testExplorer.runTests({ manifest, suite, case: testCase ?? undefined })
+        )
+    );
+
     // Не await: activate() не может быть async. LanguageClient сам
     // делает handshake, hover/completion ждут готовности.
     void client.start().then(() => testExplorer.refresh());

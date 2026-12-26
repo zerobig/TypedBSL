@@ -1,8 +1,14 @@
 ﻿using Newtonsoft.Json.Linq;
+using OmniSharp.Extensions.LanguageServer.Protocol;
 using OmniSharp.Extensions.LanguageServer.Protocol.Client.Capabilities;
 using OmniSharp.Extensions.LanguageServer.Protocol.Document;
 using OmniSharp.Extensions.LanguageServer.Protocol.Models;
+using TypedBsl.Compiler.Ast;
+using TypedBsl.Compiler.Compilation;
+using TypedBsl.Compiler.Compilation.Project;
 using TypedBsl.Compiler.Semantics.Query;
+using TypedBsl.Testing;
+using Range = OmniSharp.Extensions.LanguageServer.Protocol.Models.Range;
 
 namespace TypedBsl.LanguageServer;
 
@@ -17,6 +23,13 @@ public sealed class CodeLensHandler : CodeLensHandlerBase
 {
     /// <summary>Команда расширения VS Code (см. vscode-extension/src/extension.ts).</summary>
     public const string ShowReferencesCommand = "typedbsl.showReferences";
+
+    /// <summary>
+    /// Команда расширения VS Code: запуск кейса/набора тестов из CodeLens
+    /// (см. <c>vscode-extension/src/extension.ts</c>). Аргументы —
+    /// <c>(uri, manifest, suite, case)</c>; <c>case = null</c> — весь набор.
+    /// </summary>
+    public const string RunTestCommand = "typedbsl.runTest";
 
     private readonly DocumentStore _store;
     private readonly AnalysisCache _cache;
@@ -74,12 +87,65 @@ public sealed class CodeLensHandler : CodeLensHandlerBase
                 });
             }
 
+            lenses.AddRange(TestLenses(request.TextDocument.Uri, doc.Ast, uri));
+
             return Task.FromResult<CodeLensContainer?>(new CodeLensContainer(lenses));
         }
         catch
         {
             return Task.FromResult<CodeLensContainer?>(null);
         }
+    }
+
+    /// <summary>
+    /// CodeLens тестового модуля (<c>Тесты&lt;...&gt;</c>): «▷ Запустить набор» над
+    /// <c>Тесты.Набор(…)</c> и «▷ Запустить кейс» над <c>Тесты.Кейс(…)</c>. Клик
+    /// вызывает команду расширения <c>typedbsl.runTest</c> — тот же прогон, что из
+    /// Test Explorer (<c>typedbsl/tests/run</c>). Модуль без манифеста проекта
+    /// линз не получает: прогон идёт по проекту.
+    /// </summary>
+    private IEnumerable<CodeLens> TestLenses(DocumentUri documentUri, ModuleAst ast, Uri uri)
+    {
+        var project = _loader.GetProject(uri);
+        if (project is null) yield break;
+        var moduleName = _loader.GetModuleName(uri);
+        if (!TestDiscovery.IsSuiteModule(moduleName)) yield break;
+
+        var manifest = Path.GetFullPath(Path.Combine(project.ManifestDirectory, "typedbsl.json"));
+        // AST — из открытого документа: в проекте он мог устареть до didSave.
+        var module = new ModuleInfo(moduleName!, uri.LocalPath, ModuleKind.ServerCommon, ast);
+        foreach (var suite in TestDiscovery.FindSuites(module))
+        {
+            yield return TestLens(documentUri, manifest, suite.Span, "▷ Запустить набор", suite.Suite, null);
+            foreach (var testCase in suite.Cases)
+            {
+                yield return TestLens(
+                    documentUri, manifest, testCase.Span, "▷ Запустить кейс", suite.Suite, testCase.Case);
+            }
+        }
+    }
+
+    private static CodeLens TestLens(
+        DocumentUri documentUri, string manifest, SourceSpan span,
+        string title, string suite, string? testCase)
+    {
+        // Range — точка в начале вызова: CodeLens рассчитан на одну строку,
+        // а вызов Тесты.Кейс(…, () => …) занимает несколько.
+        var position = LspNavigation.ToPosition(span);
+        return new CodeLens
+        {
+            Range = new Range(position, position),
+            Command = new Command
+            {
+                Title = title,
+                Name = RunTestCommand,
+                Arguments = new JArray(
+                    documentUri.ToString(),
+                    manifest,
+                    suite,
+                    testCase is null ? JValue.CreateNull() : new JValue(testCase)),
+            },
+        };
     }
 
     /// <summary>Resolve: команда уже в initial-ответе.</summary>

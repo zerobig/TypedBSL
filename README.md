@@ -1361,7 +1361,7 @@ typedbsl test [--project <dir|typedbsl.json>] [--strict] [--lint] [--keep]
 ## Редактор (LSP / VS Code)
 
 Language Server умеет: hover (тип выражения), completion, signature help,
-folding, semantic tokens, diagnostics и **навигацию**:
+folding, semantic tokens, diagnostics, быстрые исправления и **навигацию**:
 
 | Команда | LSP-метод | Что делает |
 |---|---|---|
@@ -1377,6 +1377,7 @@ folding, semantic tokens, diagnostics и **навигацию**:
 | Расширить выделение (Shift+Alt+→) | `textDocument/selectionRange` | по AST |
 | Inlay hints | `textDocument/inlayHint` | поля в `Новый Рекорд(…)`; выведенный тип неявных переменных — по настройке `typedbsl.inlayHints.variableTypes` (по умолчанию выключено) |
 | CodeLens «N использований» | `textDocument/codeLens` | клик открывает врезку References |
+| Быстрые исправления (Ctrl+.) | `textDocument/codeAction` | `Kind = quickfix` на lint-диагностике: `Х = Х;`, лишний `Возврат;`, `ЭтотОбъект.М()`, `5 < Х`, `Флаг = Истина`, `?(…)`, сравнение с `Неопределено`, лишний параметр лямбды; плюс подавление `// typedbsl-lint-disable-next-line <правило>` для любого правила |
 | Панель Testing (Test Explorer) | `typedbsl/tests/list` / `typedbsl/tests/run` (кастомные) | наборы `Тесты<...>.tbsl` и их кейсы по AST; прогон — тот же `typedbsl test` (нужен `oscript`) |
 
 Inlay hints с типом неявной переменной (`X = 5` → `X: Число`) по умолчанию

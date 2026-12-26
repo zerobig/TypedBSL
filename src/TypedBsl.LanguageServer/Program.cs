@@ -75,6 +75,8 @@ var server = await LanguageServer.From(options =>
         .WithHandler<SelectionRangeHandler>()
         .WithHandler<InlayHintsHandler>()
         .WithHandler<CodeLensHandler>()
+        // Лампочка «Quick Fix» у lint-диагностик.
+        .WithHandler<CodeActionsHandler>()
         // Test Explorer VS Code: кастомные запросы typedbsl/tests/list и /run.
         .WithHandler<TestsListHandler>()
         .WithHandler<TestsRunHandler>();

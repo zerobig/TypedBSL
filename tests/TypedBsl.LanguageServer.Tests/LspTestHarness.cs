@@ -2,6 +2,7 @@
 using OmniSharp.Extensions.LanguageServer.Protocol.Models;
 using TypedBsl.LanguageServer;
 using TypedBsl.Compiler.Semantics.Types;
+using LspRange = OmniSharp.Extensions.LanguageServer.Protocol.Models.Range;
 using TypedBsl.Compiler.Semantics.Analysis;
 
 namespace TypedBsl.LanguageServer.Tests;
@@ -96,6 +97,7 @@ public sealed class LspTestHarness
     public SelectionRangeHandler SelectionRanges => new(Store);
     public InlayHintsHandler InlayHints => new(Store, Cache, Loader, Settings);
     public CodeLensHandler CodeLens => new(Store, Cache, Loader);
+    public CodeActionsHandler CodeActions => new(Store, Cache, Loader);
     public WorkspaceSymbolsHandler WorkspaceSymbols => new(Loader, Workspace);
 
     // ───────────── convenience ─────────────
@@ -235,6 +237,28 @@ public sealed class LspTestHarness
         {
             TextDocument = new TextDocumentIdentifier { Uri = DocumentUri },
         }, CancellationToken.None);
+
+    /// <summary>Quick fix'ы в точке (курсор без выделения).</summary>
+    public Task<IReadOnlyList<CodeAction>> CodeActionsAtAsync(int lspLine, int lspCol)
+        => CodeActionsInRangeAsync(
+            new LspRange(new Position(lspLine, lspCol), new Position(lspLine, lspCol)));
+
+    /// <summary>Quick fix'ы для выделенного диапазона (0-based, LSP).</summary>
+    public async Task<IReadOnlyList<CodeAction>> CodeActionsInRangeAsync(LspRange range)
+    {
+        var result = await CodeActions.Handle(new CodeActionParams
+        {
+            TextDocument = new TextDocumentIdentifier { Uri = DocumentUri },
+            Range = range,
+            Context = new CodeActionContext(),
+        }, CancellationToken.None);
+        if (result is null) return Array.Empty<CodeAction>();
+        return result
+            .Select(c => c.CodeAction)
+            .Where(a => a is not null)
+            .Select(a => a!)
+            .ToList();
+    }
 
     public async Task<CodeLensContainer?> CodeLensAsync()
         => await CodeLens.Handle(new CodeLensParams

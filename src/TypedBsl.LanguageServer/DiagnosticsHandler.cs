@@ -297,7 +297,7 @@ public sealed class DiagnosticsHandler : IDisposable
         });
     }
 
-    private static OmniSharp.Extensions.LanguageServer.Protocol.Models.Diagnostic ToProtocolDiagnostic(
+    internal static OmniSharp.Extensions.LanguageServer.Protocol.Models.Diagnostic ToProtocolDiagnostic(
         BslDiagnostic d, OmniSharp.Extensions.LanguageServer.Protocol.Models.Range range)
         => new()
         {

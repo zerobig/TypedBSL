@@ -111,6 +111,11 @@
       {
         "command": "typedbsl.openProjectNode",
         "title": "TypedBSL: открыть"
+      },
+      {
+        "command": "typedbsl.exportDeclaration",
+        "title": "TypedBSL: экспортировать .d.tbsl",
+        "icon": "$(export)"
       }
     ],
     "menus": {
@@ -159,6 +164,11 @@
           "command": "typedbsl.runNodeTests",
           "when": "view == typedbsl.project && viewItem =~ /^typedbsl(Project|Suite|Case)$/",
           "group": "1_run@2"
+        },
+        {
+          "command": "typedbsl.exportDeclaration",
+          "when": "view == typedbsl.project && viewItem == typedbslModule",
+          "group": "1_run@3"
         }
       ],
       "editor/context": [
@@ -171,6 +181,11 @@
           "command": "typedbsl.showGeneratedBsl",
           "when": "editorLangId == typedbsl",
           "group": "navigation@10"
+        },
+        {
+          "command": "typedbsl.exportDeclaration",
+          "when": "editorLangId == typedbsl",
+          "group": "navigation@11"
         }
       ]
     },

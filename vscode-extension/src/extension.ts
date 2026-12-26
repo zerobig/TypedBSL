@@ -14,6 +14,7 @@ import {
     parseSignature,
 } from './bsldocTemplate';
 import { registerBslPreview } from './bslPreview';
+import { registerDeclarationExport } from './declarationExport';
 import { registerProblemBadges } from './problemBadges';
 import { registerProjectInit } from './projectInit';
 import { registerProjectTree } from './projectTree';
@@ -234,6 +235,10 @@ export function activate(context: vscode.ExtensionContext): void {
     // «TypedBSL: показать сгенерированный BSL»: виртуальный документ рядом с
     // исходником (запрос typedbsl/compile — тот же pipeline, что у CLI).
     registerBslPreview(context, () => client);
+
+    // «TypedBSL: экспортировать `.d.tbsl`»: внешняя декларация модуля тем же
+    // генератором, что у `typedbsl --gen-extern` (запрос typedbsl/project/export).
+    registerDeclarationExport(context, () => client);
 
     // Панель «TypedBSL: Проект»: проекты окна → модули (с Records) и наборы
     // тестов; действия открывают файл, запускают тесты, показывают BSL.

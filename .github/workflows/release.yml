@@ -155,6 +155,49 @@ jobs:
           path: vscode-extension/typedbsl-${{ env.RELEASE_TAG }}-*.vsix
           if-no-files-found: error
 
+  # Публикация расширения в VS Code Marketplace. Отдельным job'ом от сборки:
+  # .vsix уже собраны и лежат артефактом, а без секрета VSCE_PAT (или в форке)
+  # релиз не должен падать — просто пропускаем публикацию с предупреждением.
+  # Пакеты публикуются как есть (--packagePath): платформенный таргет и
+  # пометка pre-release уже зашиты в .vsix на шаге упаковки.
+  publish-vscode-extension:
+    needs: [build-vscode-extension]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check VSCE_PAT secret
+        id: pat
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: |
+          if [ -z "$VSCE_PAT" ]; then
+            echo "::warning::Секрет VSCE_PAT не задан — расширение не публикуется в VS Code Marketplace."
+            echo "have=false" >> $GITHUB_OUTPUT
+          else
+            echo "have=true" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Download VSIX
+        if: steps.pat.outputs.have == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: typedbsl-vscode-extension
+          path: ./vsix
+
+      - name: Publish to VS Code Marketplace
+        if: steps.pat.outputs.have == 'true'
+        working-directory: vsix
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: |
+          set -euo pipefail
+          # Токен передаётся только через окружение: в аргументах команды он
+          # попал бы в лог шага.
+          for file in typedbsl-*.vsix; do
+            echo "Publishing $file"
+            npx --yes @vscode/vsce publish --packagePath "$file"
+          done
+
   create-release:
     needs: [build-cli, build-vscode-extension]
     runs-on: ubuntu-latest

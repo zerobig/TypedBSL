@@ -1,7 +1,7 @@
 {
   "name": "typedbsl",
   "displayName": "TypedBSL",
-  "description": "TypedBSL language support: hover, completion, diagnostics, navigation, outline, typedbsl.json schema",
+  "description": "TypedBSL language support: hover, completion, diagnostics, quick fixes, navigation, outline, typedbsl.json schema",
   "version": "0.4.3",
   "publisher": "typedbsl",
   "license": "MIT",

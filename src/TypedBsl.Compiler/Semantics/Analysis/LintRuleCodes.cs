@@ -67,6 +67,12 @@ public static class LintRuleCodes
     // в 1С без состояния), поэтому это Error, а не lint-предупреждение.
     public const string ModuleVarInCommonModule = "module-var-in-common-module";
 
+    // Правила 37–40 — SemanticAnalyzer.LintReliability.cs (P4-14j: надёжность)
+    public const string SwallowedException = "swallowed-exception";
+    public const string TooManyParams = "too-many-params";
+    public const string WriteOnlyRecordField = "write-only-record-field";
+    public const string RedundantExtend = "redundant-extend";
+
     /// <summary>Все известные коды (порядок — как в docs/lint-rules.md).</summary>
     public static readonly IReadOnlyList<string> All = new[]
     {
@@ -108,6 +114,10 @@ public static class LintRuleCodes
         BslApiFunctionValue,
         ExplicitAny,
         ModuleVarInCommonModule,
+        SwallowedException,
+        TooManyParams,
+        WriteOnlyRecordField,
+        RedundantExtend,
     };
 
     /// <summary>

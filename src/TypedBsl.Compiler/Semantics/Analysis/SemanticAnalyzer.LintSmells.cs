@@ -51,6 +51,7 @@ public sealed partial class SemanticAnalyzer
         CheckUselessReturn(f);
         CheckNestingDepth(f);
         CheckTooManyReturns(f);
+        CheckTooManyParams(f);
         // Аннотации сигнатуры в тело не входят — проверяем отдельно.
         foreach (var p in f.Params)
         {
@@ -121,6 +122,7 @@ public sealed partial class SemanticAnalyzer
 
             case TryStmtAst t:
                 CheckEmptyExcept(t);
+                CheckSwallowedException(t);
                 CheckEmptyBlock(t.TryBody, "Попытка", t.Span);
                 break;
 

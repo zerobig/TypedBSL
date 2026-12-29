@@ -263,7 +263,13 @@ public sealed partial class SemanticAnalyzer
         foreach (var f in module.Declarations) CheckFunction(f);
         // Правило 35 на аннотациях уровня модуля (переменные, поля Рекордов,
         // Псевдонимы, bound'ы generic-параметров) — только в lint-режиме.
-        if (_lint) CheckModuleTypeAnnotations(module);
+        // Правила 39–40 (поле Record'а только пишется; `Расширить` без новых
+        // полей) тоже смотрят на модуль целиком — там же.
+        if (_lint)
+        {
+            CheckModuleTypeAnnotations(module);
+            CheckRecordReliability(module);
+        }
         ResetFlowHints();
 
         CheckBlock(module.TopLevelStatements, _moduleScope, Type.Undefined);

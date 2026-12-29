@@ -1778,4 +1778,176 @@ public class LintRulesTests
         Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.ExplicitAny);
     }
 
+    // ───────────── Правило 37: исключение проглочено ─────────────
+
+    [Fact]
+    public void Try_Except_Without_Error_Usage_Is_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П()
+            Попытка
+                Сообщить("старт");
+            Исключение
+                Сообщить("не вышло");
+            КонецПопытки;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Code == LintRuleCodes.SwallowedException);
+    }
+
+    [Fact]
+    public void Try_Except_With_ErrorDescription_No_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П()
+            Попытка
+                Сообщить("старт");
+            Исключение
+                Сообщить(ОписаниеОшибки());
+            КонецПопытки;
+        КонецПроцедуры
+        """);
+        Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.SwallowedException);
+    }
+
+    [Fact]
+    public void Try_Except_With_Raise_No_Warning()
+    {
+        var diags = Analyze("""
+        Процедура П()
+            Попытка
+                Сообщить("старт");
+            Исключение
+                ВызватьИсключение;
+            КонецПопытки;
+        КонецПроцедуры
+        """);
+        Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.SwallowedException);
+    }
+
+    [Fact]
+    public void Empty_Except_Is_Empty_Except_Not_Swallowed()
+    {
+        // Пустой обработчик — правило 10; правило 37 его не дублирует.
+        var diags = Analyze("""
+        Процедура П()
+            Попытка
+                Сообщить("старт");
+            Исключение
+            КонецПопытки;
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d => d.Code == LintRuleCodes.EmptyExcept);
+        Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.SwallowedException);
+    }
+
+    // ───────────── Правило 38: много параметров ─────────────
+
+    [Fact]
+    public void More_Than_Seven_Params_Is_Warning()
+    {
+        var diags = Analyze("""
+        Функция Ф(A: Число, B: Число, C: Число, D: Число, E: Число, F: Число,
+                  G: Число, H: Число): Число
+            Возврат A;
+        КонецФункции
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Code == LintRuleCodes.TooManyParams);
+    }
+
+    [Fact]
+    public void Seven_Params_No_Warning()
+    {
+        var diags = Analyze("""
+        Функция Ф(A: Число, B: Число, C: Число, D: Число, E: Число, F: Число,
+                  G: Число): Число
+            Возврат A;
+        КонецФункции
+        """);
+        Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.TooManyParams);
+    }
+
+    // ───────────── Правило 39: поле Record'а только пишется ─────────────
+
+    [Fact]
+    public void Write_Only_Record_Field_Is_Warning()
+    {
+        var diags = Analyze("""
+        Record Point(X: Число, Y: Число)
+            Процедура Сдвиг(DX: Число)
+                this.X = this.X + DX;
+                this.Y = 5;
+            КонецПроцедуры
+        КонецРекорда
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Code == LintRuleCodes.WriteOnlyRecordField &&
+            d.Message.Contains("'Y'"));
+        // X читается (`this.X + DX`) — по нему предупреждения быть не должно.
+        Assert.DoesNotContain(diags, d =>
+            d.Code == LintRuleCodes.WriteOnlyRecordField && d.Message.Contains("'X'"));
+    }
+
+    [Fact]
+    public void Read_Record_Field_No_Warning()
+    {
+        var diags = Analyze("""
+        Record Point(X: Число, Y: Число)
+            Функция Сумма(): Число
+                this.X = 1;
+                this.Y = 2;
+                Возврат this.X + this.Y;
+            КонецФункции
+        КонецРекорда
+        """);
+        Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.WriteOnlyRecordField);
+    }
+
+    [Fact]
+    public void Exported_Record_Field_No_Warning()
+    {
+        // Поля экспортного Record'а читают другие модули — линтеру не видно.
+        var diags = Analyze("""
+        Record Point(X: Число, Y: Число) Экспорт
+            Процедура Сдвиг()
+                this.Y = 5;
+            КонецПроцедуры
+        КонецРекорда
+        """);
+        Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.WriteOnlyRecordField);
+    }
+
+    // ───────────── Правило 40: Расширить без новых полей ─────────────
+
+    [Fact]
+    public void Extend_Without_New_Fields_Is_Warning()
+    {
+        var diags = Analyze("""
+        Record Point(X: Число, Y: Число)
+        КонецРекорда
+
+        Рекорд Копия = Расширить<Point, {}>;
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Warning &&
+            d.Code == LintRuleCodes.RedundantExtend);
+    }
+
+    [Fact]
+    public void Extend_With_New_Field_No_Warning()
+    {
+        var diags = Analyze("""
+        Record Point(X: Число, Y: Число)
+        КонецРекорда
+
+        Рекорд Полный = Расширить<Point, {Цвет: Строка}>;
+        """);
+        Assert.DoesNotContain(diags, d => d.Code == LintRuleCodes.RedundantExtend);
+    }
+
 }

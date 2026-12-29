@@ -70,8 +70,8 @@ public sealed class ProjectExportHandler : IJsonRpcRequestHandler<ProjectExportP
     public Task<ProjectExportResult> Handle(ProjectExportParams request, CancellationToken cancellationToken)
     {
         var result = new ProjectExportResult();
-        if (string.IsNullOrWhiteSpace(request.Uri)
-            || !Uri.TryCreate(request.Uri, UriKind.Absolute, out var uri))
+        var uri = LspNavigation.ParseFileUri(request.Uri);
+        if (uri is null)
         {
             result.Errors.Add("Не указан модуль для экспорта.");
             return Task.FromResult(result);

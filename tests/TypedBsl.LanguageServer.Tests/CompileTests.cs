@@ -1,4 +1,5 @@
 using TypedBsl.LanguageServer;
+using TypedBsl.LanguageServer.Tests;
 using Xunit;
 
 /// <summary>
@@ -148,6 +149,36 @@ public class CompileTests
         Assert.True(result.Stale);
         Assert.Contains("Старая", result.Code);
         Assert.DoesNotContain("Новая", result.Code);
+    }
+
+    /// <summary>
+    /// URI «как от VS Code» (`file:///c%3A/…`): из него `new Uri(…).LocalPath`
+    /// на Windows делает `/c:/…`, и превью отвечало «Файл не найден». Строка
+    /// разбирается через <c>DocumentUri</c> — как `textDocument`-запросы.
+    /// </summary>
+    [Fact]
+    public async Task Vscode_Style_Uri_Compiles_Project_Module()
+    {
+        using var d = new TempDir();
+        d.Write("typedbsl.json", Manifest);
+        var module = d.Write("Модуль.tbsl", """
+        Функция Удвоить(Х: Число): Число Экспорт
+            Возврат Х * 2;
+        КонецФункции
+        """);
+        d.Write("Потребитель.tbsl", """
+        Функция ПлюсДва(): Число Экспорт
+            Возврат Модуль.Удвоить(2);
+        КонецФункции
+        """);
+
+        var result = await new CompileHandler(new ProjectLoader(), new DocumentStore()).Handle(
+            new CompileParams { Uri = TestUri.VscodeStyle(module) }, CancellationToken.None);
+
+        Assert.Empty(result.Errors);
+        Assert.Equal("Модуль", result.Module);
+        Assert.True(result.FromProject);
+        Assert.Contains("Функция Удвоить(Х)", result.Code);
     }
 
     [Fact]

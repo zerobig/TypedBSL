@@ -42,6 +42,29 @@ internal static class LspNavigation
         return null;
     }
 
+    /// <summary>
+    /// URI из строки кастомного запроса (<c>typedbsl/compile</c>,
+    /// <c>typedbsl/project/export</c>) → <see cref="Uri"/>. Строку разбирает
+    /// тот же <see cref="DocumentUri"/>, что и <c>textDocument</c>-запросы:
+    /// VS Code присылает URI в своём формате (<c>file:///c%3A/…</c> — диск в
+    /// нижнем регистре, двоеточие экранировано), а <c>new Uri(…).LocalPath</c>
+    /// на Windows даёт из него <c>/c:/…</c> — путь, которого на диске нет.
+    /// <c>null</c> — пустая строка, не URI или не файл.
+    /// </summary>
+    public static Uri? ParseFileUri(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        try
+        {
+            var uri = DocumentUri.From(raw).ToUri();
+            return uri is { IsFile: true } ? uri : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     public static Location? ToLocation(
         NavigationSymbol? symbol, DocumentUri currentUri, ProjectContext? project,
         string? currentModuleName)

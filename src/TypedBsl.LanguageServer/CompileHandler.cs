@@ -74,8 +74,8 @@ public sealed class CompileHandler : IJsonRpcRequestHandler<CompileParams, Compi
     public Task<CompileResult> Handle(CompileParams request, CancellationToken cancellationToken)
     {
         var result = new CompileResult();
-        if (string.IsNullOrWhiteSpace(request.Uri)
-            || !Uri.TryCreate(request.Uri, UriKind.Absolute, out var uri))
+        var uri = LspNavigation.ParseFileUri(request.Uri);
+        if (uri is null)
         {
             result.Errors.Add("Не указан модуль для компиляции.");
             return Task.FromResult(result);

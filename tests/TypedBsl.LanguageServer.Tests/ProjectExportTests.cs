@@ -80,6 +80,26 @@ public class ProjectExportTests
         Assert.DoesNotContain("extern/Модуль.d.tbsl", manifest);
     }
 
+    /// <summary>
+    /// URI «как от VS Code» (`file:///c%3A/…`): из него `new Uri(…).LocalPath`
+    /// на Windows делает `/c:/…`, и экспорт отвечал «Файл не найден». Строка
+    /// разбирается через <c>DocumentUri</c> — как `textDocument`-запросы.
+    /// </summary>
+    [Fact]
+    public async Task Export_Accepts_Vscode_Style_Uri()
+    {
+        using var p = new TempProject();
+        var handler = new ProjectExportHandler(new ProjectLoader(), new DocumentStore());
+
+        var result = await handler.Handle(
+            new ProjectExportParams { Uri = TestUri.VscodeStyle(p.ModulePath) },
+            CancellationToken.None);
+
+        Assert.Empty(result.Errors);
+        Assert.Equal("Модуль", result.Module);
+        Assert.True(File.Exists(result.File));
+    }
+
     [Fact]
     public async Task Export_Registers_Declaration_For_File_Outside_Manifest()
     {

@@ -102,20 +102,22 @@ public class ProjectManifestTests
     }
 
     [Fact]
-    public void Metadata_Omitted_When_Not_Set_And_Version_Defaults_To_Current()
+    public void Metadata_Omitted_When_Not_Set_And_Version_Defaults_To_Min()
     {
-        var m = ProjectManifest.Parse("""{ "version": 1, "modules": [] }""");
+        var m = ProjectManifest.Parse("""{ "modules": [] }""");
         Assert.Null(m.Metadata);
-        Assert.Equal(ProjectManifest.CurrentVersion, m.Version);
+        Assert.Equal(ProjectManifest.MinVersion, m.Version);
         Assert.DoesNotContain("\"metadata\"", m.Serialize());
     }
 
     [Fact]
-    public void Version_Missing_Is_Current()
+    public void Version_Missing_Is_Min()
     {
-        // Старые манифесты без version (examples) читаются как версия 1.
+        // Старые манифесты без version (examples) читаются как версия 1:
+        // манифест без поля не должен требовать нового компилятора.
         var m = ProjectManifest.Parse("""{ "modules": [] }""");
-        Assert.Equal(ProjectManifest.CurrentVersion, m.Version);
+        Assert.Equal(ProjectManifest.MinVersion, m.Version);
+        Assert.Equal(1, m.Version);
     }
 
     // ───────────── Сценарии тестов (поле tests) ─────────────

@@ -15,7 +15,11 @@
 *.sln.docstates
 
 # Пакеты и зависимости
-[Pp]ackages/
+# Каталог `[Pp]ackages/` не игнорируется: в репозитории есть исходники
+# менеджера пакетов `src/TypedBsl.Compiler/Packages/`.
+# `.typedbsl/` — распакованные пакеты зависимости проекта (см. docs/packages.md);
+# в проектах-потребителях его дописывает `typedbsl --init`.
+.typedbsl/
 *.nupkg
 *.snupkg
 *.vsix

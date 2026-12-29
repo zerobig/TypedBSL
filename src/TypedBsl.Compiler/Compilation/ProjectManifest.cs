@@ -1,5 +1,6 @@
 ﻿using System.Text.Json;
 using System.Text.Json.Serialization;
+using TypedBsl.Compiler.Packages;
 using TypedBsl.Compiler.Semantics.Analysis;
 
 namespace TypedBsl.Compiler.Compilation;
@@ -11,16 +12,24 @@ namespace TypedBsl.Compiler.Compilation;
 /// </summary>
 public sealed class ProjectManifest
 {
-    /// <summary>Версия формата манифеста, которую понимает компилятор.</summary>
-    public const int CurrentVersion = 1;
+    /// <summary>Максимальная версия формата манифеста, которую понимает компилятор.</summary>
+    public const int CurrentVersion = 2;
+
+    /// <summary>
+    /// Минимальная версия формата; она же — версия манифеста без поля
+    /// <c>version</c>. Версия 2 добавлена полем <c>dependencies</c>: старый
+    /// typedbsl на таком манифесте падает с «Обновите typedbsl», а не читает
+    /// его молча и не оставляет потребителя с «Переменная 'Zod' не определена».
+    /// </summary>
+    public const int MinVersion = 1;
 
     /// <summary>
     /// Версия формата манифеста (не версия проекта). Манифест с версией новее
     /// <see cref="CurrentVersion"/> — ошибка загрузки (<see cref="Project.LoadProjectPass"/>),
-    /// отсутствие поля трактуется как <see cref="CurrentVersion"/>.
+    /// отсутствие поля трактуется как <see cref="MinVersion"/>.
     /// </summary>
     [JsonPropertyName("version")]
-    public int Version { get; set; } = CurrentVersion;
+    public int Version { get; set; } = MinVersion;
 
     /// <summary>
     /// Необязательный путь к выгрузке конфигурации 1С (каталог с
@@ -41,6 +50,18 @@ public sealed class ProjectManifest
     /// </summary>
     [JsonPropertyName("name")]
     public string? Name { get; set; }
+
+    /// <summary>
+    /// Зависимости-пакеты: имя пакета → спецификация (диапазон версий каталога
+    /// или локальный <c>path</c>). Выбранные версии и коммиты фиксируются в
+    /// <c>typedbsl.lock.json</c>, исходники пакетов лежат в
+    /// <c>.typedbsl/packages/&lt;имя&gt;/&lt;версия&gt;/</c>; модули пакета
+    /// компилируются вместе с модулями проекта (см.
+    /// <see cref="Project.LoadProjectPass"/>). <c>null</c> — поля нет (в JSON не
+    /// пишется); <c>package add</c> поднимает <c>version</c> манифеста до 2.
+    /// </summary>
+    [JsonPropertyName("dependencies")]
+    public Dictionary<string, PackageDependency>? Dependencies { get; set; }
 
     [JsonPropertyName("modules")]
     public List<ModuleEntry> Modules { get; set; } = new();
@@ -196,4 +217,13 @@ public sealed class ModuleEntry
     /// <summary>Объект конфигурации, которому соответствует декларация (MVP: <c>CommonModule.&lt;Name&gt;</c>).</summary>
     [JsonPropertyName("target")]
     public string? Target { get; set; }
+
+    /// <summary>
+    /// Поставляется ли модуль потребителям пакета. <c>false</c> — служебный
+    /// модуль библиотеки (пример, отладка): в проект потребителя не попадает.
+    /// <c>null</c>/поля нет — поставляется (<c>true</c>); в самом проекте
+    /// модуль обычный.
+    /// </summary>
+    [JsonPropertyName("publish")]
+    public bool? Publish { get; set; }
 }

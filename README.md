@@ -12,7 +12,7 @@ generics и современным синтаксисом, компилируе�
 
 Начинался просто как исследовательский проект, но походу дела превратился во что-то большее.
 
-## Статья на Инфостарт
+## Статьи на Инфостарт
 
 [![Инфостарт](https://infostart.ru/bitrix/templates/sandbox_empty/assets/tpl/abo/img/logo.svg)](https://infostart.ru/1c/articles/2886835/)
 
@@ -20,8 +20,9 @@ generics и современным синтаксисом, компилируе�
 [«TypedBSL: типизация, лямбды и Records для 1С, которые компилируются в обычный BSL»](https://infostart.ru/1c/articles/2886835/).
 Исходник статьи — в [`docs/articles/infostart-typedbsl.md`](docs/articles/infostart-typedbsl.md).
 
-Продолжение (что нового с v0.7.0-beta по v0.9.0-beta) — исходник в
-[`docs/articles/infostart-typedbsl-2.md`](docs/articles/infostart-typedbsl-2.md).
+Продолжение — [«TypedBSL: что нового за три бета-версии — от функций как значений
+до подсказок из справки 1С»](https://infostart.ru/1c/articles/2894890/).
+Исходник — в [`docs/articles/infostart-typedbsl-2.md`](docs/articles/infostart-typedbsl-2.md).
 
 ## Попробовать сейчас
 
@@ -1474,10 +1475,11 @@ Hover на функции показывает описание из bsldoc: п�
 - [Руководство](docs/guide/README.md) — для 1С-разработчика: архитектурные приёмы
   («до / после»), что ловит компилятор, что получается в BSL.
   Онлайн-версия: <https://zerobig.github.io/TypedBSL/guide/>
-- [Статья на Инфостарт](https://infostart.ru/1c/articles/2886835/) — обзор проекта
-  (исходник: [`docs/articles/infostart-typedbsl.md`](docs/articles/infostart-typedbsl.md));
-  продолжение «что нового с 0.7 по 0.9» —
-  [`docs/articles/infostart-typedbsl-2.md`](docs/articles/infostart-typedbsl-2.md)
+- Статьи на Инфостарт:
+  - [обзор проекта](https://infostart.ru/1c/articles/2886835/) —
+    [`docs/articles/infostart-typedbsl.md`](docs/articles/infostart-typedbsl.md);
+  - [что нового с 0.7 по 0.9](https://infostart.ru/1c/articles/2894890/) —
+    [`docs/articles/infostart-typedbsl-2.md`](docs/articles/infostart-typedbsl-2.md)
 - [Backlog](docs/backlog.md) — план развития
 - [Ограничения](docs/limitations.md) — что не поддерживается и почему
 - [Примеры](examples/) — рабочий пример с Records, generics, лямбдами

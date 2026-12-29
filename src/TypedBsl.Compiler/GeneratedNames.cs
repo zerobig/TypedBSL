@@ -237,4 +237,11 @@ public static class GeneratedNames
     /// <summary>Префикс body-функций лямбд одного модуля в runtime-режиме.</summary>
     public static string LambdaModulePrefix(string moduleName)
         => $"{LambdaPrefix}{LambdaModuleTag(moduleName)}";
+
+    /// <summary>
+    /// Временная переменная для <c>А ?? Б</c> (P3-21): <c>__typedbsl_coalesce_0</c> —
+    /// в неё один раз вычисляется левая часть, если она не «простая».
+    /// </summary>
+    public static string CoalesceTemp(int counter)
+        => $"{Prefix}coalesce_{counter}";
 }

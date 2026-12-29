@@ -705,5 +705,24 @@ public class HoverTests
         Assert.NotNull(text);
         Assert.Contains("Дата(Год: Число, Месяц: Число, День: Число", text);
     }
+
+    [Fact]
+    public async Task Hover_On_Coalesce_Shows_Narrowed_Type()
+    {
+        // P3-21: `А ?? 0` — тип Число (сужение `Число | Неопределено` плюс
+        // правый операнд); hover на самом операторе берёт тип выражения.
+        var h = new LspTestHarness();
+        h.Open("""
+        Функция F(А: Число | Неопределено): Число
+            Возврат А ?? 0;
+        КонецФункции
+        """);
+        // `??` — line 2 (LSP 1), col 14.
+        var text = (await h.HoverAtAsync(1, 14)).Markdown();
+
+        Assert.NotNull(text);
+        Assert.Contains("Число", text);
+        Assert.DoesNotContain("Неопределено", text);
+    }
 }
 

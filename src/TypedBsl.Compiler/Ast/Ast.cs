@@ -23,6 +23,6 @@ public sealed record UnionTypeRef(
     SourceSpan Span,
     IReadOnlyList<TypeRef> Alternatives) : TypeRef(Span);
 
-public enum BinaryOp { Add, Sub, Mul, Div, Mod, And, Or, Eq, Neq, Lt, Gt, Lte, Gte }
+public enum BinaryOp { Add, Sub, Mul, Div, Mod, And, Or, Eq, Neq, Lt, Gt, Lte, Gte, Coalesce }
 public enum UnaryOp { Not, Minus, Plus }
 public enum LiteralKind { Number, String, Boolean, Undefined, Null, Date }

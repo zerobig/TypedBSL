@@ -89,6 +89,9 @@ public sealed class CompilationPipeline
             new EscapeAnalysisPass(),
             new InlineArrayDesugarPass(),
             new InlineStructDesugarPass(),
+            // P3-21: `А ?? Б` → `?(А <> Неопределено, А, Б)` (сложная левая часть —
+            // один раз через пролог-переменную).
+            new CoalesceDesugarPass(),
             new FunctionReferencePass(),
             new DefunctionalizePass(),
             new LambdaMaterializerPass(),

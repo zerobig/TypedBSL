@@ -14,6 +14,8 @@ namespace TypedBsl.Compiler.Semantics;
 ///   3: = &lt;&gt; &lt; &gt; &lt;= &gt;= (сравнения)
 ///   2: И                           (логическое И)
 ///   1: ИЛИ                         (логическое ИЛИ)
+///   0: ??                          (значение по умолчанию — ниже ИЛИ, как в C#:
+///                                   `А ИЛИ Б ?? В` = `(А ИЛИ Б) ?? В`)
 ///
 /// Все бинарные операторы лево-ассоциативны.
 /// Унарные операторы (НЕ, -унарный, +унарный) — приоритет выше всех
@@ -31,6 +33,7 @@ public static class BinaryOpPrecedence
             or BinaryOp.Lte or BinaryOp.Gte => 3,
         BinaryOp.And => 2,
         BinaryOp.Or => 1,
+        BinaryOp.Coalesce => 0,
         _ => 0,
     };
 }

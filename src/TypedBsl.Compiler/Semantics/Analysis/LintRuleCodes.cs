@@ -73,6 +73,9 @@ public static class LintRuleCodes
     public const string WriteOnlyRecordField = "write-only-record-field";
     public const string RedundantExtend = "redundant-extend";
 
+    // Правило 41 — SemanticAnalyzer.LintSmells.cs (P3-21: лишний `??`)
+    public const string RedundantCoalesce = "redundant-coalesce";
+
     /// <summary>Все известные коды (порядок — как в docs/lint-rules.md).</summary>
     public static readonly IReadOnlyList<string> All = new[]
     {
@@ -118,6 +121,7 @@ public static class LintRuleCodes
         TooManyParams,
         WriteOnlyRecordField,
         RedundantExtend,
+        RedundantCoalesce,
     };
 
     /// <summary>

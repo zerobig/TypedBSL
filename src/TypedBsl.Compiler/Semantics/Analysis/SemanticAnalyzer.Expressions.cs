@@ -1638,6 +1638,12 @@ public sealed partial class SemanticAnalyzer
         var l = TypeOf(b.Left, scope);
         var r = TypeOf(b.Right, scope);
 
+        // P3-21: `А ?? Б` — значение по умолчанию: результат — сужение левой
+        // части (без `Неопределено`) плюс правый операнд. Работает для любых
+        // типов: `Неопределено` — штатное значение, а не ошибка типизации.
+        if (b.Op == BinaryOp.Coalesce)
+            return CoalesceType(l, r);
+
         // Equality (=, <>) работает для любого типа — records, примитивы,
         // typevar. Bound не нужен: `X = Y` семантически корректно для
         // любых X, Y. Проверяется ДО TypeVar-guard.
@@ -1699,6 +1705,37 @@ public sealed partial class SemanticAnalyzer
         Error(b.Span, $"Оператор '{b.Op}' требует операнды Число, " +
                       $"получено '{lEff}' и '{rEff}'.");
         return Type.Unknown;
+    }
+
+    /// <summary>
+    /// Тип <c>А ?? Б</c> (P3-21): левая часть без <c>Неопределено</c> плюс
+    /// правый операнд. <c>Число | Неопределено ?? 0</c> → <c>Число</c>,
+    /// <c>Строка | Неопределено ?? "—"</c> → <c>Строка</c>,
+    /// <c>Неопределено ?? "—"</c> → <c>Строка</c>. Проверяется только
+    /// <c>Неопределено</c> (не <c>Null</c> — он в 1С отдельное значение).
+    /// <c>Unknown</c> с любой стороны — <c>Unknown</c> (типизация затухает).
+    /// </summary>
+    private static Type CoalesceType(Type left, Type right)
+    {
+        if (left is UnknownType || right is UnknownType) return Type.Unknown;
+
+        var alternatives = new List<Type>();
+        if (left is UnionType union)
+        {
+            foreach (var alternative in union.Alternatives)
+            {
+                if (alternative is PrimitiveType { Kind: PrimitiveKind.Undefined }) continue;
+                alternatives.Add(alternative);
+            }
+        }
+        else if (left is not PrimitiveType { Kind: PrimitiveKind.Undefined })
+        {
+            alternatives.Add(left);
+        }
+
+        if (alternatives.Count == 0) return right;   // `Неопределено ?? Б` → тип Б
+        alternatives.Add(right);
+        return UnionType.Normalize(alternatives);
     }
 
     /// <summary>

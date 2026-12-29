@@ -332,7 +332,8 @@ assignment       : lValue preprocessor* ASSIGN expression;
 callParamList    : callParam (COMMA callParam)*;
 callParam        : expression?;
 expression       : preprocessor* member (preprocessor* operation preprocessor* member preprocessor*)*;
-operation        : PLUS | MINUS | MUL | QUOTIENT | MODULO | boolOperation | compareOperation;
+operation        : PLUS | MINUS | MUL | QUOTIENT | MODULO | boolOperation | compareOperation
+                 | QUESTION_QUESTION;
 compareOperation : LESS | LESS_OR_EQUAL | GREATER | GREATER_OR_EQUAL | ASSIGN | NOT_EQUAL;
 boolOperation    : OR_KEYWORD | AND_KEYWORD;
 unaryModifier    : NOT_KEYWORD | MINUS | PLUS;

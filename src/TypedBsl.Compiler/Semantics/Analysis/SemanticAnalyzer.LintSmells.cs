@@ -114,6 +114,7 @@ public sealed partial class SemanticAnalyzer
                 CheckCompareWithBoolean(b);
                 CheckYodaCondition(b);
                 CheckRedundantNullComparison(b);
+                CheckRedundantCoalesce(b);
                 break;
 
             case UnaryExprAst u:
@@ -687,6 +688,29 @@ public sealed partial class SemanticAnalyzer
             $"Сравнение с 'Неопределено'/'Null' для типа '{type}' — всегда " +
             $"{(b.Op == BinaryOp.Neq ? "истина" : "ложь")}: тип не допускает такое значение.",
             LintRuleCodes.RedundantNullComparison);
+    }
+
+    // ───────────── Правило 41: лишний `??` ─────────────
+
+    /// <summary>
+    /// 41. <c>А ?? Б</c>, где тип <c>А</c> не допускает <c>Неопределено</c>:
+    /// левая часть всегда определена, правый операнд никогда не вычисляется.
+    /// Аналог правила 20 для <c>??</c> (P3-21). <c>Unknown</c>, union с
+    /// <c>Неопределено</c> и type-параметры пропускаются — там <c>??</c>
+    /// осмыслен. Severity: Warning.
+    /// </summary>
+    private void CheckRedundantCoalesce(BinaryExprAst b)
+    {
+        if (b.Op != BinaryOp.Coalesce) return;
+
+        var type = TryGetType(b.Left.Span);
+        if (type is null or UnknownType or TypeVarType) return;
+        if (IsCompatible(type, Type.Undefined)) return;
+
+        Warn(b.Span,
+            $"Слева от '??' тип '{type}' — 'Неопределено' там невозможно, " +
+            "правый операнд не вычислится.",
+            LintRuleCodes.RedundantCoalesce);
     }
 
     // ───────────── Правило 21: ЭтоТипЗнч по точному типу ─────────────

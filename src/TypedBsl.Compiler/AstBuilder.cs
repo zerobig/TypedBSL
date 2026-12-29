@@ -1201,6 +1201,8 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
         if (op.MUL() is not null) return BinaryOp.Mul;
         if (op.QUOTIENT() is not null) return BinaryOp.Div;
         if (op.MODULO() is not null) return BinaryOp.Mod;
+        // P3-21: `А ?? Б` — значение по умолчанию (см. CoalesceDesugarPass).
+        if (op.QUESTION_QUESTION() is not null) return BinaryOp.Coalesce;
         if (op.boolOperation() is { } b)
         {
             if (b.AND_KEYWORD() is not null) return BinaryOp.And;

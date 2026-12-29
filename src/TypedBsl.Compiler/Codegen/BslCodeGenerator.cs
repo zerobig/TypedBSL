@@ -884,6 +884,10 @@ public sealed class BslCodeGenerator
         BinaryOp.Gt => ">",
         BinaryOp.Lte => "<=",
         BinaryOp.Gte => ">=",
+        // `??` разворачивается в `?(...)` проходом CoalesceDesugarPass; сюда
+        // доходить не должен — молчаливый '+' скрыл бы поломку lowering'а.
+        BinaryOp.Coalesce => throw new InvalidOperationException(
+            "Оператор '??' должен быть развёрнут CoalesceDesugarPass."),
         _ => "+",
     };
 

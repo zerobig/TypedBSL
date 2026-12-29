@@ -76,9 +76,10 @@ Actions*, репозиторий `zerobig/TypedBSL`, workflow `release.yml`. Д�
 на 15-минутный токен Marketplace. PAT (`VSCE_PAT`) не задаётся: `--oidc` и
 `--pat` взаимоисключающие, а PAT из окружения `vsce` подставил бы сам.
 
-Версию пакета CI синхронизирует с тегом (`npm version "${RELEASE_TAG#v}"
---no-git-tag-version`), пометка pre-release — из имени тега (`*beta*`/`*alpha*`
-→ `--pre-release`). Вручную то же самое:
+Версию пакета CI синхронизирует с тегом (`npm version` по числовой части:
+`v0.9.0-beta` → `0.9.0` — Marketplace принимает только `major.minor.patch`,
+semver-суффикс `-beta` там недопустим), пометка pre-release — из имени тега
+(`*beta*`/`*alpha*` → `--pre-release`). Вручную то же самое:
 
 ```bash
 npx @vscode/vsce publish --packagePath typedbsl-win32-x64.vsix   # VSCE_PAT в окружении

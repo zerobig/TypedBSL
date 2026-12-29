@@ -124,7 +124,16 @@ jobs:
 
       - name: Sync extension version
         working-directory: vscode-extension
-        run: npm version "${RELEASE_TAG#v}" --no-git-tag-version
+        run: |
+          set -euo pipefail
+          # Marketplace поддерживает только major.minor.patch: semver-суффикс
+          # тега (-beta) там недопустим (vsce: «doesn't support prerelease
+          # versions»). Канал pre-release задаётся флагом --pre-release на шаге
+          # упаковки, поэтому версия — только числовая часть тега.
+          VERSION="${RELEASE_TAG#v}"
+          VERSION="${VERSION%%-*}"
+          echo "Extension version: $VERSION"
+          npm version "$VERSION" --no-git-tag-version
 
       - name: Package VSIX per platform
         working-directory: vscode-extension

@@ -59,8 +59,10 @@ Notes по версиям — файлы `vX.Y.Z-beta.md` в этой папке
    разделов); в `docs/backlog.md` — дорожная карта, статусы пунктов; «Актуально
    на» в `docs/backlog.md` и `docs/limitations.md`.
 3. Версию в `vscode-extension/package.json` руками не поднимать: `release.yml`
-   синхронизирует её с тегом (`npm version "${RELEASE_TAG#v}"
-   --no-git-tag-version`) и пакует `.vsix` с `--pre-release` для `beta`/`alpha`.
+   синхронизирует её с тегом (`npm version <числовая часть тега>
+   --no-git-tag-version`: `v0.9.0-beta` → `0.9.0`, потому что Marketplace
+   принимает только `major.minor.patch`) и пакует `.vsix` с `--pre-release`
+   для `beta`/`alpha`.
 4. Тег `vX.Y.Z-beta` → push (или `workflow_dispatch` с полем `tag`).
 5. Проверить артефакты релиза: CLI — 3 архива (win-x64 `.zip`, linux-x64
    `.tar.gz`, osx-arm64 `.tar.gz`), VSIX — 4 (`win32-x64`, `linux-x64`,

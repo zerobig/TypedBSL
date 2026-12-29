@@ -11,18 +11,6 @@
       "params": [{ "name": "Значение", "type": "Число", "variadic": true }],
       "return": "Число"
     },
-    "Дата": {
-      "name_en": "Date",
-      "params": [
-        { "name": "Год", "type": "Число | Строка" },
-        { "name": "Месяц", "type": "Число", "optional": true },
-        { "name": "День", "type": "Число", "optional": true },
-        { "name": "Час", "type": "Число", "optional": true },
-        { "name": "Минута", "type": "Число", "optional": true },
-        { "name": "Секунда", "type": "Число", "optional": true }
-      ],
-      "return": "Дата"
-    },
     "Сообщить": {
       "name_en": "Message",
       "params": [

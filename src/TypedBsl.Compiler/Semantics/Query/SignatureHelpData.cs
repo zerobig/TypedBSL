@@ -18,9 +18,15 @@ public sealed record SignatureParameterInfo(
 /// <see cref="Documentation"/> — bsldoc над объявлением (markdown) для
 /// <c>SignatureInformation.documentation</c>; <c>null</c> — комментария нет
 /// (платформенные методы, функции без bsldoc).
+/// <see cref="Overloads"/> — все варианты перегруженной платформенной
+/// сигнатуры (P2-7h: <c>Дата</c>, <c>ОткрытьФорму</c>, …); <c>null</c> — подпись
+/// одна. Сам <see cref="Signature"/> — выбранный вариант,
+/// <see cref="ActiveSignature"/> — его индекс в <see cref="Overloads"/>.
 /// </summary>
 public sealed record SignatureHelpData(
     string Signature,
     IReadOnlyList<SignatureParameterInfo> Parameters,
     int ActiveParameter,
-    string? Documentation = null);
+    string? Documentation = null,
+    IReadOnlyList<SignatureHelpData>? Overloads = null,
+    int ActiveSignature = 0);

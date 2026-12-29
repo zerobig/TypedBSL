@@ -729,4 +729,24 @@ public class CompletionTests
             try { Directory.Delete(dir, recursive: true); } catch { }
         }
     }
+
+    // ───────────── P2-7g: свойства глобального контекста ─────────────
+
+    // `Метаданные` типизируется как `ОбъектМетаданныхКонфигурация` (справка 1С),
+    // поэтому после точки — его члены (`Справочники`, `Документы`, ...).
+    [Fact]
+    public async Task Completion_After_Metadata_Global_Property_Returns_Members()
+    {
+        var h = new LspTestHarness();
+        h.Open("""
+        Функция F(): Число
+            Возврат Метаданные.
+        КонецФункции
+        """);
+        // `    Возврат Метаданные.` — курсор сразу после точки (LSP 1, 23).
+        var labels = Labels(await h.CompletionAtAsync(1, 23));
+
+        Assert.Contains("Справочники", labels);
+        Assert.Contains("Документы", labels);
+    }
 }

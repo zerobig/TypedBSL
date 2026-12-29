@@ -84,6 +84,12 @@ public sealed partial class SemanticAnalyzer
             // не давали «переменная не определена».
             if (PlatformTypeRegistry.IsValueQualifier(id.Name))
                 return new NamedType(id.Name);
+            // P2-7g: свойство глобального контекста (`Метаданные`, `ПараметрыСеанса`,
+            // `ФоновыеЗадания`, ...) — тип из справки 1С (`platform-functions.json
+            // → globalProperties`): `Метаданные.Справочники` →
+            // `КоллекцияОбъектовМетаданных`, а не Unknown.
+            if (PlatformFunctionRegistry.TryGetGlobalPropertyType(id.Name, out var globalTypeName))
+                return TypeConversion.FromName(globalTypeName);
             ReportUndefinedIdentifier(id, scope);
             return Type.Unknown;
         }
@@ -1153,7 +1159,8 @@ public sealed partial class SemanticAnalyzer
                 if (objType is ValueTableType schemaTable)
                     fnType = SubstituteValueTableSchema(fnType, schemaTable);
 
-                return CheckFunctionCallArgs(fnType, c.Arguments, scope, c.Span);
+                return CheckFunctionCallArgs(fnType, c.Arguments, scope, c.Span,
+                    overloads: platformMethod.Signatures.Count > 1 ? platformMethod.Signatures : null);
             }
 
             // A1: вызов несуществующего метода вида метаданных — ошибка.
@@ -1277,14 +1284,46 @@ public sealed partial class SemanticAnalyzer
     /// аргумента (T-7) и правило «<c>Неопределено</c> в необязательном параметре
     /// платформы допустимо» (T-11).
     /// </param>
+    /// <param name="overloads">
+    /// Варианты перегруженной платформенной сигнатуры (P2-7h) — для вызовов, у
+    /// которых нет <paramref name="platform"/>-сведений (методы из реестра
+    /// <c>platform-types.json</c>). <c>null</c> — брать из
+    /// <see cref="PlatformCallInfo.Overloads"/>.
+    /// </param>
     private Type CheckFunctionCallArgs(
         FunctionType ft,
         IReadOnlyList<ExprAst?> args,
         Scope scope,
         SourceSpan callSpan,
         bool variadic = false,
-        PlatformCallInfo? platform = null)
+        PlatformCallInfo? platform = null,
+        IReadOnlyList<PlatformSignature>? overloads = null)
     {
+        // P2-7h: перегруженная платформенная сигнатура (`Дата("20240101")` и
+        // `Дата(2024, 1, 1)`). Вариант выбирается по числу и типам аргументов;
+        // типы считаются один раз (как в `CheckConstructorArgs`) и дальше
+        // переиспользуются — второй проход по аргументам дал бы дубли диагностик.
+        IReadOnlyList<Type?>? argTypes = null;
+        if ((overloads ?? platform?.Overloads) is { Count: > 1 } alternatives)
+        {
+            var types = new Type?[args.Count];
+            for (var i = 0; i < args.Count; i++)
+                if (args[i] is { } a) types[i] = TypeOf(a, scope);
+            argTypes = types;
+
+            var picked = PlatformOverloads.Pick(alternatives, types);
+            var primary = platform?.Signature ?? alternatives[0].Signature;
+            if (!string.Equals(picked.Signature, primary, StringComparison.Ordinal))
+            {
+                ft = new FunctionType(
+                    picked.Params.Select(p => p.Type).ToArray(), ft.Return,
+                    PlatformParameters.CountTrailingOptional(picked.Params));
+                variadic = picked.Params.Count > 0 && picked.Params[^1].IsVariadic;
+                if (platform is not null)
+                    platform = platform with { Params = picked.Params, Signature = picked.Signature };
+            }
+        }
+
         // Быстрый путь: нет TypeVar в сигнатуре — обычная проверка
         if (!TypeUnifier.HasTypeVars(ft))
         {
@@ -1308,7 +1347,9 @@ public sealed partial class SemanticAnalyzer
                 else
                     continue;   // extras ignored for non-variadic
 
-                var argActual = TypeOf(arg, scope, argExpected);
+                var argActual = argTypes is not null
+                    ? argTypes[i]!
+                    : TypeOf(arg, scope, argExpected);
                 // T-11: «Неопределено» в необязательном параметре платформы — норма.
                 if (IsUndefinedInPlatformOptional(argActual, i, platform)) continue;
                 if (!TypeCompat.IsCompatible(argExpected, argActual))

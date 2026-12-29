@@ -196,12 +196,28 @@ public static class PlatformTypeRegistry
                     PlatformParameters.CountTrailingOptional(ps));
                 var sig = BuildSignature(m.Name, ps, m.Return);
                 methods[m.Name] = new PlatformMethod(
-                    m.Name, m.NameEn, fnType, ps, m.Return, returnType, sig);
+                    m.Name, m.NameEn, fnType, ps, m.Return, returnType, sig)
+                {
+                    Signatures = BuildSignatures(m.Name, m.Return, m.Signatures),
+                };
             }
 
             var props = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var kv in entry.Properties)
                 props[kv.Key] = kv.Value;
+
+            // P2-7g: параметры формы (`formParameters` в справке 1С) — типизированные
+            // члены контекста формы: `Ключ: СправочникСсылка.X`, `ПараметрыВыбора:
+            // Структура`, `ПараметрыФункциональныхОпций: Структура`. Свойства, уже
+            // описанные в `properties`, не перетираются. Шаблонные ключи (`<...>`) —
+            // не члены, а образцы произвольных имён.
+            if (entry.FormParameters is not null)
+                foreach (var p in entry.FormParameters)
+                {
+                    if (p.Name.Length == 0 || p.Name.Contains('<')) continue;
+                    if (props.ContainsKey(p.Name)) continue;
+                    props[p.Name] = string.IsNullOrWhiteSpace(p.Type) ? "Любое" : p.Type;
+                }
 
             // Перечисление (v3): значения лежат в `values`, свойств у перечисления
             // нет. Реестр синтезирует из значений self-типизированные свойства —
@@ -435,6 +451,24 @@ public static class PlatformTypeRegistry
         string name, IReadOnlyList<PlatformParameter> ps, string returnTypeName)
         => $"{name}({BuildParamList(ps)}): {returnTypeName}";
 
+    /// <summary>
+    /// Варианты сигнатуры перегруженного метода (<c>signatures</c> в JSON, P2-7h).
+    /// Пустой список — подпись одна (см. <see cref="PlatformMethod.Signatures"/>).
+    /// </summary>
+    private static IReadOnlyList<PlatformSignature> BuildSignatures(
+        string name, string returnTypeName, List<SignatureEntry>? alternatives)
+    {
+        if (alternatives is not { Count: > 1 }) return Array.Empty<PlatformSignature>();
+
+        var result = new List<PlatformSignature>(alternatives.Count);
+        foreach (var alt in alternatives)
+        {
+            var ps = (alt.Params ?? new List<ParamEntry>()).Select(ParseParam).ToArray();
+            result.Add(new PlatformSignature(alt.Name, ps, BuildSignature(name, ps, returnTypeName)));
+        }
+        return result;
+    }
+
     /// <summary>Список параметров для сигнатуры: <c>Имя: Тип = Значение, ...</c>.</summary>
     private static string BuildParamList(IReadOnlyList<PlatformParameter> ps)
     {
@@ -649,6 +683,21 @@ public static class PlatformTypeRegistry
         /// <summary>События типа (имена).</summary>
         [JsonPropertyName("events")]
         public List<string>? Events { get; set; }
+
+        /// <summary>Параметры формы (<c>formParameters</c> в справке 1С): поля
+        /// контекста формы у видов формы и её расширений.</summary>
+        [JsonPropertyName("formParameters")]
+        public List<FormParameterEntry>? FormParameters { get; set; }
+    }
+
+    /// <summary>Параметр формы в JSON: <c>{ name, type, key? }</c>.</summary>
+    private sealed class FormParameterEntry
+    {
+        [JsonPropertyName("name")]
+        public string Name { get; set; } = "";
+
+        [JsonPropertyName("type")]
+        public string? Type { get; set; }
     }
 
     private sealed class MethodEntry
@@ -664,6 +713,20 @@ public static class PlatformTypeRegistry
 
         [JsonPropertyName("return")]
         public string Return { get; set; } = "";
+
+        /// <summary>Варианты сигнатуры перегруженного метода (справка 1С).</summary>
+        [JsonPropertyName("signatures")]
+        public List<SignatureEntry>? Signatures { get; set; }
+    }
+
+    /// <summary>Вариант сигнатуры в JSON: <c>{ name?, params }</c>.</summary>
+    private sealed class SignatureEntry
+    {
+        [JsonPropertyName("name")]
+        public string? Name { get; set; }
+
+        [JsonPropertyName("params")]
+        public List<ParamEntry>? Params { get; set; }
     }
 
     private sealed class ParamEntry

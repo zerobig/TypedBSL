@@ -13,7 +13,16 @@ public sealed record PlatformMethod(
     IReadOnlyList<PlatformParameter> Params,
     string ReturnTypeName,
     Type ReturnType,
-    string Signature);
+    string Signature)
+{
+    /// <summary>
+    /// Все варианты сигнатуры перегруженного метода из справки 1С (P2-7h).
+    /// Пусто — сигнатура одна: <see cref="Params"/>/<see cref="Signature"/>;
+    /// <see cref="Type"/> — всегда по основному (первому) варианту.
+    /// </summary>
+    public IReadOnlyList<PlatformSignature> Signatures { get; init; }
+        = Array.Empty<PlatformSignature>();
+}
 
 /// <summary>
 /// Конструктор платформенного типа (<c>Новый ОписаниеТипов(...)</c>,

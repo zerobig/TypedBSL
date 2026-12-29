@@ -6,6 +6,7 @@ using TypedBsl.Compiler.Compilation.Project;
 using TypedBsl.Compiler.Lowering;
 using TypedBsl.Compiler.Semantics.Platform;
 using TypedBsl.Compiler.Semantics.Analysis;
+using TypedBsl.Compiler.Semantics.Metadata;
 
 namespace TypedBsl.Compiler.Semantics.Query;
 
@@ -43,6 +44,10 @@ public sealed partial class TypeInfoProvider
     private readonly ModuleAst _module;
     private readonly Func<string, IReadOnlyCollection<string>?>? _knownPlatformNames;
     private readonly ProjectContext? _project;
+
+    /// <summary>P-1: вид модуля — нужен для подсказок по событиям типа
+    /// (<see cref="GetEventHandlerCompletions"/>).</summary>
+    private readonly ModuleKind _moduleKind;
 
     /// <summary>
     /// Исходник модуля (тот, что в редакторе, с несохранёнными правками):
@@ -91,6 +96,7 @@ public sealed partial class TypeInfoProvider
         _knownPlatformNames = knownPlatformNames;
         _project = project;
         _sourceText = sourceText;
+        _moduleKind = moduleKind;
         var passCtx = new PassContext(
             strict, moduleKind, sourceText: null, project, dispatcherModuleName);
         var diags = new List<Diagnostic>();
@@ -302,10 +308,17 @@ public sealed partial class TypeInfoProvider
 
         if (node is not CallExprAst call) return null;
 
+        // P2-7h: у перегруженной платформенной сигнатуры показываем тот вариант,
+        // по которому компилятор проверяет этот вызов (`Дата("20240101")` →
+        // «По строке», `Дата(2024, 1, 1)` → «По составляющим»).
+        var activeArg = CountArgumentsBefore(call, line, col);
+        var callScope = _analyzer.GetScopeAtPosition(_module, line, Math.Max(0, col - 1))
+                     ?? _analyzer.GetScopeAtPosition(_module, line, col);
+
         // Глобальная функция: СтрДлина(...)
         if (call.Target is IdentifierExprAst id
             && PlatformFunctionRegistry.TryGet(id.Name, out var fn))
-            return fn.Signature;
+            return OverloadSignatureAt(call, callScope, activeArg, fn.Signatures) ?? fn.Signature;
 
         // Метод: obj.Метод(...)
         if (call.Target is MemberAccessExprAst m)
@@ -336,7 +349,7 @@ public sealed partial class TypeInfoProvider
             if (objType is PlatformType platform)
             {
                 if (platform.GetMethodInfo(m.Member) is { } mi)
-                    return mi.Signature;
+                    return OverloadSignatureAt(call, scope, activeArg, mi.Signatures) ?? mi.Signature;
                 var method = platform.GetMethod(m.Member);
                 if (method is not null)
                 {
@@ -351,10 +364,51 @@ public sealed partial class TypeInfoProvider
                 && NormalizePlatformName(objType) is { } pn
                 && PlatformTypeRegistry.TryGet(pn, out var pt)
                 && pt.Methods.TryGetValue(m.Member, out var pm))
-                return PlatformTypeRegistry.SubstitutePlaceholders(pm.Signature, objType);
+                return OverloadSignatureAt(call, scope, activeArg, pm.Signatures, objType)
+                    ?? PlatformTypeRegistry.SubstitutePlaceholders(pm.Signature, objType);
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// P2-7h: сигнатура перегруженного платформенного метода/функции для hover
+    /// (<c>Дата("20240101")</c> → «По строке», <c>Дата(2024, 1, 1)</c> → «По
+    /// составляющим»). Вариант выбирается по фактическим типам аргументов — тем
+    /// же правилом, что в семантике (<see cref="PlatformOverloads.Pick"/>). Типов
+    /// нет (не в scope) — по номеру аргумента под курсором, как в signature help.
+    /// <c>null</c> — вариантов нет (подпись одна, показывается основной).
+    /// <paramref name="containerType"/> — тип-контейнер для подстановки
+    /// <c>$Element</c>/<c>$Key</c>/<c>$Value</c>.
+    /// </summary>
+    private string? OverloadSignatureAt(
+        CallExprAst call, Scope? scope, int activeArg,
+        IReadOnlyList<PlatformSignature> signatures, Type? containerType = null)
+    {
+        if (signatures.Count == 0) return null;
+
+        PlatformSignature pick;
+        if (scope is not null && call.Arguments.Count > 0)
+        {
+            var argTypes = new List<Type?>(call.Arguments.Count);
+            foreach (var arg in call.Arguments)
+                argTypes.Add(arg is null ? null : _analyzer.TypeOf(arg, scope));
+            pick = PlatformOverloads.Pick(signatures, argTypes);
+        }
+        else
+        {
+            pick = signatures[0];
+            foreach (var sig in signatures)
+                if (activeArg < sig.Params.Count)
+                {
+                    pick = sig;
+                    break;
+                }
+        }
+
+        return containerType is null
+            ? pick.Signature
+            : PlatformTypeRegistry.SubstitutePlaceholders(pick.Signature, containerType);
     }
 
     /// <summary>
@@ -644,6 +698,33 @@ public sealed partial class TypeInfoProvider
     }
 
     /// <summary>
+    /// P2-7g: имена событий (обработчиков) типа модуля — для completion после
+    /// ключевого слова <c>Процедура</c>/<c>Функция</c> (<c>Процедура П…</c>).
+    /// События берутся из справки 1С (<c>platform-types.json → events</c>) у типа
+    /// объекта модуля. Вид модуля пока один с известным типом — модуль объекта
+    /// обработки (<c>ОбработкаОбъект.&lt;Имя&gt;</c>): там событие одно
+    /// (<c>ОбработкаПроверкиЗаполнения</c>), но тот же путь сработает и для
+    /// модулей форм/документов, когда они появятся. У прочих модулей список пуст.
+    /// </summary>
+    public IReadOnlyList<MemberInfo> GetEventHandlerCompletions()
+    {
+        if (_moduleKind != ModuleKind.ObjectModule) return Array.Empty<MemberInfo>();
+
+        // Имя префикса — из таблицы видов (`ОбработкаОбъект` у вида DataProcessor),
+        // как и в PlatformTypeFactory.ResolveDataProcessorObject.
+        var prefix = MetadataKind.ByKind("DataProcessor")?.TypePrefixes
+            .FirstOrDefault(p => p.EndsWith("Объект", StringComparison.Ordinal));
+        if (prefix is null) return Array.Empty<MemberInfo>();
+        if (!PlatformTypeRegistry.TryGet(prefix, out var info) || info.Events.Count == 0)
+            return Array.Empty<MemberInfo>();
+
+        return info.Events
+            .Select(e => new MemberInfo(e, Type.Unknown, MemberKind.Method,
+                Detail: $"событие {prefix}"))
+            .ToList();
+    }
+
+    /// <summary>
     /// Signature help для вызова/конструктора под cursor. <c>СтрДлина(|)</c>,
     /// <c>СтрДлина("abc"|)</c>, <c>arr.Добавить(|)</c>, <c>Новый ОписаниеТипов(|)</c>.
     /// Возвращает <c>null</c>, если cursor не в <c>CallExprAst</c>/<c>NewExprAst</c>.
@@ -736,6 +817,11 @@ public sealed partial class TypeInfoProvider
         if (call.Target is IdentifierExprAst id
             && PlatformFunctionRegistry.TryGet(id.Name, out var fn))
         {
+            // P2-7h: перегруженная сигнатура (`Дата`, `ОткрытьФорму`, ...) —
+            // все варианты сразу, активный выбирается по номеру аргумента.
+            if (fn.Signatures.Count > 1)
+                return BuildOverloadHelp(fn.Signatures, activeParam);
+
             var ps = fn.Params
                 .Select(p => new SignatureParameterInfo(p.Name, p.TypeName, p.IsOptional, p.Default))
                 .ToList();
@@ -828,6 +914,9 @@ public sealed partial class TypeInfoProvider
             {
                 if (platform.GetMethodInfo(m.Member) is { } mi)
                 {
+                    if (mi.Signatures.Count > 1)
+                        return BuildOverloadHelp(mi.Signatures, activeParam);
+
                     var ps = mi.Params
                         .Select(p => new SignatureParameterInfo(
                             p.Name, p.TypeName, p.IsOptional, p.Default))
@@ -852,6 +941,9 @@ public sealed partial class TypeInfoProvider
                 && PlatformTypeRegistry.TryGet(pn, out var pt)
                 && pt.Methods.TryGetValue(m.Member, out var pm))
             {
+                if (pm.Signatures.Count > 1)
+                    return BuildOverloadHelp(pm.Signatures, activeParam, objType);
+
                 var ps = pm.Params
                     .Select(p => new SignatureParameterInfo(
                         p.Name, PlatformTypeRegistry.SubstitutePlaceholders(p.TypeName, objType),
@@ -864,6 +956,46 @@ public sealed partial class TypeInfoProvider
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// P2-7h: подсказка по перегруженной платформенной сигнатуре — все варианты
+    /// в <see cref="SignatureHelpData.Overloads"/>, активный — первый, у которого
+    /// есть параметр под текущий аргумент (то же правило, что у конструкторов с
+    /// несколькими подписями, <see cref="BuildConstructorSignatureHelp"/>).
+    /// <paramref name="containerType"/> — тип-контейнер для подстановки
+    /// <c>$Element</c>/<c>$Key</c>/<c>$Value</c> в имена типов и подписи.
+    /// </summary>
+    private static SignatureHelpData BuildOverloadHelp(
+        IReadOnlyList<PlatformSignature> signatures, int activeParam, Type? containerType = null)
+    {
+        var overloads = new List<SignatureHelpData>(signatures.Count);
+        foreach (var sig in signatures)
+        {
+            var parameters = sig.Params
+                .Select(p => new SignatureParameterInfo(
+                    p.Name,
+                    containerType is null
+                        ? p.TypeName
+                        : PlatformTypeRegistry.SubstitutePlaceholders(p.TypeName, containerType),
+                    p.IsOptional, p.Default))
+                .ToList();
+            var label = containerType is null
+                ? sig.Signature
+                : PlatformTypeRegistry.SubstitutePlaceholders(sig.Signature, containerType);
+            overloads.Add(new SignatureHelpData(
+                label, parameters, ClampActive(activeParam, parameters.Count)));
+        }
+
+        var active = 0;
+        for (var i = 0; i < overloads.Count; i++)
+            if (activeParam < overloads[i].Parameters.Count)
+            {
+                active = i;
+                break;
+            }
+
+        return overloads[active] with { Overloads = overloads, ActiveSignature = active };
     }
 
     // ───────────── bsldoc: документация объявлений ─────────────

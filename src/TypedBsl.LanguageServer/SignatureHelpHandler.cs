@@ -65,6 +65,22 @@ public sealed class SignatureHelpHandler : SignatureHelpHandlerBase
 
     private static LspSignatureHelp ToLsp(SignatureHelpData d)
     {
+        // P2-7h: у перегруженной платформенной сигнатуры (`Дата`, `ОткрытьФорму`,
+        // ...) отдаём все варианты — клиент показывает список, активный выбирается
+        // по номеру аргумента (`ActiveSignature`).
+        var all = d.Overloads is { Count: > 0 } ? d.Overloads : new[] { d };
+        var signatures = all.Select(ToSignatureInformation).ToList();
+
+        return new LspSignatureHelp
+        {
+            Signatures = new Container<LspSignatureInformation>(signatures),
+            ActiveParameter = d.ActiveParameter,
+            ActiveSignature = d.Overloads is { Count: > 0 } ? d.ActiveSignature : 0,
+        };
+    }
+
+    private static LspSignatureInformation ToSignatureInformation(SignatureHelpData d)
+    {
         var ps = d.Parameters
             .Select(p =>
             {
@@ -83,25 +99,17 @@ public sealed class SignatureHelpHandler : SignatureHelpHandlerBase
             })
             .ToList();
 
-        return new LspSignatureHelp
+        return new LspSignatureInformation
         {
-            Signatures = new Container<LspSignatureInformation>(new[]
-            {
-                new LspSignatureInformation
+            Label = d.Signature,
+            Documentation = d.Documentation is null
+                ? null
+                : new StringOrMarkupContent(new MarkupContent
                 {
-                    Label = d.Signature,
-                    Documentation = d.Documentation is null
-                        ? null
-                        : new StringOrMarkupContent(new MarkupContent
-                        {
-                            Kind = MarkupKind.Markdown,
-                            Value = d.Documentation,
-                        }),
-                    Parameters = new Container<LspParameterInformation>(ps),
-                },
-            }),
-            ActiveParameter = d.ActiveParameter,
-            ActiveSignature = 0,
+                    Kind = MarkupKind.Markdown,
+                    Value = d.Documentation,
+                }),
+            Parameters = new Container<LspParameterInformation>(ps),
         };
     }
 

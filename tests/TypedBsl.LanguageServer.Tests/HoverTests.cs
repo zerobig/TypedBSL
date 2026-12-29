@@ -668,5 +668,42 @@ public class HoverTests
 
         Assert.Equal("```typedbsl\nСумма(А: Число): Число\n```", text);
     }
+
+    // ───────────── P2-7h: перегруженные платформенные сигнатуры ─────────────
+
+    // P2-7h: у `Дата` две подписи — hover показывает ту, по которой компилятор
+    // проверяет вызов: со строкой — «По строке», с числами — «По составляющим».
+    [Fact]
+    public async Task Hover_On_Overloaded_Function_Shows_String_Variant()
+    {
+        var h = new LspTestHarness();
+        h.Open("""
+        Функция F(): Дата
+            Возврат Дата("20240101");
+        КонецФункции
+        """);
+        // «Дата» вызова: `    Возврат Дата(` — col 12.
+        var text = (await h.HoverAtAsync(1, 13)).Markdown();
+
+        Assert.NotNull(text);
+        Assert.Contains("Дата(Значение: Строка): Дата", text);
+        Assert.DoesNotContain("Год: Число", text);
+    }
+
+    [Fact]
+    public async Task Hover_On_Overloaded_Function_Shows_Parts_Variant()
+    {
+        var h = new LspTestHarness();
+        h.Open("""
+        Функция F(): Дата
+            Возврат Дата(2024, 1, 1);
+        КонецФункции
+        """);
+        // «Дата» вызова: `    Возврат Дата(` — col 12.
+        var text = (await h.HoverAtAsync(1, 13)).Markdown();
+
+        Assert.NotNull(text);
+        Assert.Contains("Дата(Год: Число, Месяц: Число, День: Число", text);
+    }
 }
 

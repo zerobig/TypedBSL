@@ -294,4 +294,125 @@ public class PlatformFunctionSemanticTests
         Assert.Contains(diags, d =>
             d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Аргумент 1"));
     }
+
+    // ───────────── P2-7h: перегрузки платформенных сигнатур ─────────────
+
+    // P2-7h: `Дата` в справке 1С — две подписи: «По строке» (`Значение: Строка`)
+    // и «По составляющим» (`Год, Месяц, День, Час?, Минута?, Секунда?`).
+    // Вариант выбирается по числу и типам аргументов.
+    [Fact]
+    public void Date_Overload_By_String_Is_Accepted()
+    {
+        var diags = Analyze("""
+        Перем Д: Дата;
+        Д = Дата("20240101");
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Date_Overload_By_Parts_Is_Accepted()
+    {
+        var diags = Analyze("""
+        Перем Д: Дата;
+        Д = Дата(2024, 1, 1);
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Date_Overload_With_Optional_Parts_Is_Accepted()
+    {
+        var diags = Analyze("""
+        Перем Д: Дата;
+        Д = Дата(2024, 1, 1, 12, 30);
+        """);
+        Assert.Empty(diags);
+    }
+
+    // Диагностика — по «своему» варианту: в `Дата(2024, "январь")` ошибка в
+    // Месяце («По составляющим»), а не в первом параметре «По строке».
+    [Fact]
+    public void Date_Overload_Wrong_Month_Reports_Second_Argument()
+    {
+        var diags = Analyze("""
+        Перем Д: Дата;
+        Д = Дата(2024, "январь");
+        """);
+        var d = Assert.Single(diags);
+        Assert.Equal(DiagnosticSeverity.Error, d.Severity);
+        Assert.Contains("Аргумент 2", d.Message);
+        Assert.Contains("Сигнатура: Дата(Год: Число", d.Message);
+    }
+
+    // Перегрузка выбирается и у методов платформенных типов
+    // (`ДанныеФормыКоллекция.Удалить(Индекс: Число)` / `Удалить(Элемент: …)`).
+    [Fact]
+    public void Overloaded_Method_Picks_Variant_By_Argument_Type()
+    {
+        // Коллекция формы: удаление по индексу и по элементу — разные подписи.
+        var diags = Analyze("""
+        Перем К: ДанныеФормыКоллекция;
+        К.Удалить(0);
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Overloaded_Method_Wrong_Argument_Reports_Signature()
+    {
+        var diags = Analyze("""
+        Перем К: ДанныеФормыКоллекция;
+        К.Удалить("не число");
+        """);
+        var d = Assert.Single(diags);
+        Assert.Equal(DiagnosticSeverity.Error, d.Severity);
+        Assert.Contains("Аргумент 1", d.Message);
+    }
+
+    // ───────────── P2-7g: типизация свойств глобального контекста ─────────────
+
+    // `Метаданные` → `ОбъектМетаданныхКонфигурация` (справка 1С,
+    // `platform-functions.json → globalProperties`), поэтому цепочка
+    // `Метаданные.Справочники.Количество()` типизирована, а не Unknown.
+    [Fact]
+    public void Global_Property_Metadata_Chain_Is_Typed()
+    {
+        var diags = Analyze("""
+        Перем Н: Число;
+        Н = Метаданные.Справочники.Количество();
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Global_Property_Metadata_Has_Type_Not_Unknown()
+    {
+        var diags = Analyze("""
+        Перем Н: Число;
+        Н = Метаданные.Справочники;
+        """);
+        var d = Assert.Single(diags);
+        Assert.Contains("'КоллекцияОбъектовМетаданных'", d.Message);
+    }
+
+    [Fact]
+    public void Global_Property_Session_Parameter_Is_Typed()
+    {
+        var diags = Analyze("""
+        Перем С: Строка;
+        С = ПараметрыСеанса.МойПараметр;
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Global_Property_Background_Jobs_Is_Typed()
+    {
+        var diags = Analyze("""
+        Перем Н: Число;
+        Н = ФоновыеЗадания.Количество();
+        """);
+        Assert.Empty(diags);
+    }
 }

@@ -593,4 +593,44 @@ public class SignatureHelpTests
         Assert.Null(signature.Parameters!.ElementAt(1).Documentation);
     }
 
+    // ───────────── P2-7h: перегруженные платформенные сигнатуры ─────────────
+
+    // P2-7h: `Дата` в справке 1С — две подписи. В подсказке обе, активная —
+    // «По строке» (аргумент один и он первый), см. выбор активной по номеру
+    // аргумента (как у конструкторов с несколькими подписями).
+    [Fact]
+    public async Task Signature_On_Overloaded_Function_Lists_All_Variants()
+    {
+        const string callLine = "    Возврат Дата(";
+        var h = new LspTestHarness();
+        h.Open($"Функция F(): Дата\n{callLine}\nКонецФункции\n");
+
+        var sig = await h.SignatureHelpAtAsync(1, callLine.Length);
+
+        Assert.NotNull(sig);
+        var labels = sig!.Signatures!.Select(s => s.Label).ToList();
+        Assert.Equal(2, labels.Count);
+        Assert.Contains(labels, l => l.Contains("Значение: Строка"));
+        Assert.Contains(labels, l => l.Contains("Год: Число") && l.Contains("Месяц: Число"));
+        Assert.Equal(0, sig.ActiveSignature);
+    }
+
+    // Второй аргумент (`Дата(2024, |)`) — активной становится подпись
+    // «По составляющим»: в «По строке» второго параметра нет.
+    [Fact]
+    public async Task Signature_On_Overloaded_Function_Switches_Active_Variant()
+    {
+        const string callLine = "    Возврат Дата(2024, ";
+        var h = new LspTestHarness();
+        h.Open($"Функция F(): Дата\n{callLine}\nКонецФункции\n");
+
+        var sig = await h.SignatureHelpAtAsync(1, callLine.Length);
+
+        Assert.NotNull(sig);
+        Assert.Equal(2, sig!.Signatures!.Count());
+        Assert.Equal(1, sig.ActiveSignature);
+        Assert.Equal(1, sig.ActiveParameter);
+        Assert.Contains("Год: Число", sig.Signatures!.ElementAt(1).Label);
+    }
+
 }

@@ -15,14 +15,30 @@ namespace TypedBsl.Compiler.Semantics.Platform;
 /// (в 1С так передают «не задано»: <c>ЗаписьЖурналаРегистрации(…, Неопределено, …)</c>).</item>
 /// </list>
 /// </summary>
-public sealed record PlatformCallInfo(IReadOnlyList<PlatformParameter> Params, string Signature)
+public sealed record PlatformCallInfo(
+    IReadOnlyList<PlatformParameter> Params,
+    string Signature,
+    /// <summary>
+    /// Все варианты перегруженной сигнатуры (<c>signatures</c> из справки 1С,
+    /// P2-7h); <c>null</c> — подпись одна. <see cref="Params"/> и
+    /// <see cref="Signature"/> — основной (первый) вариант; подходящий по
+    /// аргументам выбирает <c>CheckFunctionCallArgs</c> и заменяет их.
+    /// </summary>
+    IReadOnlyList<PlatformSignature>? Overloads = null)
 {
     /// <summary>Сигнатура платформенной функции (<c>СтрНайти(...)</c>).</summary>
-    public static PlatformCallInfo From(PlatformFunction fn) => new(fn.Params, fn.Signature);
+    public static PlatformCallInfo From(PlatformFunction fn)
+        => new(fn.Params, fn.Signature, OverloadsOf(fn.Signatures));
 
     /// <summary>Сигнатура метода платформенного типа (<c>Массив.Добавить(...)</c>).</summary>
-    public static PlatformCallInfo From(PlatformMethod method) => new(method.Params, method.Signature);
+    public static PlatformCallInfo From(PlatformMethod method)
+        => new(method.Params, method.Signature, OverloadsOf(method.Signatures));
 
     /// <summary>Сигнатура конструктора платформенного типа (<c>Новый ОписаниеТипов(...)</c>).</summary>
+    /// <remarks>У конструкторов свои варианты — <see cref="PlatformTypeInfo.Constructors"/>,
+    /// подбор идёт в <c>CheckConstructorArgs</c>.</remarks>
     public static PlatformCallInfo From(PlatformConstructor ctor) => new(ctor.Params, ctor.Signature);
+
+    private static IReadOnlyList<PlatformSignature>? OverloadsOf(IReadOnlyList<PlatformSignature> signatures)
+        => signatures.Count > 1 ? signatures : null;
 }

@@ -277,4 +277,21 @@ public class ObjectModuleMetadataTests
         Assert.NotNull(sig);
         Assert.Contains("Инициализировать", sig!.Signatures!.First().Label);
     }
+
+    // P2-7g: после `Процедура` в модуле объекта — имена событий типа из справки
+    // 1С (`platform-types.json → events`): у `ОбработкаОбъект` это
+    // `ОбработкаПроверкиЗаполнения`.
+    [Fact]
+    public async Task Completion_After_Procedure_Keyword_Lists_Object_Events()
+    {
+        const string declLine = "Процедура О";
+        using var project = new Project("");
+        var h = new LspTestHarness(uri: new Uri(project.ObjectModulePath));
+        h.Open($"{declLine}\nКонецПроцедуры\n", moduleName: "Zod_Схема");
+
+        var list = await h.CompletionAtAsync(0, declLine.Length);
+        var labels = list.Items?.Select(i => i.Label).ToList() ?? new List<string>();
+
+        Assert.Contains("ОбработкаПроверкиЗаполнения", labels);
+    }
 }

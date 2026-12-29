@@ -23,10 +23,11 @@ public static class PlatformFunctionRegistry
 {
     /// <summary>
     /// Свойства глобального контекста платформы (<c>Метаданные</c>, <c>ПараметрыСеанса</c>,
-    /// <c>ФоновыеЗадания</c>, ...) — из <c>platform-functions.json → globalProperties</c>.
-    /// Пока используются как список известных имён (<see cref="IsGlobalProperty"/>, см.
-    /// <see cref="PlatformTypeRegistry.IsKnownGlobalName"/>): типизация выражений
-    /// вроде <c>Метаданные.Справочники</c> — отдельная задача.
+    /// <c>ФоновыеЗадания</c>, ...) — из <c>platform-functions.json → globalProperties</c>:
+    /// имя → имя типа из справки 1С (<c>Метаданные</c> →
+    /// <c>ОбъектМетаданныхКонфигурация</c>). Имена известны (<see cref="IsGlobalProperty"/>,
+    /// см. <see cref="PlatformTypeRegistry.IsKnownGlobalName"/>) и типизируются
+    /// (<see cref="TryGetGlobalPropertyType"/>).
     /// </summary>
     private static readonly Dictionary<string, string> _globalProperties =
         new(StringComparer.OrdinalIgnoreCase);
@@ -53,6 +54,17 @@ public static class PlatformFunctionRegistry
     /// <summary>Имя — свойство глобального контекста платформы (<c>Метаданные</c>, ...)?</summary>
     public static bool IsGlobalProperty(string name) => _globalProperties.ContainsKey(name);
 
+    /// <summary>
+    /// Тип свойства глобального контекста (<c>Метаданные</c> →
+    /// <c>ОбъектМетаданныхКонфигурация</c>, <c>ПараметрыСеанса</c> →
+    /// <c>ПараметрыСеанса</c>, <c>ФоновыеЗадания</c> → <c>МенеджерФоновыхЗаданий</c>).
+    /// Нужен анализатору для <c>Метаданные.Справочники</c> и подсказок после точки.
+    /// Имена-шаблоны (<c>&lt;Имя общего модуля&gt;</c>) не отдаются: это не имена
+    /// глобального контекста, а образец «любое имя общего модуля».
+    /// </summary>
+    public static bool TryGetGlobalPropertyType(string name, out string typeName)
+        => _globalProperties.TryGetValue(name, out typeName!);
+
     // ───────────── loading ─────────────
 
     private static Dictionary<string, PlatformFunction> Load()
@@ -78,7 +90,10 @@ public static class PlatformFunctionRegistry
             var variadic = ps.Length > 0 && ps[^1].IsVariadic;
             var sig = BuildSignature(fn.Name, ps, fn.Return);
 
-            var function = new PlatformFunction(fnType, variadic, ps, fn.Return, returnType, sig);
+            var function = new PlatformFunction(fnType, variadic, ps, fn.Return, returnType, sig)
+            {
+                Signatures = BuildSignatures(fn.Name, fn.Return, fn.Signatures),
+            };
             result[fn.Name] = function;
             // P3-9: английское имя (`StrLen` → `СтрДлина`) — алиас на тот же
             // объект: сигнатура одна, в BSL-выводе имя остаётся как написал
@@ -92,7 +107,13 @@ public static class PlatformFunctionRegistry
         // Свойства глобального контекста и глобальные события платформы — отдельные
         // секции схемы v3 (в v2 глобальные события лежали вперемешку с функциями).
         foreach (var p in data.GlobalProperties)
+        {
+            // Шаблон «<Имя общего модуля>» — не имя глобального контекста, а
+            // образец: каждое имя общего модуля платформа считает
+            // свойством глобального контекста (тип — `ОбщийМодуль`).
+            if (p.Name.Length == 0 || p.Name.Contains('<')) continue;
             _globalProperties[p.Name] = p.Type;
+        }
         foreach (var e in data.GlobalEvents)
             _globalEvents.Add(e.Name);
 
@@ -129,6 +150,24 @@ public static class PlatformFunctionRegistry
         if (hasVariadic)
             paramList += (paramList.Length > 0 ? ", " : "") + "...";
         return $"{name}({paramList}): {returnTypeName}";
+    }
+
+    /// <summary>
+    /// Варианты сигнатуры перегруженной функции (<c>signatures</c> в JSON, P2-7h).
+    /// Пустой список — подпись одна (см. <see cref="PlatformFunction.Signatures"/>).
+    /// </summary>
+    private static IReadOnlyList<PlatformSignature> BuildSignatures(
+        string name, string returnTypeName, List<SignatureEntry>? alternatives)
+    {
+        if (alternatives is not { Count: > 1 }) return Array.Empty<PlatformSignature>();
+
+        var result = new List<PlatformSignature>(alternatives.Count);
+        foreach (var alt in alternatives)
+        {
+            var ps = (alt.Params ?? new List<ParamEntry>()).Select(ParseParam).ToArray();
+            result.Add(new PlatformSignature(alt.Name, ps, BuildSignature(name, ps, returnTypeName)));
+        }
+        return result;
     }
 
     private static Stream? OpenResource(System.Reflection.Assembly assembly)
@@ -220,6 +259,20 @@ public static class PlatformFunctionRegistry
 
         [JsonPropertyName("return")]
         public string Return { get; set; } = "";
+
+        /// <summary>Варианты сигнатуры перегруженной функции (справка 1С).</summary>
+        [JsonPropertyName("signatures")]
+        public List<SignatureEntry>? Signatures { get; set; }
+    }
+
+    /// <summary>Вариант сигнатуры в JSON: <c>{ name?, params }</c>.</summary>
+    private sealed class SignatureEntry
+    {
+        [JsonPropertyName("name")]
+        public string? Name { get; set; }
+
+        [JsonPropertyName("params")]
+        public List<ParamEntry>? Params { get; set; }
     }
 
     private sealed class ParamEntry
@@ -255,4 +308,14 @@ public sealed record PlatformFunction(
     IReadOnlyList<PlatformParameter> Params,
     string ReturnTypeName,
     Type ReturnType,
-    string Signature);
+    string Signature)
+{
+    /// <summary>
+    /// Все варианты сигнатуры перегруженной функции из справки 1С (P2-7h):
+    /// <c>Дата</c>, <c>ОткрытьФорму</c>, <c>ПолучитьНавигационнуюСсылку</c> и др.
+    /// Пусто — сигнатура одна: <see cref="Params"/>/<see cref="Signature"/>;
+    /// <see cref="Type"/> — всегда по основному (первому) варианту.
+    /// </summary>
+    public IReadOnlyList<PlatformSignature> Signatures { get; init; }
+        = Array.Empty<PlatformSignature>();
+}

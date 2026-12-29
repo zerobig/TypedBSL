@@ -82,6 +82,17 @@ public sealed class CompletionHandler : CompletionHandlerBase
 
         var line = request.Position.Line + 1;
         var col = request.Position.Character;
+
+        // P2-7g: после `Процедура`/`Функция` в модуле объекта — имена событий типа
+        // (`Процедура П…` → `ОбработкаПроверкиЗаполнения`): обработчик должен
+        // называться как событие из справки 1С (`platform-types.json → events`).
+        if (before != '.'
+            && IsAfterDeclarationKeyword(doc.Source, request.Position.Line, request.Position.Character))
+        {
+            var events = provider.GetEventHandlerCompletions();
+            if (events.Count > 0) return Task.FromResult(ToCompletionList(events, provider));
+        }
+
         IReadOnlyList<MemberInfo> members;
         if (before == '.')
         {
@@ -226,6 +237,34 @@ public sealed class CompletionHandler : CompletionHandlerBase
     }
 
     private static bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c == '_';
+
+    /// <summary>
+    /// Стоит ли курсор сразу после ключевого слова объявления
+    /// (<c>Процедура |</c>, <c>Процедура П|</c>, <c>Функция О|</c>): набираемое
+    /// имя (часть слова под курсором) отбрасывается, сравнивается предыдущее
+    /// слово строки. <c>КонецПроцедуры</c> — не оно (слово другое).
+    /// </summary>
+    private static bool IsAfterDeclarationKeyword(string source, int lspLine, int lspCol)
+    {
+        var lineStart = AbsoluteOffset(source, lspLine, 0);
+        var end = AbsoluteOffset(source, lspLine, lspCol);
+        if (end > source.Length) end = source.Length;
+        if (lineStart >= end) return false;
+
+        var text = source.AsSpan(lineStart, end - lineStart);
+        var i = text.Length;
+        while (i > 0 && IsWordChar(text[i - 1])) i--;
+        var head = text[..i].ToString().TrimEnd();
+        if (head.Length == 0) return false;
+
+        var start = head.Length;
+        while (start > 0 && IsWordChar(head[start - 1])) start--;
+        var last = head[start..];
+        return last.Equals("Процедура", StringComparison.OrdinalIgnoreCase)
+            || last.Equals("Функция", StringComparison.OrdinalIgnoreCase)
+            || last.Equals("Procedure", StringComparison.OrdinalIgnoreCase)
+            || last.Equals("Function", StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>Абсолютный offset позиции (lspLine, lspCol) в исходнике.</summary>
     private static int AbsoluteOffset(string source, int lspLine, int lspCol)

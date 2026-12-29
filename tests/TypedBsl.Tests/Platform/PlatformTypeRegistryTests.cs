@@ -317,4 +317,47 @@ public class PlatformTypeRegistryTests
         Assert.Single(query.Constructors);
         Assert.Equal("ТекстЗапроса", query.Constructors[0].Params[0].Name);
     }
+
+    // P2-7g: параметры формы (`formParameters` в справке 1С) — типизированные
+    // члены контекста формы. Без них `Форма.ПараметрыФункциональныхОпций` был бы
+    // Unknown, а у расширения формы не было бы `Ключ`/`Основание`.
+    [Fact]
+    public void FormParameters_Become_Typed_Properties()
+    {
+        Assert.True(PlatformTypeRegistry.TryGet("ФормаКлиентскогоПриложения", out var form));
+        Assert.Equal("Структура", form.Properties["ПараметрыФункциональныхОпций"]);
+        Assert.Equal("Булево", form.Properties["ВыборДобавлением"]);
+
+        Assert.True(PlatformTypeRegistry.TryGet(
+            "Расширение формы клиентского приложения для справочника", out var ext));
+        Assert.Equal("Структура", ext.Properties["ДополнительныеПараметры"]);
+        Assert.Equal("Строка", ext.Properties["ТекстЗаполнения"]);
+        // Свойство, уже описанное в `properties`, не перетирается.
+        Assert.Equal("Булево", ext.Properties["РежимВыбора"]);
+    }
+
+    // P2-7h: у `Дата` в справке 1С две подписи — читаются обе, основная первая.
+    [Fact]
+    public void Overloaded_Function_Has_Signatures_From_Artifact()
+    {
+        Assert.True(PlatformFunctionRegistry.TryGet("Дата", out var date));
+        Assert.Equal(2, date.Signatures.Count);
+        Assert.Equal("Значение", date.Signatures[0].Params[0].Name);
+        Assert.Equal("Год", date.Signatures[1].Params[0].Name);
+        Assert.Contains("Строка", date.Signatures[0].Signature);
+    }
+
+    // P2-7h: перегруженные методы платформенных типов тоже читают `signatures`.
+    [Fact]
+    public void Overloaded_Method_Has_Signatures_From_Artifact()
+    {
+        Assert.True(PlatformTypeRegistry.TryGet("ДанныеФормыКоллекция", out var collection));
+        Assert.True(collection.Methods.TryGetValue("Удалить", out var delete));
+        Assert.Equal(2, delete.Signatures.Count);
+        Assert.Contains(delete.Signatures, s => s.Params[0].TypeName == "Число");
+        // У методов с одной подписью список пуст — подпись в `Params`/`Signature`.
+        Assert.True(PlatformTypeRegistry.TryGet("Массив", out var array));
+        Assert.True(array.Methods.TryGetValue("Количество", out var count));
+        Assert.Empty(count.Signatures);
+    }
 }

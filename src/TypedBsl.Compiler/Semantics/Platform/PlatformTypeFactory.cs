@@ -216,9 +216,38 @@ public static class PlatformTypeFactory
             methods[shortName] = fnType;
             methodInfo[shortName] = new PlatformMethod(
                 shortName, method.NameEn, fnType, ps, retName, retType,
-                BuildSignature(shortName, ps, retName));
+                BuildSignature(shortName, ps, retName))
+            {
+                Signatures = SpecializeSignatures(method.Signatures, shortName, entityName, placeholder, retName),
+            };
         }
         return (methods, methodInfo);
+    }
+
+    /// <summary>
+    /// Варианты перегруженной сигнатуры (P2-7h) с подставленной сущностью:
+    /// <c>СправочникМенеджер.&lt;Имя справочника&gt;</c> → <c>СправочникМенеджер.Товары</c>.
+    /// </summary>
+    private static IReadOnlyList<PlatformSignature> SpecializeSignatures(
+        IReadOnlyList<PlatformSignature> source, string shortName,
+        string entityName, string placeholder, string retName)
+    {
+        if (source.Count == 0) return Array.Empty<PlatformSignature>();
+
+        var result = new List<PlatformSignature>(source.Count);
+        foreach (var sig in source)
+        {
+            var ps = sig.Params
+                .Select(p =>
+                {
+                    var tn = SpecializeTypeName(p.TypeName, entityName, placeholder);
+                    return p with { TypeName = tn, Type = ResolveSpecializedType(tn) };
+                })
+                .ToArray();
+            result.Add(new PlatformSignature(
+                sig.Name, ps, BuildSignature(shortName, ps, retName)));
+        }
+        return result;
     }
 
     private static string BuildSignature(

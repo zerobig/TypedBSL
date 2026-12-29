@@ -41,6 +41,34 @@ public sealed class PackageLayout
         => Path.Combine(PackageDirectory(name, version), ManifestFileName);
 
     /// <summary>
+    /// Путь лежит внутри кэша пакетов (<c>…/.typedbsl/…</c>): это распакованный
+    /// пакет, а не каталог проекта. Свой <c>typedbsl.json</c> внутри пакета не
+    /// делает его отдельным проектом: файлы пакета принадлежат проекту-потребителю
+    /// (так же, как в <c>LoadProjectPass</c> для вложенных проектов).
+    /// </summary>
+    public static bool IsInsideCache(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+
+        string full;
+        try
+        {
+            full = Path.GetFullPath(path);
+        }
+        catch
+        {
+            // Недопустимые символы в пути — судить не о чем.
+            return false;
+        }
+
+        foreach (var segment in full.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
+        {
+            if (segment.Equals(CacheDirectoryName, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>
     /// Годится ли имя пакета как сегмент пути: имя приходит из каталога и
     /// чужого манифеста, а становится именем каталога — <c>../</c> или
     /// разделитель увели бы запись за пределы <c>.typedbsl/packages</c>.

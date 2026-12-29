@@ -3,6 +3,7 @@ using OmniSharp.Extensions.LanguageServer.Protocol.Client.Capabilities;
 using OmniSharp.Extensions.LanguageServer.Protocol.Document;
 using OmniSharp.Extensions.LanguageServer.Protocol.Models;
 using OmniSharp.Extensions.LanguageServer.Protocol.Workspace;
+using TypedBsl.Compiler.Packages;
 
 namespace TypedBsl.LanguageServer;
 
@@ -46,6 +47,10 @@ public sealed class WatchedFilesHandler : DidChangeWatchedFilesHandlerBase
             if (!string.Equals(Path.GetFileName(path), "typedbsl.json",
                     StringComparison.OrdinalIgnoreCase))
                 continue;
+
+            // Манифест распакованного пакета (`.typedbsl/packages/…`) — не проект
+            // окна: ни в список проектов, ни в диагностики манифеста он не идёт.
+            if (PackageLayout.IsInsideCache(path)) continue;
 
             // Проект появился/исчез в окне: список проектов (Ctrl+T, дерево
             // тестов) должен следовать за диском без перезапуска сервера.

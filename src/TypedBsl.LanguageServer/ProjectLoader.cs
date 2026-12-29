@@ -1,5 +1,6 @@
 ﻿using TypedBsl.Compiler.Compilation;
 using TypedBsl.Compiler.Compilation.Project;
+using TypedBsl.Compiler.Packages;
 using TypedBsl.Compiler.Semantics.Types;
 using TypedBsl.Compiler.Semantics.Analysis;
 using TypedBsl.Testing;
@@ -14,20 +15,25 @@ namespace TypedBsl.LanguageServer;
 /// вызывается на didSave. На didChange — не пересчитываем (local-only
 /// diagnostics работают и на unsaved).
 ///
-/// Манифест перечитывается и сам, без перезапуска сервера: в кэше хранится
-/// штамп файла (mtime + размер), и если `typedbsl.json` изменился на диске
-/// (правка в редакторе, `typedbsl --init` в терминале, git checkout) — контекст
-/// перезагружается на следующем же запросе, а подписчики
-/// <see cref="ProjectReloaded"/> сбрасывают производные кэши.
+/// Манифест перечитывается и сам, без перезапуска сервера: в кэше хранятся
+/// штампы файлов (mtime + размер), и если `typedbsl.json` или
+/// `typedbsl.lock.json` изменились на диске (правка в редакторе,
+/// `typedbsl --init` в терминале, `typedbsl package install`/`update`, git
+/// checkout) — контекст перезагружается на следующем же запросе, а подписчики
+/// <see cref="ProjectReloaded"/> сбрасывают производные кэши. Lock в штампе
+/// обязателен: установка пакета меняет только `typedbsl.lock.json` (он в git)
+/// и `.typedbsl/packages/` (кэш, в git не попадает) — сам манифест не трогается.
 ///
 /// Ограничение (MVP): свежий unsaved модуль даёт локальные типы в hover,
 /// но его экспорты не видны из других модулей до didSave.
 /// </summary>
 public sealed class ProjectLoader
 {
-    /// <summary>Кэш проекта + штамп манифеста на момент загрузки (по нему
-    /// определяется, что файл изменился на диске).</summary>
-    private sealed record CacheEntry(ProjectContext Context, DateTime WrittenUtc, long Length);
+    /// <summary>Кэш проекта + штампы манифеста и lock-файла на момент загрузки
+    /// (по ним определяется, что файлы изменились на диске).</summary>
+    private sealed record CacheEntry(
+        ProjectContext Context, DateTime WrittenUtc, long Length,
+        DateTime LockWrittenUtc, long LockLength);
 
     private readonly Dictionary<string, CacheEntry> _cache =
         new(StringComparer.OrdinalIgnoreCase);
@@ -97,7 +103,7 @@ public sealed class ProjectLoader
             $"каталог: {configDir}");
         lock (_lock)
         {
-            _cache[key] = new CacheEntry(ctx, DateTime.MinValue, -1);
+            _cache[key] = new CacheEntry(ctx, DateTime.MinValue, -1, DateTime.MinValue, -1);
         }
         return ctx;
     }
@@ -106,23 +112,26 @@ public sealed class ProjectLoader
     /// перечитываем и поднимаем <see cref="ProjectReloaded"/>.</summary>
     private ProjectContext GetOrLoad(string manifestPath)
     {
-        // Штамп читаем ДО загрузки: если файл изменится между снимком штампа и
+        // Штампы читаем ДО загрузки: если файл изменится между снимком штампа и
         // чтением, в кэше останется устаревший штамп → перечитаем на следующем
         // запросе. Обратный порядок навсегда закэшировал бы старый контекст.
         var (writtenUtc, length) = ReadStamp(manifestPath);
+        var (lockWrittenUtc, lockLength) = ReadStamp(LockPathFor(manifestPath));
 
         bool wasCached;
         lock (_lock)
         {
             wasCached = _cache.TryGetValue(manifestPath, out var entry);
-            if (wasCached && entry!.WrittenUtc == writtenUtc && entry.Length == length)
+            if (wasCached && entry!.WrittenUtc == writtenUtc && entry.Length == length
+                && entry.LockWrittenUtc == lockWrittenUtc && entry.LockLength == lockLength)
                 return entry.Context;
         }
 
         var loaded = Load(manifestPath);
         lock (_lock)
         {
-            _cache[manifestPath] = new CacheEntry(loaded, writtenUtc, length);
+            _cache[manifestPath] = new CacheEntry(
+                loaded, writtenUtc, length, lockWrittenUtc, lockLength);
         }
 
         // Событие — только для «перечитывания» (был кэш, стал неактуален);
@@ -142,6 +151,17 @@ public sealed class ProjectLoader
         {
             return (DateTime.MinValue, -1);
         }
+    }
+
+    /// <summary>Путь к <c>typedbsl.lock.json</c> рядом с манифестом. Файла нет —
+    /// штамп будет «пустой» (<see cref="ReadStamp"/>), это нормально: проект без
+    /// зависимостей lock не имеет.</summary>
+    private static string LockPathFor(string manifestPath)
+    {
+        var dir = Path.GetDirectoryName(manifestPath);
+        return string.IsNullOrEmpty(dir)
+            ? PackageLayout.LockFileName
+            : Path.Combine(dir, PackageLayout.LockFileName);
     }
 
     private static string? FindConfigDir(string filePath)
@@ -269,8 +289,15 @@ public sealed class ProjectLoader
         var dir = Path.GetDirectoryName(Path.GetFullPath(filePath));
         while (dir is not null)
         {
-            var candidate = Path.Combine(dir, "typedbsl.json");
-            if (File.Exists(candidate)) return candidate;
+            // `.typedbsl/…` — кэш пакетов: у распакованного пакета свой
+            // typedbsl.json, но отдельным проектом он не является. Walk-up идёт
+            // выше и находит манифест потребителя — файл пакета открывается в
+            // его контексте (там модули пакета уже загружены LoadProjectPass).
+            if (!PackageLayout.IsInsideCache(dir))
+            {
+                var candidate = Path.Combine(dir, "typedbsl.json");
+                if (File.Exists(candidate)) return candidate;
+            }
             var parent = Path.GetDirectoryName(dir);
             if (parent == dir) break;  // root
             dir = parent;

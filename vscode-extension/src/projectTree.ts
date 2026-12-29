@@ -17,12 +17,16 @@ interface ProjectRecordDto {
     range: LspRange;
 }
 
-/// Модуль проекта: имя в 1С, файл, вид, внешняя декларация.
+/// Модуль проекта: имя в 1С, файл, вид, внешняя декларация, пакет-источник.
 interface ProjectModuleDto {
     name: string;
     file: string;
     kind: string;
     external: boolean;
+    /// Пакет-зависимость (`zod-1c`); null/undefined — модуль самого проекта.
+    package?: string | null;
+    /// Версия пакета (`0.5.0`); у `path`-зависимости её нет.
+    packageVersion?: string | null;
     records: ProjectRecordDto[];
 }
 
@@ -133,9 +137,11 @@ class ProjectTreeProvider implements vscode.TreeDataProvider<ProjectNode> {
         if (!client) return;
 
         // Манифесты ищем в рабочей области, а не только среди открытых файлов:
-        // дерево проекта нужно и до открытия модулей.
+        // дерево проекта нужно и до открытия модулей. `.typedbsl` — кэш
+        // пакетов: у распакованного пакета свой typedbsl.json, но проектом окна
+        // он не является (как и в сервере, WorkspaceState).
         const manifests = (await vscode.workspace.findFiles(
-            '**/typedbsl.json', '**/{node_modules,bin,obj,out,dist}/**'))
+            '**/typedbsl.json', '**/{node_modules,bin,obj,out,dist,.typedbsl}/**'))
             .map((uri) => uri.fsPath);
 
         if (manifests.length === 0) {
@@ -314,9 +320,7 @@ function moduleItem(
             ? vscode.TreeItemCollapsibleState.Collapsed
             : vscode.TreeItemCollapsibleState.None);
     item.id = `module|${project.manifest}|${module.file}`;
-    item.description = module.external
-        ? `${module.kind} · внешняя декларация`
-        : module.kind;
+    item.description = moduleDescription(module);
     item.tooltip = module.file;
     item.iconPath = new vscode.ThemeIcon(
         module.external ? 'symbol-interface' : 'symbol-class');
@@ -327,6 +331,20 @@ function moduleItem(
         arguments: [node],
     };
     return item;
+}
+
+/// Описание модуля в дереве: вид, «внешняя декларация» и пакет-источник
+/// (`пакет zod-1c 0.5.0`) — видно, что модуль пришёл из зависимости, а не из
+/// своих исходников.
+function moduleDescription(module: ProjectModuleDto): string {
+    const parts = [module.kind];
+    if (module.external) parts.push('внешняя декларация');
+    if (module.package) {
+        parts.push(module.packageVersion
+            ? `пакет ${module.package} ${module.packageVersion}`
+            : `пакет ${module.package}`);
+    }
+    return parts.join(' · ');
 }
 
 /// Узел Record'а: имя, переход на строку объявления.

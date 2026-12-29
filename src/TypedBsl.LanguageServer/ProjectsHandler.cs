@@ -152,6 +152,15 @@ public sealed class ProjectModuleDto
     /// <summary>Внешняя декларация (<c>.d.tbsl</c>): только для анализа, BSL не генерируется.</summary>
     public bool External { get; set; }
 
+    /// <summary>
+    /// Пакет-источник модуля (<c>zod-1c</c>); <c>null</c> — модуль самого проекта.
+    /// Панель «Проект» показывает пакет и версию рядом с видом модуля.
+    /// </summary>
+    public string? Package { get; set; }
+
+    /// <summary>Версия пакета (<c>0.5.0</c>); у <c>path</c>-зависимости её нет — <c>null</c>.</summary>
+    public string? PackageVersion { get; set; }
+
     /// <summary>Records модуля в порядке объявления (по AST, без компиляции).</summary>
     public List<ProjectRecordDto> Records { get; set; } = new();
 }
@@ -211,6 +220,8 @@ public sealed class ProjectsListHandler : IJsonRpcRequestHandler<ProjectsListPar
                     File = Path.GetFullPath(module.FilePath),
                     Kind = module.Kind.ToKindName(),
                     External = module.External,
+                    Package = module.Package?.Name,
+                    PackageVersion = module.Package?.Version,
                 };
                 foreach (var symbol in DocumentSymbols.Compute(module.Ast))
                 {

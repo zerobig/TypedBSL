@@ -111,8 +111,10 @@ export function registerTestExplorer(
 
         // Манифесты ищем в рабочей области: сервер знает только открытые
         // документы, а тесты должны быть видны и до открытия файлов.
+        // `.typedbsl` — кэш пакетов: свой typedbsl.json у пакета не делает его
+        // проектом окна (тесты пакета — не тесты потребителя).
         const manifests = (await vscode.workspace.findFiles(
-            '**/typedbsl.json', '**/{node_modules,bin,obj,out,dist}/**'))
+            '**/typedbsl.json', '**/{node_modules,bin,obj,out,dist,.typedbsl}/**'))
             .map((uri) => uri.fsPath);
 
         // Проектов нет (последний манифест удалён) — дерево очищаем ниже.

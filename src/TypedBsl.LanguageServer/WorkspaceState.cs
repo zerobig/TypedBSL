@@ -1,4 +1,5 @@
 ﻿using Newtonsoft.Json.Linq;
+using TypedBsl.Compiler.Packages;
 
 namespace TypedBsl.LanguageServer;
 
@@ -29,8 +30,7 @@ public sealed class WorkspaceState
         {
             var root = loader.GetProjectRoot(uri);
             if (string.IsNullOrEmpty(root)) return;
-            if (!File.Exists(Path.Combine(root, "typedbsl.json"))) return;
-            lock (_lock) _roots.Add(root);
+            AddProjectCore(Path.Combine(root, "typedbsl.json"), requireExists: true);
         }
         catch
         {
@@ -83,6 +83,9 @@ public sealed class WorkspaceState
     {
         var dir = ManifestDirectory(manifestPath);
         if (dir is null) return;
+        // `.typedbsl/…` — кэш пакетов: свой typedbsl.json у распакованного пакета
+        // не делает его проектом окна (Ctrl+T, дерево тестов, панель «Проект»).
+        if (PackageLayout.IsInsideCache(dir)) return;
         if (requireExists && !File.Exists(Path.Combine(dir, "typedbsl.json"))) return;
         lock (_lock) _roots.Add(dir);
     }

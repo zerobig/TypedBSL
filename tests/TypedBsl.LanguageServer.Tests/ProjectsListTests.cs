@@ -147,4 +147,45 @@ public class ProjectsListTests
         Assert.Empty(result.Projects);
         Assert.Contains(result.Errors, e => e.Contains("Проект не загрузился"));
     }
+
+    [Fact]
+    public async Task List_Shows_Package_And_Version_Of_Module()
+    {
+        // PKG-6: модули пакета-зависимости в панели «Проект» видны с именем и
+        // версией пакета (`пакет zod-1c 0.5.0` в описании узла), а модули самого
+        // проекта пакета не имеют.
+        using var p = new TempProject();
+        File.WriteAllText(p.ManifestPath, """
+        { "version": 2, "name": "ls-projects", "dependencies": { "zod-1c": "^0.5.0" },
+          "modules": [ { "file": "Точка.tbsl", "kind": "server-common", "name": "Точка" } ] }
+        """);
+        var packageDir = Path.Combine(p.Root, ".typedbsl", "packages", "zod-1c", "0.5.0");
+        Directory.CreateDirectory(Path.Combine(packageDir, "src"));
+        File.WriteAllText(Path.Combine(packageDir, "typedbsl.json"), """
+        { "name": "zod-1c", "modules": [ { "file": "src/Zod.tbsl", "name": "Zod" } ] }
+        """);
+        File.WriteAllText(Path.Combine(packageDir, "src", "Zod.tbsl"), """
+        Рекорд Значение(X: Число)
+        КонецРекорда
+        """);
+        File.WriteAllText(Path.Combine(p.Root, "typedbsl.lock.json"), """
+        { "version": 1, "packages": {
+            "zod-1c": { "requested": "^0.5.0", "version": "0.5.0",
+              "source": { "type": "github", "repo": "zerobig/zod-1c", "commit": "abc123" } } } }
+        """);
+
+        var handler = new ProjectsListHandler(new ProjectLoader(), new WorkspaceState());
+        var result = await handler.Handle(
+            new ProjectsListParams { Manifests = new List<string> { p.ManifestPath } }, CancellationToken.None);
+
+        var project = Assert.Single(result.Projects);
+        var own = Assert.Single(project.Modules, m => m.Name == "Точка");
+        Assert.Null(own.Package);
+        Assert.Null(own.PackageVersion);
+
+        var zod = Assert.Single(project.Modules, m => m.Name == "Zod");
+        Assert.Equal("zod-1c", zod.Package);
+        Assert.Equal("0.5.0", zod.PackageVersion);
+        Assert.Equal(Path.Combine(packageDir, "src", "Zod.tbsl"), zod.File);
+    }
 }

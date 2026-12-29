@@ -440,4 +440,111 @@ public class ProjectLoaderTests
             try { Directory.Delete(dir, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public void GetProject_Reloads_When_Lock_File_Changes_On_Disk()
+    {
+        // PKG-6: `typedbsl package install` меняет только typedbsl.lock.json (он в
+        // git) и .typedbsl/packages/ (кэш, в git не попадает) — сам манифест не
+        // трогается. Штамп кэша обязан включать lock: иначе установка пакета не
+        // видна редактору до перезапуска сервера.
+        var dir = Path.Combine(Path.GetTempPath(), "ls_lock_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "typedbsl.json"), """
+            { "version": 2, "dependencies": { "zod-1c": "^0.5.0" },
+              "modules": [ { "file": "A.tbsl", "name": "A", "kind": "server-common" } ] }
+            """);
+            File.WriteAllText(Path.Combine(dir, "A.tbsl"),
+                "Функция A1(): Число Экспорт Возврат 1; КонецФункции");
+
+            var loader = new ProjectLoader();
+            var reloaded = 0;
+            loader.ProjectReloaded += () => reloaded++;
+            var uri = new Uri(Path.GetFullPath(Path.Combine(dir, "A.tbsl")));
+
+            var first = loader.GetProject(uri);
+            Assert.NotNull(first);
+            Assert.DoesNotContain(first!.Modules, m => m.Name == "Zod");
+            Assert.Equal(0, reloaded);
+
+            // package install: появился lock и распакованный пакет в .typedbsl.
+            var packageDir = Path.Combine(dir, ".typedbsl", "packages", "zod-1c", "0.5.0");
+            Directory.CreateDirectory(Path.Combine(packageDir, "src"));
+            File.WriteAllText(Path.Combine(packageDir, "typedbsl.json"), """
+            { "name": "zod-1c", "modules": [ { "file": "src/Zod.tbsl", "name": "Zod" } ] }
+            """);
+            File.WriteAllText(Path.Combine(packageDir, "src", "Zod.tbsl"),
+                "Функция Удвоить(X: Число): Число Экспорт Возврат X * 2; КонецФункции");
+            File.WriteAllText(Path.Combine(dir, "typedbsl.lock.json"), """
+            { "version": 1, "packages": {
+                "zod-1c": { "requested": "^0.5.0", "version": "0.5.0",
+                  "source": { "type": "github", "repo": "zerobig/zod-1c", "commit": "abc123" } } } }
+            """);
+
+            var second = loader.GetProject(uri);
+            Assert.NotNull(second);
+            Assert.NotSame(first, second);
+            Assert.Contains(second!.Modules, m => m.Name == "Zod");
+            Assert.Equal(1, reloaded);
+
+            // Штампы не менялись — отдаётся кэш, событие не повторяется.
+            Assert.Same(second, loader.GetProject(uri));
+            Assert.Equal(1, reloaded);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void GetProject_Of_Package_File_Uses_Consumer_Project()
+    {
+        // PKG-6: у распакованного пакета свой typedbsl.json в .typedbsl/packages/…,
+        // но файл пакета принадлежит проекту-потребителю. Иначе переход в исходники
+        // пакета открывал бы «проект» из одного пакета — без модулей потребителя
+        // и без его метаданных.
+        var dir = Path.Combine(Path.GetTempPath(), "ls_pkgfile_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "typedbsl.json"), """
+            { "version": 2, "name": "consumer", "dependencies": { "zod-1c": "^0.5.0" },
+              "modules": [ { "file": "A.tbsl", "name": "A", "kind": "server-common" } ] }
+            """);
+            File.WriteAllText(Path.Combine(dir, "A.tbsl"),
+                "Функция A1(): Число Экспорт Возврат 1; КонецФункции");
+
+            var packageDir = Path.Combine(dir, ".typedbsl", "packages", "zod-1c", "0.5.0");
+            Directory.CreateDirectory(Path.Combine(packageDir, "src"));
+            File.WriteAllText(Path.Combine(packageDir, "typedbsl.json"), """
+            { "name": "zod-1c", "modules": [ { "file": "src/Zod.tbsl", "name": "Zod" } ] }
+            """);
+            var zodPath = Path.Combine(packageDir, "src", "Zod.tbsl");
+            File.WriteAllText(zodPath,
+                "Функция Удвоить(X: Число): Число Экспорт Возврат X * 2; КонецФункции");
+            File.WriteAllText(Path.Combine(dir, "typedbsl.lock.json"), """
+            { "version": 1, "packages": {
+                "zod-1c": { "requested": "^0.5.0", "version": "0.5.0",
+                  "source": { "type": "github", "repo": "zerobig/zod-1c", "commit": "abc123" } } } }
+            """);
+
+            var loader = new ProjectLoader();
+            var ctx = loader.GetProject(new Uri(zodPath));
+
+            Assert.NotNull(ctx);
+            // Контекст — проект потребителя (а не «проект» из одного пакета).
+            Assert.Equal(Path.GetFullPath(dir), Path.GetFullPath(ctx!.ManifestDirectory));
+            Assert.Contains(ctx.Modules, m => m.Name == "A");
+            var zod = Assert.Single(ctx.Modules, m => m.Name == "Zod");
+            Assert.Equal("zod-1c", zod.Package!.Name);
+            Assert.Equal("0.5.0", zod.Package.Version);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
 }

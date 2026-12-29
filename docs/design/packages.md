@@ -327,9 +327,9 @@ README.md                        ← как опубликовать пакет
         сообщениях линта/ошибок — `"<пакет>/<путь внутри пакета>"`;
       - `ProjectInitializer.Initialize` дописывает `.typedbsl/` в `.gitignore`
         (создаёт файл с заголовком-комментарием, если не было; идемпотентно).
-      Открыто для шага 7 (LSP): показ пакета/версии в панели «Проект» и сброс
-      кэша по `typedbsl.lock.json` (в CLI `--tree` — это дерево ANTLR одного
-      файла, к списку модулей проекта оно отношения не имеет).
+      Панель «Проект» (пакет и версия модуля) и сброс кэша по
+      `typedbsl.lock.json` — шаг 7 (LSP); в CLI `--tree` — это дерево ANTLR
+      одного файла, к списку модулей проекта оно отношения не имеет.
 - [x] **5. Каталог и установка** (`src/TypedBsl.Packages/`): `RegistryClient`
       (index/entry, кэш, `--offline`, `--registry`), `PackageInstaller`
       (download → unzip → `path` → verify → атомарная замена → lock),
@@ -414,8 +414,32 @@ README.md                        ← как опубликовать пакет
       Тесты: `PackageCommandTests` (28: разбор аргументов, справка и коды выхода,
       сквозные add/install/list/remove/update/search/info и publish на локальном
       временном git-репозитории; каталог — локальный, архивы — `LocalArchiveSource`).
-- [ ] **7. LSP.** штамп `ProjectLoader`, исключение `.typedbsl` из discovery,
+- [x] **7. LSP.** штамп `ProjectLoader`, исключение `.typedbsl` из discovery,
       панель «Проект» (пакет/версия у модулей) + тесты.
+      Решения, принятые при реализации:
+      - штамп кэша `ProjectLoader` — манифест **и** `typedbsl.lock.json`
+        (`CacheEntry` хранит обе пары mtime + размер): `package install`/`update`
+        меняет только lock и `.typedbsl/packages/`, сам манифест не трогается —
+        без lock в штампе установка была бы видна только после перезапуска
+        сервера;
+      - `.typedbsl/**` — кэш пакетов, а не проект: walk-up `FindManifest` его
+        пропускает (файл пакета открывается в контексте потребителя — там его
+        модули уже загружены `LoadProjectPass`, `DiagnosticsHandler` не менялся),
+        `WorkspaceState` такой манифест в проекты окна не берёт (ни из
+        `initializationOptions`, ни из didOpen, ни из watcher'а),
+        `WatchedFilesHandler` пропускает события манифестов пакетов;
+      - проверка пути — `PackageLayout.IsInsideCache` (сегмент `.typedbsl`,
+        регистр не важен): один хелпер для компилятора и LSP;
+      - в расширении `.typedbsl` исключён из `findFiles` (панель «Проект» и
+        Test Explorer); `workspaceProjects.findProjectManifests` и так не заходит
+        в каталоги с ведущей точкой;
+      - панель «Проект»: `ProjectModuleDto.Package`/`PackageVersion` из
+        `ModuleInfo.Package` (`PackageRef`), в дереве — в описании узла:
+        `server-common · пакет zod-1c 0.5.0` (у `path`-зависимости версии нет).
+      Тесты: `ProjectLoaderTests` (+2: перечитывание по lock, файл пакета —
+      контекст потребителя), `PackageCacheDiscoveryTests` (2: проекты окна и
+      didOpen), `ProjectsListTests` (+1: пакет и версия у модуля),
+      `PackageLayoutTests` (9: `IsInsideCache`).
 - [ ] **8. Репозиторий каталога.** Создать `zerobig/TypedBSL.registry`:
       `index.json`, `packages/*.json`, `schemas/package-entry.schema.json`,
       `.github/workflows/validate.yml`, README (как опубликовать), шаблон PR.

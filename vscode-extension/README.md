@@ -69,9 +69,10 @@ done
 --oidc --packagePath` (по одному пакету на платформу).
 
 Аутентификация — **Trusted Publishing** (OIDC), секретов в репозитории не
-нужно. В Marketplace у publisher'а `typedbsl` (поле `publisher` в
-`package.json`) заведена политика Trusted Publishing: провайдер *GitHub
-Actions*, репозиторий `zerobig/TypedBSL`, workflow `release.yml`. Джоб
+нужно. В Marketplace у publisher'а `zerobig` (поле `publisher` в
+`package.json`; расширение — `zerobig.typedbsl`) заведена политика Trusted
+Publishing: провайдер *GitHub Actions*, репозиторий `zerobig/TypedBSL`,
+workflow `release.yml`. Джоб
 просит OIDC-токен GitHub Actions (`permissions: id-token: write`) и меняет его
 на 15-минутный токен Marketplace. PAT (`VSCE_PAT`) не задаётся: `--oidc` и
 `--pat` взаимоисключающие, а PAT из окружения `vsce` подставил бы сам.
@@ -86,7 +87,7 @@ npx @vscode/vsce publish --packagePath typedbsl-win32-x64.vsix   # VSCE_PAT в �
 ```
 
 `--oidc` работает только внутри GitHub Actions; для локальной публикации
-нужен PAT (`vsce login typedbsl`).
+нужен PAT (`vsce login zerobig`).
 
 ## Возможности
 

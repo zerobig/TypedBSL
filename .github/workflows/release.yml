@@ -168,8 +168,11 @@ jobs:
   # .vsix уже собраны и лежат артефактом.
   #
   # Аутентификация — Trusted Publishing (OIDC), без секретов: в Marketplace у
-  # publisher'а `typedbsl` (см. `publisher` в `vscode-extension/package.json`)
-  # заведена политика Trusted Publishing на этот репозиторий и этот workflow.
+  # publisher'а `zerobig` (см. `publisher` в `vscode-extension/package.json`;
+  # расширение — `zerobig.typedbsl`) заведена политика Trusted Publishing на
+  # этот репозиторий и этот workflow. `--oidc` подставляет в обмен именем
+  # publisher'а ровно `publisher` из манифеста: чужое имя → 404 «The requested
+  # publisher doesn't exist».
   # `--oidc` берёт OIDC-токен GitHub Actions
   # (нужен `id-token: write`) и меняет его на 15-минутный токен Marketplace,
   # поэтому PAT (`VSCE_PAT`) не задаётся вовсе: `--oidc` и `--pat`

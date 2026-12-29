@@ -349,4 +349,83 @@ public class DemoScenarioTests
         var h = OpenDemo(Path.Combine("04-test-explorer", "Скидки.tbsl"));
         Assert.Empty(Diagnostics(h));
     }
+
+    // ───────────── Сценарий 5: Quick Fix и bsldoc в подсказке ─────────────
+
+    /// <summary>Замечания линтера документа — как их видит лампочка Quick Fix.</summary>
+    private static IReadOnlyList<BslDiagnostic> Lint(LspTestHarness h)
+    {
+        var doc = h.Store.Get(h.Uri)!;
+        return h.Cache.GetLintDiagnostics(h.Uri, doc, h.Loader.GetProject(h.Uri));
+    }
+
+    [Fact]
+    public async Task Scenario5_Hover_Shows_Bsldoc_Of_Exported_Function()
+    {
+        var h = OpenDemo("05-quick-fix.tbsl");
+        // Строка 16: `Функция СкидкаПоСумме(Сумма: Число, Порог: Число): Число Экспорт`
+        var text = (await h.HoverAtAsync(15, 10)).Markdown();
+        Assert.Contains("Считает скидку по сумме заказа.", text);
+        Assert.Contains("**Параметры:**", text);
+        Assert.Contains("`Сумма` (`Число`) — сумма заказа", text);
+        Assert.Contains("**Возвращает:**", text);
+    }
+
+    [Fact]
+    public void Scenario5_Three_Lint_Warnings_Are_The_Quick_Fix_Targets()
+    {
+        var h = OpenDemo("05-quick-fix.tbsl");
+        var lint = Lint(h);
+        Assert.Equal(3, lint.Count);
+        Assert.All(lint, d => Assert.Equal(BslSeverity.Warning, d.Severity));
+        Assert.Contains(lint, d => d.Code == "yoda-conditions" && d.Span.Line == 20);
+        Assert.Contains(lint, d => d.Code == "compare-with-boolean" && d.Span.Line == 20);
+        Assert.Contains(lint, d => d.Code == "self-assign" && d.Span.Line == 19);
+    }
+
+    [Fact]
+    public async Task Scenario5_Quick_Fix_Swaps_Yoda_Condition_Operands()
+    {
+        var h = OpenDemo("05-quick-fix.tbsl");
+        // Строка 20: `    Если 5 < Сумма И СкидкаЕсть = Истина Тогда` — курсор на `5`.
+        var actions = await h.CodeActionsAtAsync(19, 9);
+        var fix = Assert.Single(actions, a => a.Title == "Поменять операнды местами");
+        var textEdit = Assert.Single(Assert.Single(fix.Edit!.Changes!).Value);
+        Assert.Equal("Сумма > 5", textEdit.NewText);
+    }
+
+    // ───────────── Сценарий 6: панель «Проект» и сгенерированный BSL ─────────────
+
+    [Fact]
+    public async Task Scenario6_Project_Panel_Lists_Modules_And_Record()
+    {
+        var h = OpenDemo(Path.Combine("06-generated-bsl", "Страны.tbsl"));
+        var manifest = Path.Combine(h.Loader.GetProject(h.Uri)!.ManifestDirectory, "typedbsl.json");
+        var handler = new ProjectsListHandler(new ProjectLoader(), new WorkspaceState());
+
+        var result = await handler.Handle(
+            new ProjectsListParams { Manifests = new List<string> { manifest } }, CancellationToken.None);
+
+        Assert.Empty(result.Errors);
+        var project = Assert.Single(result.Projects);
+        Assert.Equal("Страны", project.Name);
+        Assert.Equal(2, project.Modules.Count);
+        var module = Assert.Single(project.Modules, m => m.Name == "Страны");
+        Assert.Equal("server-common", module.Kind);
+        Assert.Equal("Страна", Assert.Single(module.Records).Name);
+    }
+
+    [Fact]
+    public async Task Scenario6_Generated_Bsl_Contains_Lambda_Helpers()
+    {
+        var h = OpenDemo(Path.Combine("06-generated-bsl", "Страны.tbsl"));
+        var result = await new CompileHandler(h.Loader, h.Store).Handle(
+            new CompileParams { Uri = h.DocumentUri.ToString() }, CancellationToken.None);
+
+        Assert.Empty(result.Errors);
+        Assert.Equal("Страны", result.Module);
+        Assert.True(result.FromProject);
+        Assert.Contains("Возврат __typedbsl_map_0(__typedbsl_filter_1(Список));", result.Code);
+        Assert.Contains("Функция __typedbsl_record_Страна(", result.Code);
+    }
 }

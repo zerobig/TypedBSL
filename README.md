@@ -20,6 +20,9 @@ generics и современным синтаксисом, компилируе�
 [«TypedBSL: типизация, лямбды и Records для 1С, которые компилируются в обычный BSL»](https://infostart.ru/1c/articles/2886835/).
 Исходник статьи — в [`docs/articles/infostart-typedbsl.md`](docs/articles/infostart-typedbsl.md).
 
+Продолжение (что нового с v0.7.0-beta по v0.9.0-beta) — исходник в
+[`docs/articles/infostart-typedbsl-2.md`](docs/articles/infostart-typedbsl-2.md).
+
 ## Попробовать сейчас
 
 **[Открыть playground →](https://zerobig.github.io/TypedBSL/playground/)**
@@ -1416,7 +1419,7 @@ Inlay hints с типом неявной переменной (`X = 5` → `X: �
 
 ## Демо
 
-Четыре короткие записи работы расширения в VS Code (сценарии и как переснять —
+Шесть коротких записей работы расширения в VS Code (сценарии и как переснять —
 [`docs/demo/README.md`](docs/demo/README.md)):
 
 ### `ТаблицаЗначений<Record>`: схема, completion, ошибка типа
@@ -1449,13 +1452,32 @@ Inlay hints с типом неявной переменной (`X = 5` → `X: �
 `Тесты.Кейс(...)`, запускает набор через `typedbsl test` и показывает вывод
 раннера в Test Results: два кейса прошли, третий — нет (с текстом утверждения).
 
+### Quick Fix и bsldoc в подсказке
+
+![Quick Fix линтера и документация из bsldoc в подсказке](docs/demo/05-quick-fix.gif)
+
+Замечания линтера (`5 < Сумма`, `СкидкаЕсть = Истина`, `Итог = Итог`) правятся
+лампочкой `Ctrl+.` — правку считает компилятор и привязывает к диагностике.
+Hover на функции показывает описание из bsldoc: параметры с типами и возврат.
+
+### Панель «Проект» и сгенерированный BSL рядом с исходником
+
+![Панель «TypedBSL: Проект» и превью сгенерированного BSL](docs/demo/06-generated-bsl.gif)
+
+Панель «TypedBSL: Проект» показывает проекты окна, их модули с видом и
+`Рекорд`ы; клик по `Рекорд`у открывает объявление. Команда «TypedBSL: показать
+сгенерированный BSL» открывает рядом результат компиляции — тем же
+`ProjectPipeline`, что у CLI.
+
 ## Документация
 
 - [Руководство](docs/guide/README.md) — для 1С-разработчика: архитектурные приёмы
   («до / после»), что ловит компилятор, что получается в BSL.
   Онлайн-версия: <https://zerobig.github.io/TypedBSL/guide/>
 - [Статья на Инфостарт](https://infostart.ru/1c/articles/2886835/) — обзор проекта
-  (исходник: [`docs/articles/infostart-typedbsl.md`](docs/articles/infostart-typedbsl.md))
+  (исходник: [`docs/articles/infostart-typedbsl.md`](docs/articles/infostart-typedbsl.md));
+  продолжение «что нового с 0.7 по 0.9» —
+  [`docs/articles/infostart-typedbsl-2.md`](docs/articles/infostart-typedbsl-2.md)
 - [Backlog](docs/backlog.md) — план развития
 - [Ограничения](docs/limitations.md) — что не поддерживается и почему
 - [Примеры](examples/) — рабочий пример с Records, generics, лямбдами

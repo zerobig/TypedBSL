@@ -240,6 +240,14 @@ npx @vscode/vsce publish --packagePath typedbsl-win32-x64.vsix   # VSCE_PAT в �
 
 ![Test Explorer](https://github.com/zerobig/TypedBSL/raw/main/docs/demo/04-test-explorer.gif)
 
+**Quick Fix и bsldoc в подсказке**
+
+![Quick Fix и bsldoc в подсказке](https://github.com/zerobig/TypedBSL/raw/main/docs/demo/05-quick-fix.gif)
+
+**Панель «Проект» и сгенерированный BSL рядом с исходником**
+
+![Панель «Проект» и сгенерированный BSL](https://github.com/zerobig/TypedBSL/raw/main/docs/demo/06-generated-bsl.gif)
+
 ## Настройки
 
 | Настройка | По умолчанию | Что делает |

@@ -751,6 +751,124 @@ async function scenario04(ui) {
     await ui.shot('testing-single-case');
 }
 
+// Сценарий 5 (docs/demo/README.md): быстрые исправления линтера (лампочка
+// Ctrl+.) и документация из bsldoc в подсказке. Каждое исправление — это
+// `textDocument/codeAction` от сервера: правка посчитана по AST и привязана к
+// конкретной диагностике, поэтому после неё замечание линтера исчезает.
+async function scenario05(ui, ctx) {
+    const file = '05-quick-fix.tbsl';
+    await ui.openFile('05-quick-fix');
+    await ui.waitForProblems(0, { warnings: 3 });
+    await ui.shot('opened');
+    await ui.markStart();
+
+    // 1. Hover на экспортной функции: сигнатура и описание из bsldoc.
+    ui.step('hover «СкидкаПоСумме» → сигнатура и описание из bsldoc');
+    const docs = await ui.hover('СкидкаПоСумме', { within: 'Функция', hold: 3200 });
+    ui.assert(docs, 'Считает скидку по сумме заказа', 'Параметры:', 'Сумма (Число) — сумма заказа', 'Возвращает:');
+    await ui.shot('hover-docs');
+    await ui.hideHover();
+
+    // 2. Yoda-условие: Ctrl+. на `5 < Сумма` → поменять операнды местами.
+    ui.step('Ctrl+. на «5 < Сумма» → «Поменять операнды местами»');
+    await ui.goToLine(20, ctx.columnOf(file, 20, '5 < Сумма'));
+    await ui.press('Control+.');
+    const yoda = await ui.codeActions();
+    ui.assert(yoda.join(' | '), 'Поменять операнды местами');
+    await ui.wait(900);
+    await ui.shot('quickfix-yoda');
+    await ui.press('Enter');
+    ui.assert(await ui.text(), 'Если Сумма > 5 И СкидкаЕсть = Истина Тогда');
+    await ui.waitForProblems(0, { warnings: 2 });
+    await ui.wait(600);
+
+    // 3. Сравнение с булевым литералом.
+    ui.step('Ctrl+. на «СкидкаЕсть = Истина» → «Упростить сравнение с \'Истина\'»');
+    await ui.goToLine(20, ctx.columnOf(file, 20, 'СкидкаЕсть = Истина'));
+    await ui.press('Control+.');
+    const bool = await ui.codeActions();
+    ui.assert(bool.join(' | '), "Упростить сравнение с 'Истина'");
+    await ui.wait(900);
+    await ui.shot('quickfix-boolean');
+    await ui.press('Enter');
+    ui.assert(await ui.text(), 'Если Сумма > 5 И СкидкаЕсть Тогда');
+    await ui.waitForProblems(0, { warnings: 1 });
+    await ui.wait(600);
+
+    // 4. Присваивание самому себе: удалить строку целиком.
+    ui.step('Ctrl+. на «Итог = Итог» → «Удалить присваивание \'Итог = Итог\'»');
+    await ui.goToLine(19, ctx.columnOf(file, 19, 'Итог = Итог'));
+    await ui.press('Control+.');
+    const selfAssign = await ui.codeActions();
+    ui.assert(selfAssign.join(' | '), "Удалить присваивание 'Итог = Итог'");
+    await ui.wait(900);
+    await ui.shot('quickfix-self-assign');
+    await ui.press('Enter');
+    ui.assert(await ui.text(), 'Итог: Число = 0;', 'Возврат Итог;');
+    ui.assertNot(await ui.text(), 'Итог = Итог;');
+    await ui.waitForProblems(0, { warnings: 0 });
+    await ui.wait(2200);
+    await ui.shot('fixed');
+}
+
+// Сценарий 6 (docs/demo/README.md): панель «TypedBSL: Проект» (проект →
+// модули → Records, данные — запрос `typedbsl/projects/list` по уже
+// загруженному проекту) и «показать сгенерированный BSL» рядом с исходником
+// (запрос `typedbsl/compile` — тот же ProjectPipeline, что у CLI).
+async function scenario06(ui) {
+    await ui.openFile('Страны');
+    await ui.waitForProblems(0);
+    await ui.shot('opened');
+    await ui.markStart();
+
+    // 1. Панель «TypedBSL: Проект»: проект, группа «Модули», модули с видом.
+    ui.step('Ctrl+Shift+P → «View: Show TypedBSL» → дерево: модули и Рекорды');
+    await ui.paletteRun('Show TypedBSL', 'TypedBSL');
+    await ui.waitFor(
+        async () => (await ui.sidebarRows()).length > 0,
+        { timeout: 25_000, describe: 'дерево проекта в боковой панели' });
+    // Корневой узел (проект) приходит свёрнутым — раскрываем стрелкой.
+    await ui.expandFirstSidebarRow();
+    await ui.waitFor(
+        async () => (await ui.sidebarRows()).some((r) => r.includes('Модули (2)')),
+        { timeout: 20_000, describe: 'группа «Модули (2)» в дереве' });
+    ui.assert((await ui.sidebarRows()).join(' | '), 'Страны', 'Модули (2)', 'server-common', 'Отчет');
+    await ui.wait(900);
+    await ui.shot('project-tree');
+
+    // 2. Раскрыть модуль «Страны» → Record «Страна» → клик открывает объявление.
+    ui.step('раскрыть модуль «Страны» → Record «Страна» → клик открывает объявление');
+    await ui.expandSidebarRow('Страны', 'server-common');
+    await ui.waitFor(
+        async () => (await ui.sidebarRows()).some((r) => r.includes('Рекорд')),
+        { timeout: 10_000, describe: 'узел Record’а в дереве' });
+    await ui.wait(700);
+    await ui.shot('record-node');
+    await ui.clickSidebarRow('Страна', 'Рекорд');
+    ui.assert(await ui.cursorText(), 'Ln 6,');
+    await ui.wait(1600);
+    await ui.shot('go-to-record');
+
+    // 3. «TypedBSL: показать сгенерированный BSL» → `Страны.bsl` рядом.
+    // Панель уже показали — закрываем её (Ctrl+B), чтобы исходнику и превью
+    // досталось по половине окна.
+    ui.step('Ctrl+Shift+P → «TypedBSL: показать сгенерированный BSL» → `Страны.bsl` рядом');
+    await ui.press('Control+B');
+    await ui.wait(700);
+    await ui.paletteRun('TypedBSL: показать', 'сгенерированный BSL');
+    await ui.wait(1500);
+    const toasts = await ui.notifications();
+    if (toasts.length) throw new Error(`уведомления после команды: ${toasts.join(' | ')}`);
+    await ui.waitForActiveTab('Страны.bsl');
+    await ui.waitFor(
+        async () => (await ui.text()).includes('__typedbsl_map_0'),
+        { timeout: 20_000, describe: 'сгенерированный BSL в превью' });
+    ui.assert(await ui.text(), '__typedbsl_filter_1', 'Сгенерированные помощники');
+    await ui.wait(1800);
+    await ui.shot('generated-bsl');
+    await ui.wait(2600);
+}
+
 // ── сценарии: файлы, исходные правки, GIF ─────────────────────────────────
 
 const SCENARIOS = [
@@ -794,6 +912,22 @@ const SCENARIOS = [
             to: '"smoke.os"',
         }],
         run: scenario04,
+    },
+    {
+        id: '05',
+        title: 'Quick Fix: быстрые исправления линтера и bsldoc в подсказке',
+        gif: '05-quick-fix.gif',
+        folder: '',
+        patches: [],
+        run: scenario05,
+    },
+    {
+        id: '06',
+        title: 'Панель «Проект» и сгенерированный BSL рядом с исходником',
+        gif: '06-generated-bsl.gif',
+        folder: '06-generated-bsl',
+        patches: [],
+        run: scenario06,
     },
 ];
 
@@ -1246,15 +1380,19 @@ function createUi(page, { app, debug, tag, park }) {
         });
     }
 
-    async function waitForProblems(expected, { timeout = 25_000 } = {}) {
+    // `warnings` — ждать ещё и точное число предупреждений (lint-диагностики
+    // линтера приходят как Warning: сценарий 05 считает по ним исчезновение
+    // замечаний после Quick Fix).
+    async function waitForProblems(expected, { timeout = 25_000, warnings = null } = {}) {
         const deadline = Date.now() + timeout;
         let last = null;
         while (Date.now() < deadline) {
             last = await problems();
-            if (last.errors === expected) return last;
+            if (last.errors === expected && (warnings === null || last.warnings === warnings)) return last;
             await wait(200);
         }
-        throw new Error(`диагностика не сошлась: ждали ошибок ${expected}, ` +
+        throw new Error(`диагностика не сошлась: ждали ошибок ${expected}` +
+            `${warnings === null ? '' : ` и предупреждений ${warnings}`}, ` +
             `в статус-баре ${JSON.stringify(last)}`);
     }
 
@@ -1376,6 +1514,96 @@ function createUi(page, { app, debug, tag, park }) {
         await wait(settle);
     }
 
+    // Пункты меню «Quick Fix» (Ctrl+.): список правок от сервера
+    // (`textDocument/codeAction`), виджет — `.action-widget` в контекстном слое.
+    async function codeActions({ timeout = 10_000 } = {}) {
+        await page.locator('.context-view .action-widget').first()
+            .waitFor({ state: 'visible', timeout });
+        await wait(500);
+        return page.evaluate(() => [...document.querySelectorAll('.context-view .action-widget .monaco-list-row')]
+            .map((r) => (r.textContent ?? '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim()));
+    }
+
+    // Команда через палитру (Ctrl+Shift+P): ввести текст, дождаться строки,
+    // содержащей `expect`, и выполнить её (первую в списке).
+    async function paletteRun(filter, expect, { settle = 900 } = {}) {
+        await page.keyboard.press('Control+Shift+P');
+        await page.locator('.quick-input-widget:visible').first()
+            .waitFor({ state: 'visible', timeout: 10_000 });
+        await wait(250);
+        await page.keyboard.insertText(filter);
+        const rows = await quickInputRows();
+        assert(rows.join(' | '), expect);
+        await page.keyboard.press('Enter');
+        await wait(settle);
+        return rows;
+    }
+
+    // Тексты всплывающих уведомлений (тосты в правом нижнем углу).
+    async function notifications() {
+        return page.evaluate(() => [...document.querySelectorAll('.notifications-toasts .notification-list-item')]
+            .map((n) => (n.textContent ?? '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim()));
+    }
+
+    // Тексты строк боковой панели (дерево проекта, Testing).
+    async function sidebarRows() {
+        return page.evaluate(() => [...document.querySelectorAll('.part.sidebar .monaco-list-row')]
+            .map((r) => (r.textContent ?? '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim()));
+    }
+
+    // Строка дерева боковой панели: должна содержать все подстроки `needles`
+    // (одной мало: у проекта, модуля и Record'а бывают одинаковые имена).
+    async function sidebarRowSelector(needles) {
+        return page.evaluateHandle((needles) => [...document.querySelectorAll('.part.sidebar .monaco-list-row')]
+            .find((r) => needles.every((n) => (r.textContent ?? '').includes(n))) ?? null, needles);
+    }
+
+    // Раскрыть первую строку дерева (корневой узел — проект приходит
+    // свёрнутым, а его подпись зависит от каталога: `Страны workspace`).
+    async function expandFirstSidebarRow() {
+        const box = await page.evaluate(() => {
+            const row = document.querySelector('.part.sidebar .monaco-list-row');
+            if (!row) return null;
+            const twistie = row.querySelector('.monaco-tl-twistie');
+            const r = (twistie ?? row).getBoundingClientRect();
+            return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+        });
+        if (!box) throw new Error('в боковой панели нет ни одной строки дерева');
+        await glideTo(box.x, box.y, 240);
+        await page.mouse.click(box.x, box.y);
+        await wait(700);
+    }
+
+    // Раскрыть узел дерева кликом по стрелке (клик по самой строке выполняет
+    // команду узла — открывает файл, а фокус уходит в редактор).
+    async function expandSidebarRow(...needles) {
+        const handle = await sidebarRowSelector(needles);
+        const el = handle.asElement();
+        if (!el) throw new Error(`в боковой панели нет строки: ${needles.join(' + ')}`);
+        const box = await el.evaluate((row) => {
+            const twistie = row.querySelector('.monaco-tl-twistie');
+            const r = (twistie ?? row).getBoundingClientRect();
+            return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+        });
+        await glideTo(box.x, box.y, 240);
+        await page.mouse.click(box.x, box.y);
+        await wait(600);
+    }
+
+    // Клик по строке дерева боковой панели (выполняет команду узла).
+    async function clickSidebarRow(...needles) {
+        const handle = await sidebarRowSelector(needles);
+        const el = handle.asElement();
+        if (!el) throw new Error(`в боковой панели нет строки: ${needles.join(' + ')}`);
+        const box = await el.evaluate((row) => {
+            const r = row.getBoundingClientRect();
+            return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+        });
+        await glideTo(box.x, box.y, 240);
+        await page.mouse.click(box.x, box.y);
+        await wait(800);
+    }
+
     // Текст нижней панели (в сценарии 04 — вкладка Test Results).
     async function panelText() {
         return norm(await page.locator('.part.panel').first().innerText());
@@ -1442,6 +1670,8 @@ function createUi(page, { app, debug, tag, park }) {
         problems, waitForProblems, peekText, quickInputRows, codelens, renameBox, undoUntil,
         openTestingView, testingRows, waitTestingRows, clickTestingRow, openTestingCase,
         clickTestingRunAll, clickTestingRun, panelText,
+        codeActions, paletteRun, sidebarRows, expandFirstSidebarRow, expandSidebarRow, clickSidebarRow,
+        notifications,
         markStart, endMark,
         // Отрезок записи между метками сценария (null — сценарий не разметил).
         get videoRange() {

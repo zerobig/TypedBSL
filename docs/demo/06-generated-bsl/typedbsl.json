@@ -1,0 +1,8 @@
+﻿{
+    "version": 1,
+    "name": "Страны",
+    "modules": [
+        { "file": "Страны.tbsl", "kind": "server-common", "name": "Страны" },
+        { "file": "Отчет.tbsl",  "kind": "server-common", "name": "Отчет" }
+    ]
+}

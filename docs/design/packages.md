@@ -330,11 +330,57 @@ README.md                        ← как опубликовать пакет
       Открыто для шага 7 (LSP): показ пакета/версии в панели «Проект» и сброс
       кэша по `typedbsl.lock.json` (в CLI `--tree` — это дерево ANTLR одного
       файла, к списку модулей проекта оно отношения не имеет).
-- [ ] **5. Каталог и установка** (`src/TypedBsl.Packages/`): `RegistryClient`
+- [x] **5. Каталог и установка** (`src/TypedBsl.Packages/`): `RegistryClient`
       (index/entry, кэш, `--offline`, `--registry`), `PackageInstaller`
       (download → unzip → `path` → verify → атомарная замена → lock),
       `IPackageArchiveSource` (`GitHubArchiveSource`, локальный для тестов),
       `PackagePublisher`; `PackageRegistryTests`, `PackageInstallerTests`.
+      Решения, принятые при реализации:
+      - `index.json` — `{ "version": 1, "packages": { "<имя>": { latest,
+        description, repository } } }`; запись `packages/<имя>.json` — ровно по
+        §2.3. Незнакомые поля читатель каталога игнорирует (в отличие от lock:
+        каталог обновляют независимо от версии клиента);
+      - источник каталога: `--registry <dir|url>` → env `TYPEDBSL_REGISTRY` →
+        `https://raw.githubusercontent.com/zerobig/TypedBSL.registry/main/`;
+        всё, что не `http(s)://` и не `file://`, считается локальным каталогом
+        (тесты без сети и корпоративные зеркала), `--offline` его не ломает;
+      - кэш каталога — `%LOCALAPPDATA%/TypedBSL/registry/` (`index.json`,
+        `packages/<имя>.json`), свежесть по mtime (TTL 24 ч), `--refresh` мимо
+        кэша, `--offline` — только кэш; запись через временный файл;
+      - архивы: `IPackageArchiveSource.GetArchive(repo, commit)` → путь к zip;
+        `GitHubArchiveSource` — `codeload.github.com/<repo>/zip/<commit>` и кэш
+        `%LOCALAPPDATA%/TypedBSL/archives/<owner>/<repo>@<commit>.zip`;
+        `LocalArchiveSource` — `<dir>/<owner>/<repo>@<commit>.zip` (фикстуры
+        тестов, зеркала);
+      - версия из lock — источник истины, пока попадает в диапазон (`install`
+        не поднимает версии молча); иначе версия выбирается по каталогу:
+        максимальная подходящая, при наличии стабильных — только стабильные;
+        `path`-зависимости в lock не пишутся;
+      - `--locked` проверяется до любых записей: план сравнивается с lock по
+        `requested`/`version`/`commit`/`repo`/`path`/`contentHash`;
+      - `contentHash` сверяется с записью каталога до переноса; расхождение —
+        ошибка, на диск ничего не ставится; несоответствие уже лежащего
+        каталога — повод переустановить (кроме `--offline`);
+      - атомарность: распаковка в `<имя>/.tmp-<guid>/`, затем staging
+        `.new-<guid>/` и переименование `target` → `.old-<guid>` → `target`
+        (`Directory.Move` в пределах тома); codeload кладёт всё в
+        `<repo>-<commit>/`, поэтому пробуются и обёртка, и корень, `path`
+        проверяется на выход за пределы архива;
+      - лишнее удаляется: пакеты, выпавшие из lock, и старые версии пакета —
+        из `.typedbsl/packages/`;
+      - `PackagePublisher`: `git rev-parse` (корень и HEAD), `git status`
+        (незакоммиченное в пакете — ошибка), `git ls-files -z` (что и попадает в
+        архив; `include` для `ContentHash`), версия — `--version` или тег на
+        HEAD (`v` отрезается), описание и репозиторий — из существующей записи,
+        иначе из `git remote get-url origin` (ssh → https, `.git` отрезается);
+        повтор с тем же содержимым идемпотентен, та же версия с другим — ошибка
+        «опубликуйте новую версию»; версии в записи — по возрастанию SemVer;
+      - `PackageEntry.Save`/`RegistryIndex.Save` создают каталог (запись кладётся
+        в `packages/` каталога или в `--out`).
+      Тесты: `PackageRegistryTests` (10), `PackageInstallerTests` (14),
+      `PackagePublisherTests` (9, локальный временный git-репозиторий, без сети:
+      коммит, тег, незакоммиченное, неразбираемый модуль, неизменяемость версии,
+      порядок версий).
 - [ ] **6. CLI.** `src/TypedBsl.Cli/PackageCommand.cs` + `PackageArguments.cs`,
       ветка в `Program.cs`, справка; `PackageCommandTests`.
 - [ ] **7. LSP.** штамп `ProjectLoader`, исключение `.typedbsl` из discovery,

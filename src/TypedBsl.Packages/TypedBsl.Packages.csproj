@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Сетевой слой менеджера пакетов: каталог (`zerobig/TypedBSL.registry`),
+       установка (скачать → распаковать → проверить → lock) и публикация записи
+       в каталог. Компилятор и LSP живут без этого проекта: они читают только
+       то, что уже лежит в `.typedbsl/packages/` (см. TypedBsl.Compiler.Packages). -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>TypedBsl.Packages</RootNamespace>
+    <AssemblyName>TypedBsl.Packages</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\TypedBsl.Compiler\TypedBsl.Compiler.csproj" />
+  </ItemGroup>
+
+</Project>

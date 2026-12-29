@@ -4,6 +4,7 @@
     <Project Path="src/TypedBsl.Compiler/TypedBsl.Compiler.csproj" />
     <Project Path="src/TypedBsl.LanguageServer/TypedBsl.LanguageServer.csproj" />
     <Project Path="src/TypedBsl.Playground/TypedBsl.Playground.csproj" />
+    <Project Path="src/TypedBsl.Packages/TypedBsl.Packages.csproj" />
     <Project Path="src/TypedBsl.Testing/TypedBsl.Testing.csproj" />
   </Folder>
   <Folder Name="/tests/">

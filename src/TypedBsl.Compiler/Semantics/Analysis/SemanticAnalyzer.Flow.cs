@@ -1180,11 +1180,15 @@ public sealed partial class SemanticAnalyzer
                 .Where(a => !coveredAlts.Any(cv => SameType(cv, a)))
                 .ToList();
             if (uncovered.Count > 0)
+            {
+                // Record'ы этого модуля — без префикса модуля (как в исходнике).
+                var names = uncovered.Select(a => TypeText.Format(a, _currentModuleName)).ToList();
                 Error(span,
-                    $"Выбор без Иначе: не покрыты " +
-                    // Record'ы этого модуля — без префикса модуля (как в исходнике).
-                    string.Join(", ", uncovered.Select(a => TypeText.Format(a, _currentModuleName))) +
-                    ". Добавьте ветки или Иначе.");
+                    $"Выбор без Иначе: не покрыты {string.Join(", ", names)}. " +
+                    "Добавьте ветки или Иначе.",
+                    // P5-46: те же имена — данные правки «вставить ветки».
+                    fix: new DiagnosticFix(DiagnosticFixKinds.CaseExhaustive, names));
+            }
             return;
         }
         if (!coveredNonUnion)
@@ -1978,19 +1982,19 @@ public sealed partial class SemanticAnalyzer
     /// <param name="code">P4-14d: код lint-правила (<see cref="LintRuleCodes"/>) —
     /// нужен управляющим комментариям <c>// typedbsl-lint-disable…</c>.
     /// <c>null</c> — обычная диагностика семантики (не подавляется).</param>
-    private void Error(SourceSpan span, string message, string? code = null)
-        => _diagnostics.Add(new Diagnostic(span, message, DiagnosticSeverity.Error, code));
+    private void Error(SourceSpan span, string message, string? code = null, DiagnosticFix? fix = null)
+        => _diagnostics.Add(new Diagnostic(span, message, DiagnosticSeverity.Error, code) { Fix = fix });
 
     /// <param name="code">См. <see cref="Error"/>.</param>
-    private void Warn(SourceSpan span, string message, string? code = null)
-        => _diagnostics.Add(new Diagnostic(span, message, DiagnosticSeverity.Warning, code));
+    private void Warn(SourceSpan span, string message, string? code = null, DiagnosticFix? fix = null)
+        => _diagnostics.Add(new Diagnostic(span, message, DiagnosticSeverity.Warning, code) { Fix = fix });
 
     private const string NonStrictSuffix = " (нестрогий режим: --strict сделает это ошибкой)";
 
-    private void TypeErrorOrWarn(SourceSpan span, string message)
+    private void TypeErrorOrWarn(SourceSpan span, string message, DiagnosticFix? fix = null)
     {
-        if (_strict) Error(span, message);
-        else Warn(span, message + NonStrictSuffix);
+        if (_strict) Error(span, message, fix: fix);
+        else Warn(span, message + NonStrictSuffix, fix: fix);
     }
 
     /// <summary>

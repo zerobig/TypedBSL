@@ -338,4 +338,105 @@ public class CodeActionsTests
         Assert.Contains(fixes, f => f.Code == LintRuleCodes.EmptyExcept
             && f.Title.Contains("Отключить правило", StringComparison.Ordinal));
     }
+
+    // ───────────── P5-46: правки по семантическим диагностикам ─────────────
+
+    [Fact]
+    public void CaseExhaustive_Adds_Missing_Branches()
+    {
+        const string source = """
+            Функция Ф(Х: Число | Строка): Число
+                Возврат Выбор Х
+                    Когда Число => 1
+                КонецВыбора;
+            КонецФункции
+            """;
+        var fix = Assert.Single(Fixes(source),
+            f => f.Title.Contains("Добавить ветки для", StringComparison.Ordinal));
+        Assert.Null(fix.Code);   // семантическая диагностика — без кода правила
+        Assert.Contains("Строка", fix.Title);
+
+        var patched = Apply(source, fix.Edits);
+
+        Assert.Contains("Когда Строка => Неопределено", patched);
+        var (_, diags2) = Analyze(patched);
+        Assert.DoesNotContain(diags2, d => d.Message.Contains("Выбор без Иначе"));
+    }
+
+    [Fact]
+    public void MissingReturnAnnotation_Adds_Inferred_Type()
+    {
+        const string source = """
+            Функция Ф(Х: Число)
+                Возврат Х;
+            КонецФункции
+            """;
+        var fix = Fix(source, LintRuleCodes.MissingReturnAnnotation, "Указать тип возврата");
+        Assert.Contains("Число", fix.Title);
+
+        var patched = Apply(source, fix.Edits);
+
+        Assert.Contains("Функция Ф(Х: Число): Число", patched);
+        var (_, diags2) = Analyze(patched);
+        Assert.DoesNotContain(diags2, d => d.Code == LintRuleCodes.MissingReturnAnnotation);
+    }
+
+    [Fact]
+    public void MissingReturn_Adds_Throw_At_End()
+    {
+        const string source = """
+            Функция Ф(У: Булево): Число
+                Если У Тогда
+                    Возврат 1;
+                КонецЕсли;
+            КонецФункции
+            """;
+        var fix = Fix(source, LintRuleCodes.MissingReturn, "в конец функции");
+
+        var patched = Apply(source, fix.Edits);
+
+        // Вставка — перед `КонецФункции`, отступ на 4 глубже него.
+        var lines = patched.Replace("\r\n", "\n").Split('\n');
+        var throwLine = Array.FindIndex(lines, l =>
+            l.Contains("ВызватьИсключение(\"Не реализовано\");", StringComparison.Ordinal));
+        Assert.True(throwLine > 0);
+        // `КонецФункции` в этом исходнике без отступа — вставка на 4 глубже него.
+        Assert.Equal("    ВызватьИсключение(\"Не реализовано\");", lines[throwLine]);
+        Assert.Equal("КонецФункции", lines[throwLine + 1]);
+    }
+
+    [Fact]
+    public void ReturnNullable_Adds_Undefined_Guard()
+    {
+        const string source = """
+            Функция Ф(Х: Число | Неопределено): Число
+                Возврат Х;
+            КонецФункции
+            """;
+        var fix = Assert.Single(Fixes(source),
+            f => f.Title.Contains("Проверить 'Х' на Неопределено", StringComparison.Ordinal));
+        Assert.Null(fix.Code);
+
+        var patched = Apply(source, fix.Edits);
+
+        Assert.Contains("Если Х = Неопределено Тогда", patched);
+        Assert.Contains("Возврат Х;", patched);
+        // После проверки Х сужается до Число — несовместимости больше нет.
+        var (_, diags2) = Analyze(patched);
+        Assert.DoesNotContain(diags2, d => d.Message.Contains("несовместим"));
+    }
+
+    [Fact]
+    public void ReturnNullable_No_Fix_For_Unrelated_Type()
+    {
+        // Возврат строки из функции с типом Число — правки «проверить на
+        // Неопределено» быть не должно (Неопределено тут ни при чём).
+        const string source = """
+            Функция Ф(): Число
+                Возврат "нет";
+            КонецФункции
+            """;
+        Assert.DoesNotContain(Fixes(source),
+            f => f.Title.Contains("на Неопределено", StringComparison.Ordinal));
+    }
 }

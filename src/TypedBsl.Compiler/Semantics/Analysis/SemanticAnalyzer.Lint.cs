@@ -114,11 +114,25 @@ public sealed partial class SemanticAnalyzer
     /// </summary>
     private void CheckMissingReturnAnnotation(FuncDeclAst f)
     {
-        if (f.IsFunction && f.ReturnType is null)
-            Warn(f.Span,
-                "Функция без явного типа возвращаемого значения. Укажите ': Тип' — " +
-                "иначе результат вызова не типизируется.",
-                LintRuleCodes.MissingReturnAnnotation);
+        if (!f.IsFunction || f.ReturnType is not null) return;
+
+        // P5-46: если тип возврата уже выведен из `Возврат X` — подсказываем его
+        // в быстром исправлении (`: <Тип>`). Вывод — тот же, что у
+        // ApplyInferredReturnType (`Возврат` без значения сюда не попадает).
+        DiagnosticFix? fix = null;
+        var known = _inferredReturnTypes?.Where(t => t is not UnknownType).ToList();
+        if (known is { Count: > 0 })
+        {
+            var inferred = UnionType.Normalize(known);
+            if (inferred is not UnknownType)
+                fix = new DiagnosticFix(DiagnosticFixKinds.ReturnType,
+                    new[] { TypeText.Format(inferred, _currentModuleName) });
+        }
+
+        Warn(f.Span,
+            "Функция без явного типа возвращаемого значения. Укажите ': Тип' — " +
+            "иначе результат вызова не типизируется.",
+            LintRuleCodes.MissingReturnAnnotation, fix);
     }
 
     // ───────────── Правило 3: объявлен тип возврата, но нет Возврат ─────────────

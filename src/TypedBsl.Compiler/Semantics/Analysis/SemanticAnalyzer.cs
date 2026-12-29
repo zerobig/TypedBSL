@@ -1640,7 +1640,31 @@ public sealed partial class SemanticAnalyzer
         if (!IsCompatible(returnType, actual)
             && !(returnType is NamedTagType brandRet && IsCompatible(brandRet.Base, actual)))
             TypeErrorOrWarn(value.Span,
-                $"Тип возвращаемого значения '{actual}' несовместим с объявленным '{returnType}'.");
+                $"Тип возвращаемого значения '{actual}' несовместим с объявленным '{returnType}'.",
+                // P5-46: `T | Неопределено` там, где объявлен `T` — быстрый фикс
+                // «проверить на Неопределено перед Возврат».
+                NullableReturnFix(returnType, actual));
+    }
+
+    /// <summary>
+    /// P5-46: данные правки «проверить на <c>Неопределено</c>» — когда
+    /// фактический тип возврата это <c>T | Неопределено</c>, а объявленный — <c>T</c>
+    /// (после снятия <c>Неопределено</c> совместим). Иначе правки нет.
+    /// </summary>
+    private static DiagnosticFix? NullableReturnFix(Type declared, Type actual)
+    {
+        if (actual is not UnionType union) return null;
+        if (!union.Alternatives.Any(a => a is PrimitiveType { Kind: PrimitiveKind.Undefined }))
+            return null;
+
+        var rest = union.Alternatives
+            .Where(a => a is not PrimitiveType { Kind: PrimitiveKind.Undefined })
+            .ToList();
+        if (rest.Count == 0) return null;
+
+        return IsCompatible(declared, UnionType.Normalize(rest))
+            ? new DiagnosticFix(DiagnosticFixKinds.ReturnNullable, Array.Empty<string>())
+            : null;
     }
 
     /// <summary>

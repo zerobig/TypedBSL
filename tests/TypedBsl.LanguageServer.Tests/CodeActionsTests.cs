@@ -188,4 +188,49 @@ public class CodeActionsTests
         var lint = h.Cache.GetLintDiagnostics(h.Uri, h.Open(patched, version: 2), null);
         Assert.DoesNotContain(lint, d => d.Code == LintRuleCodes.YodaConditions);
     }
+
+    // ───────────── P5-46: лампочка на семантических диагностиках ─────────────
+
+    [Fact]
+    public async Task Semantic_Diagnostic_Offers_QuickFix()
+    {
+        // Несовместимость возврата `Число | Неопределено` → `Число`: правка —
+        // проверить на Неопределено. Кода правила у диагностики нет.
+        const string source = """
+            Функция Тест(Х: Число | Неопределено): Число
+                Возврат Х;
+            КонецФункции
+            """;
+        var h = new LspTestHarness();
+        h.Open(source);
+
+        var actions = await h.CodeActionsAtAsync(1, 12);
+        var fix = Find(actions, "Проверить 'Х' на Неопределено");
+
+        Assert.NotNull(fix);
+        var edit = Assert.Single(fix!.Edit!.Changes!).Value.Single();
+        var patched = Apply(source, edit);
+        Assert.Contains("Если Х = Неопределено Тогда", patched);
+    }
+
+    [Fact]
+    public async Task Incomplete_Case_Offers_Branch_QuickFix()
+    {
+        const string source = """
+            Функция Тест(Х: Число | Строка): Число
+                Возврат Выбор Х
+                    Когда Число => 1
+                КонецВыбора;
+            КонецФункции
+            """;
+        var h = new LspTestHarness();
+        h.Open(source);
+
+        var actions = await h.CodeActionsAtAsync(2, 12);
+        var fix = Find(actions, "Добавить ветки для");
+
+        Assert.NotNull(fix);
+        var edit = Assert.Single(fix!.Edit!.Changes!).Value.Single();
+        Assert.Contains("Когда Строка => Неопределено", Apply(source, edit));
+    }
 }

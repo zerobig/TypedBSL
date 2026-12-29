@@ -3,6 +3,7 @@ using OmniSharp.Extensions.LanguageServer.Protocol.Client.Capabilities;
 using OmniSharp.Extensions.LanguageServer.Protocol.Document;
 using OmniSharp.Extensions.LanguageServer.Protocol.Models;
 using TypedBsl.Compiler.Ast;
+using TypedBsl.Compiler.Semantics.Analysis;
 using TypedBsl.Compiler.Semantics.Query;
 using BslDiagnostic = TypedBsl.Compiler.Semantics.Diagnostic;
 using LspDiagnostic = OmniSharp.Extensions.LanguageServer.Protocol.Models.Diagnostic;
@@ -51,15 +52,25 @@ public sealed class CodeActionsHandler : CodeActionHandlerBase
             var doc = _store.Get(uri);
             if (doc?.Ast is null) return Task.FromResult<CommandOrCodeActionContainer?>(null);
 
-            var lint = _cache.GetLintDiagnostics(uri, doc, _loader.GetProject(uri));
-            var fixes = CodeActions.Compute(doc.Ast, doc.Source, lint);
+            var project = _loader.GetProject(uri);
+            var lint = _cache.GetLintDiagnostics(uri, doc, project);
+            // P5-46: лампочка и на семантических диагностиках (неполный «Выбор»,
+            // несовместимость возврата) — их данные для правки лежат в
+            // Diagnostic.Fix, а кода правила у них нет.
+            var diagnostics = new List<BslDiagnostic>(lint);
+            if (_cache.GetOrCreate(uri, doc, project) is { } provider)
+            {
+                diagnostics.AddRange(provider.Diagnostics.Where(
+                    d => !LintRuleCodes.IsKnown(d.Code)));
+            }
+            var fixes = CodeActions.Compute(doc.Ast, doc.Source, diagnostics);
             if (fixes.Count == 0) return Task.FromResult<CommandOrCodeActionContainer?>(null);
 
             var actions = new List<CommandOrCodeAction>();
             foreach (var fix in fixes)
             {
                 if (!Overlaps(fix.DiagnosticSpan, request.Range)) continue;
-                actions.Add(new CommandOrCodeAction(ToLspAction(fix, lint, request)));
+                actions.Add(new CommandOrCodeAction(ToLspAction(fix, diagnostics, request)));
             }
 
             return Task.FromResult<CommandOrCodeActionContainer?>(
@@ -86,13 +97,13 @@ public sealed class CodeActionsHandler : CodeActionHandlerBase
         };
 
     private static CodeAction ToLspAction(
-        CodeActionFix fix, IReadOnlyList<BslDiagnostic> lint, CodeActionParams request)
+        CodeActionFix fix, IReadOnlyList<BslDiagnostic> diagnostics, CodeActionParams request)
         => new()
         {
             Title = fix.Title,
             Kind = CodeActionKind.QuickFix,
             IsPreferred = fix.IsPreferred,
-            Diagnostics = lint
+            Diagnostics = diagnostics
                 .Where(d => d.Code == fix.Code && d.Span == fix.DiagnosticSpan)
                 .Select(d => DiagnosticsHandler.ToProtocolDiagnostic(
                     d, LspNavigation.ToRange(d.Span)))

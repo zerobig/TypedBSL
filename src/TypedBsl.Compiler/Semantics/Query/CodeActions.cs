@@ -66,10 +66,13 @@ public static class CodeActions
             if (LintRuleCodes.Canonical(d.Code) is not { } code) continue;
             wanted.Add((code, d.Span));
         }
-        if (wanted.Count == 0) return Array.Empty<CodeActionFix>();
+        // P5-46: у семантических диагностик кода нет — их правки привязаны к
+        // данным Diagnostic.Fix (альтернативы union'а, выведенный тип и т.п.).
+        var hasSemantic = diagnostics.Any(d => d.Fix is not null && d.Span != SourceSpan.None);
+        if (wanted.Count == 0 && !hasSemantic) return Array.Empty<CodeActionFix>();
 
         var fixes = new List<CodeActionFix>();
-        var ctx = new Context(map, wanted, fixes);
+        var ctx = new Context(map, wanted, fixes, diagnostics);
 
         Walk(module, ctx);
 
@@ -100,21 +103,36 @@ public static class CodeActions
     private sealed class Context
     {
         public Context(
-            LineMap map, HashSet<(string Code, SourceSpan Span)> wanted, List<CodeActionFix> fixes)
+            LineMap map, HashSet<(string Code, SourceSpan Span)> wanted, List<CodeActionFix> fixes,
+            IReadOnlyList<Diagnostic> diagnostics)
         {
             Map = map;
             Wanted = wanted;
             Fixes = fixes;
+            Diagnostics = diagnostics;
         }
 
         public LineMap Map { get; }
         public HashSet<(string Code, SourceSpan Span)> Wanted { get; }
         public List<CodeActionFix> Fixes { get; }
+        public IReadOnlyList<Diagnostic> Diagnostics { get; }
 
         /// <summary>Есть ли диагностика правила <paramref name="code"/> на этом спане.</summary>
         public bool Wants(string code, SourceSpan span) => Wanted.Contains((code, span));
 
+        /// <summary>
+        /// Диагностика с данными правки <paramref name="kind"/> на этом спане
+        /// (P5-46: семантические диагностики кода не имеют — ищем по данным).
+        /// </summary>
+        public Diagnostic? FixAt(SourceSpan span, string kind)
+            => Diagnostics.FirstOrDefault(d => d.Span == span && d.Fix?.Kind == kind);
+
         public string Text(SourceSpan span) => Map.TextOf(span);
+
+        /// <summary>Отступ строки (пробелы/табы до первого символа).</summary>
+        public string Indent(int line) => Map.IndentOf(line);
+
+        public string NewLine => Map.NewLine;
 
         /// <summary>Текст выражения как операнд: составные выражения — в скобках,
         /// иначе перестановка/сворачивание меняет приоритеты
@@ -128,7 +146,7 @@ public static class CodeActions
         }
 
         public void Add(
-            string title, string code, SourceSpan diagnosticSpan,
+            string title, string? code, SourceSpan diagnosticSpan,
             IReadOnlyList<CodeActionEdit> edits, bool preferred = false)
             => Fixes.Add(new CodeActionFix(title, code, diagnosticSpan, edits, preferred));
 
@@ -167,7 +185,10 @@ public static class CodeActions
         switch (node)
         {
             case AssignmentStmtAst a: AddSelfAssign(a, ctx); break;
-            case ReturnStmtAst r: AddUselessReturn(r, ctx); break;
+            case ReturnStmtAst r:
+                AddUselessReturn(r, ctx);
+                AddReturnNullableCheck(r, ctx);   // P5-46
+                break;
             case MemberAccessExprAst m: AddRedundantObjectAccess(m, ctx); break;
             case BinaryExprAst b:
                 AddYodaCondition(b, ctx);
@@ -176,6 +197,12 @@ public static class CodeActions
                 break;
             case TernaryExprAst t: AddUselessTernary(t, ctx); break;
             case LambdaExprAst lam: AddUnusedLambdaParams(lam, ctx); break;
+            // P5-46: правки по семантическим диагностикам (данные — Diagnostic.Fix).
+            case FuncDeclAst f:
+                AddMissingReturnAnnotation(f, ctx);
+                AddMissingReturn(f, ctx);
+                break;
+            case CaseExprAst c: AddCaseExhaustive(c, ctx); break;
         }
 
         foreach (var child in AstQuery.ChildrenOf(node))
@@ -316,6 +343,169 @@ public static class CodeActions
         }
     }
 
+    // ───────────── P5-46: правки по семантическим диагностикам ─────────────
+
+    /// <summary>
+    /// Неисчерпывающий <c>Выбор</c> без <c>Иначе</c> → вставить перед
+    /// <c>КонецВыбора</c> ветки <c>Когда &lt;Тип&gt; =&gt; Неопределено</c> для
+    /// непокрытых альтернатив union'а (их называет семантика в
+    /// <see cref="Diagnostic.Fix"/>).
+    ///
+    /// Заглушка — <c>Неопределено</c>, а не <c>ВызватьИсключение(...)</c>:
+    /// тело ветки <c>Выбор</c> — выражение, а <c>ВызватьИсключение</c> в языке
+    /// оператор (как и в 1С). Пользователь заменяет заглушку на нужное значение.
+    /// </summary>
+    private static void AddCaseExhaustive(CaseExprAst c, Context ctx)
+    {
+        if (c.Else is not null || c.Branches.Count == 0) return;
+        if (ctx.FixAt(c.Span, DiagnosticFixKinds.CaseExhaustive) is not { Fix: { } fix }) return;
+        if (fix.Data.Count == 0) return;
+
+        var keywordStart = LastWordStart(ctx, c.Span.EndLine, c.Span.EndColumn);
+        var indent = ctx.Indent(c.Branches[0].Span.Line);
+        var nl = ctx.NewLine;
+        var text = string.Concat(fix.Data.Select(
+            type => $"{nl}{indent}Когда {type} => Неопределено")) + nl;
+        ctx.Add(
+            $"Добавить ветки для: {string.Join(", ", fix.Data)}",
+            null, c.Span,
+            new[]
+            {
+                new CodeActionEdit(
+                    new SourceSpan(c.Span.EndLine, keywordStart, c.Span.EndLine, keywordStart), text),
+            },
+            preferred: true);
+    }
+
+    /// <summary>
+    /// <c>Функция Ф(А)</c> без типа возврата → вставить <c>: Тип</c> сразу после
+    /// <c>)</c> списка параметров — с выведенным типом возврата (данные даёт
+    /// семантика, см. <see cref="DiagnosticFixKinds.ReturnType"/>).
+    /// </summary>
+    private static void AddMissingReturnAnnotation(FuncDeclAst f, Context ctx)
+    {
+        if (!f.IsFunction || f.ReturnType is not null) return;
+        if (ctx.FixAt(f.Span, DiagnosticFixKinds.ReturnType) is not { Fix: { Data.Count: > 0 } fix })
+            return;
+        if (ParamsClosePosition(f, ctx) is not { } close) return;
+
+        ctx.Add(
+            $"Указать тип возврата: {fix.Data[0]}",
+            LintRuleCodes.MissingReturnAnnotation, f.Span,
+            new[]
+            {
+                new CodeActionEdit(
+                    new SourceSpan(close.Line, close.Column, close.Line, close.Column),
+                    $": {fix.Data[0]}"),
+            },
+            preferred: true);
+    }
+
+    /// <summary>
+    /// Позиция сразу после <c>)</c> списка параметров функции: учитывает
+    /// generic-параметры <c>&lt;T: …&gt;</c> перед ним и вложенные скобки в типах
+    /// параметров (<c>Ф(К: (Число) =&gt; Число)</c>). <c>null</c> — не нашли.
+    /// </summary>
+    private static (int Line, int Column)? ParamsClosePosition(FuncDeclAst f, Context ctx)
+    {
+        var map = ctx.Map;
+        var text = map.Text;
+        var i = f.NameSpan is { } ns
+            ? map.OffsetOf(ns.EndLine, ns.EndColumn)
+            : map.OffsetOf(f.Span.Line, f.Span.Column);
+
+        while (i < text.Length && (text[i] == ' ' || text[i] == '\t')) i++;
+        if (i < text.Length && text[i] == '<')
+        {
+            var angle = 0;
+            for (; i < text.Length; i++)
+            {
+                if (text[i] == '<') angle++;
+                else if (text[i] == '>' && --angle == 0) { i++; break; }
+            }
+        }
+        while (i < text.Length && text[i] != '(') i++;
+        if (i >= text.Length) return null;
+
+        var depth = 0;
+        for (; i < text.Length; i++)
+        {
+            if (text[i] == '(') depth++;
+            else if (text[i] == ')' && --depth == 0) return map.PositionOf(i + 1);
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Объявлен возврат, но не все ветки возвращают (<c>missing-return</c>) →
+    /// вставить перед <c>КонецФункции</c> строку
+    /// <c>ВызватьИсключение("Не реализовано");</c>: это терминатор для любого
+    /// типа возврата (в отличие от <c>Возврат …</c>, которому нужно значение
+    /// подходящего типа).
+    /// </summary>
+    private static void AddMissingReturn(FuncDeclAst f, Context ctx)
+    {
+        if (!f.IsFunction || f.ReturnType is null) return;
+        if (!ctx.Wants(LintRuleCodes.MissingReturn, f.Span)) return;
+
+        var endLine = f.Span.EndLine;
+        var start = LastWordStart(ctx, endLine, f.Span.EndColumn);
+        var indent = ctx.Indent(endLine) + "    ";
+        var nl = ctx.NewLine;
+        ctx.Add(
+            "Добавить 'ВызватьИсключение(\"Не реализовано\")' в конец функции",
+            LintRuleCodes.MissingReturn, f.Span,
+            new[]
+            {
+                new CodeActionEdit(
+                    new SourceSpan(endLine, start, endLine, start),
+                    $"{nl}{indent}ВызватьИсключение(\"Не реализовано\");{nl}"),
+            },
+            preferred: true);
+    }
+
+    /// <summary>
+    /// <c>Возврат X</c>, где X — <c>T | Неопределено</c>, а объявлен <c>T</c> →
+    /// вставить перед оператором проверку:
+    /// <code>
+    /// Если X = Неопределено Тогда
+    ///     ВызватьИсключение("Не реализовано");
+    /// КонецЕсли;
+    /// </code>
+    /// После неё X сужается до T (narrowing), и <c>Возврат X</c> проходит
+    /// проверку типов.
+    /// </summary>
+    private static void AddReturnNullableCheck(ReturnStmtAst r, Context ctx)
+    {
+        if (r.Value is not { } value) return;
+        if (ctx.FixAt(value.Span, DiagnosticFixKinds.ReturnNullable) is null) return;
+
+        var text = ctx.Text(value.Span);
+        if (string.IsNullOrWhiteSpace(text)) return;
+        var indent = ctx.Indent(r.Span.Line);
+        var nl = ctx.NewLine;
+        var guard =
+            $"{indent}Если {text} = Неопределено Тогда{nl}" +
+            $"{indent}    ВызватьИсключение(\"Не реализовано\");{nl}" +
+            $"{indent}КонецЕсли;{nl}";
+        ctx.Add(
+            $"Проверить '{text}' на Неопределено",
+            null, value.Span,
+            new[] { new CodeActionEdit(new SourceSpan(r.Span.Line, 0, r.Span.Line, 0), guard) },
+            preferred: true);
+    }
+
+    /// <summary>Колонка начала последнего слова строки, кончающегося в
+    /// <paramref name="endColumn"/> (ключевые слова <c>КонецВыбора</c>,
+    /// <c>КонецФункции</c> — русские и английские).</summary>
+    private static int LastWordStart(Context ctx, int line, int endColumn)
+    {
+        var text = ctx.Map.LineText(line);
+        var col = Math.Min(endColumn, text.Length);
+        while (col > 0 && (char.IsLetterOrDigit(text[col - 1]) || text[col - 1] == '_')) col--;
+        return col;
+    }
+
     // ───────────── вспомогательное ─────────────
 
     private static bool? BooleanLiteral(ExprAst expr)
@@ -380,6 +570,27 @@ public static class CodeActions
 
         public int LineLength(int line) => _lengths[line - 1];
         public int LineStartOffset(int line) => _starts[line - 1];
+
+        /// <summary>Текст строки без завершающего перевода строки.</summary>
+        public string LineText(int line)
+            => line < 1 || line > _starts.Length
+                ? ""
+                : Text.Substring(_starts[line - 1], _lengths[line - 1]);
+
+        /// <summary>Смещение в тексте → (строка 1-based, колонка 0-based).</summary>
+        public (int Line, int Column) PositionOf(int offset)
+        {
+            var clamped = Math.Min(Math.Max(offset, 0), Text.Length);
+            var lo = 0;
+            var hi = _starts.Length - 1;
+            while (lo < hi)
+            {
+                var mid = (lo + hi + 1) / 2;
+                if (_starts[mid] <= clamped) lo = mid;
+                else hi = mid - 1;
+            }
+            return (lo + 1, Math.Min(clamped - _starts[lo], _lengths[lo]));
+        }
 
         public int OffsetOf(int line, int column)
         {

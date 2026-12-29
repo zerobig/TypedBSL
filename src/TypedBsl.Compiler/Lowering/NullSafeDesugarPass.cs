@@ -1,4 +1,4 @@
-using TypedBsl.Compiler.Ast;
+﻿using TypedBsl.Compiler.Ast;
 using TypedBsl.Compiler.Compilation;
 using TypedBsl.Compiler.Compilation.Passes;
 using TypedBsl.Compiler.Semantics;
@@ -7,39 +7,46 @@ using TypedBsl.Compiler.Semantics.Analysis;
 namespace TypedBsl.Compiler.Lowering;
 
 /// <summary>
-/// P3-21: разворачивает <c>А ?? Б</c> (значение по умолчанию) в тернарник BSL:
+/// P3-21: разворачивает null-safe конструкции в тернарник BSL.
 ///
 ///   А ?? Б        →  ?(А &lt;&gt; Неопределено, А, Б)            (А — простая)
 ///   Ф() ?? Б      →  __typedbsl_coalesce_0 = Ф();
 ///                    ?(__typedbsl_coalesce_0 &lt;&gt; Неопределено, __typedbsl_coalesce_0, Б)
+///   Х?.Поле       →  ?(Х &lt;&gt; Неопределено, Х.Поле, Неопределено)
+///   Х?.Метод(А)   →  ?(Х &lt;&gt; Неопределено, Х.Метод(А), Неопределено)
 ///
 /// «Простая» левая часть — идентификатор, литерал или цепочка свойств
 /// (<c>Заказ.Клиент</c>): её можно вычислить дважды, побочных эффектов нет.
 /// Вызов и всё остальное — один раз, через пролог (temp-переменная), как в
 /// <see cref="InlineArrayDesugarPass"/>.
 ///
+/// Цепочка <c>А?.Б?.В</c> разворачивается снизу вверх: внутренний тернарник
+/// становится левой частью внешнего (и уходит в temp — он не «простой»),
+/// поэтому вычисления short-circuit: при <c>А = Неопределено</c> ни <c>А.Б</c>,
+/// ни <c>.В</c> не вычисляются.
+///
 /// Пролог нельзя вставить в условие <c>Если</c>/<c>Пока</c>/<c>Для</c>, ветви
 /// тернарника и лямбду-выражение (вычисляются условно или циклично) — там
 /// сложная левая часть даёт диагностику «вынесите в переменную».
 ///
-/// Идёт после семантики (типы <c>??</c> уже проверены) и до
-/// <c>DefunctionalizePass</c> (тернарник он умеет).
+/// Идёт после семантики (типы уже проверены) и до <c>DefunctionalizePass</c>
+/// (тернарник он умеет).
 /// </summary>
-public sealed class CoalesceDesugarPass : ILoweringPass
+public sealed class NullSafeDesugarPass : ILoweringPass
 {
-    public string Name => "Coalesce Desugar";
+    public string Name => "Null-Safe Desugar";
 
     public PassResult Run(ModuleAst module, PassContext context)
-        => new Coalescer(module).Run();
+        => new NullSafer(module).Run();
 }
 
-internal sealed class Coalescer
+internal sealed class NullSafer
 {
     private readonly ModuleAst _module;
     private readonly List<Diagnostic> _diagnostics = new();
     private int _tempCounter;
 
-    public Coalescer(ModuleAst module) => _module = module;
+    public NullSafer(ModuleAst module) => _module = module;
 
     public PassResult Run()
     {
@@ -189,6 +196,10 @@ internal sealed class Coalescer
                     Left = RewriteExpr(b.Left, prologue),
                     Right = RewriteExpr(b.Right, prologue),
                 };
+            case MemberAccessExprAst { Safe: true } safeMember:
+                return DesugarSafeMember(safeMember, prologue);
+            case CallExprAst { Target: MemberAccessExprAst { Safe: true } safeMethod } safeCall:
+                return DesugarSafeCall(safeCall, safeMethod, prologue);
             case MemberAccessExprAst m:
                 return m with { Target = RewriteExpr(m.Target, prologue) };
             case IndexAccessExprAst ix:
@@ -281,12 +292,75 @@ internal sealed class Coalescer
 
     /// <summary>
     /// Можно ли вычислить выражение дважды без побочных эффектов: идентификатор,
-    /// литерал или цепочка свойств от них (<c>Заказ.Клиент</c>).
+    /// литерал или цепочка свойств от них (<c>Заказ.Клиент</c>). Опциональная
+    /// цепочка (<c>Х?.П</c>) сюда не входит: она разворачивается в тернарник.
     /// </summary>
     private static bool IsRepeatable(ExprAst expr) => expr switch
     {
         IdentifierExprAst or LiteralExprAst => true,
-        MemberAccessExprAst m => IsRepeatable(m.Target),
+        MemberAccessExprAst m => !m.Safe && IsRepeatable(m.Target),
         _ => false,
     };
+
+    /// <summary>
+    /// <c>Х?.Поле</c> → <c>?(Х &lt;&gt; Неопределено, Х.Поле, Неопределено)</c>;
+    /// для сложного <c>Х</c> — один раз во временную переменную.
+    /// </summary>
+    private ExprAst DesugarSafeMember(MemberAccessExprAst m, List<StmtAst> prologue)
+    {
+        var target = RewriteExpr(m.Target, prologue);
+        return GuardNotUndefined(
+            m.Target.Span, target, m.Span,
+            operand => m with { Target = operand, Safe = false },
+            prologue);
+    }
+
+    /// <summary>
+    /// <c>Х?.Метод(Арг)</c> → <c>?(Х &lt;&gt; Неопределено, Х.Метод(Арг), Неопределено)</c>.
+    /// Аргументы вычисляются только в ветви «then» (<c>?(...)</c> в 1С ленив):
+    /// при <c>Х = Неопределено</c> вызова нет.
+    /// </summary>
+    private ExprAst DesugarSafeCall(
+        CallExprAst c, MemberAccessExprAst safe, List<StmtAst> prologue)
+    {
+        var target = RewriteExpr(safe.Target, prologue);
+        var args = c.Arguments
+            .Select(a => a is null ? null : RewriteExpr(a, prologue))
+            .ToList();
+        return GuardNotUndefined(
+            safe.Target.Span, target, c.Span,
+            operand => c with
+            {
+                Target = safe with { Target = operand, Safe = false },
+                Arguments = args,
+            },
+            prologue);
+    }
+
+    /// <summary>
+    /// Общая часть <c>?.</c>: вычислить <paramref name="target"/> (или temp, если
+    /// он не «простой») и вернуть
+    /// <c>?(target &lt;&gt; Неопределено, then(target), Неопределено)</c>.
+    /// </summary>
+    private ExprAst GuardNotUndefined(
+        SourceSpan targetSpan,
+        ExprAst target,
+        SourceSpan span,
+        Func<ExprAst, ExprAst> then,
+        List<StmtAst> prologue)
+    {
+        var operand = target;
+        if (!IsRepeatable(operand))
+        {
+            var temp = new IdentifierExprAst(
+                targetSpan, GeneratedNames.SafeAccessTemp(_tempCounter++));
+            prologue.Add(new AssignmentStmtAst(targetSpan, temp, operand));
+            operand = temp;
+        }
+
+        return new TernaryExprAst(span,
+            new BinaryExprAst(targetSpan, operand, BinaryOp.Neq, Undefined(targetSpan)),
+            then(operand),
+            Undefined(span));
+    }
 }

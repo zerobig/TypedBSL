@@ -762,6 +762,23 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
                 var (args, seps) = ExtractCallArgs(ac.methodCall().doCall());
                 current = new CallExprAst(SpanOf(current.Span, ac), member, args, seps);
             }
+            else if (mod.safeAccessProperty() is { } sap)
+            {
+                // P3-21: `Заказ?.Клиент` — обращение с опциональной цепочкой.
+                current = new MemberAccessExprAst(
+                    SpanOf(current.Span, mod), current, sap.IDENTIFIER().GetText(),
+                    SpanOfToken(sap.IDENTIFIER()), Safe: true);
+            }
+            else if (mod.safeAccessCall() is { } sac)
+            {
+                // `Заказ?.Оплатить(Сумма)` — вызов метода по `?.`.
+                var methodName = sac.methodCall().methodName();
+                var member = new MemberAccessExprAst(
+                    SpanOf(current.Span, sac), current, methodName.GetText(),
+                    SpanOf(methodName), Safe: true);
+                var (args, seps) = ExtractCallArgs(sac.methodCall().doCall());
+                current = new CallExprAst(SpanOf(current.Span, sac), member, args, seps);
+            }
             else if (mod.incompleteAccess() is not null)
             {
                 // incompleteAccess (trailing dot, `X.`, `X.Поле.`): обращение

@@ -34,7 +34,7 @@ public sealed partial class SemanticAnalyzer
             IdentifierExprAst id => ResolveIdentifierType(id, scope),
             MemberAccessExprAst m => TypeOfMemberAccess(m, scope),
             IndexAccessExprAst ix => TypeOfIndex(ix, scope),
-            CallExprAst c => TypeOfCall(c, scope),
+            CallExprAst c => TypeOfCallWithSafety(c, scope),
             BinaryExprAst b => TypeOfBinary(b, scope),
             UnaryExprAst u => TypeOfUnary(u, scope),
             TernaryExprAst t => TypeOfTernary(t, scope, expected),
@@ -593,6 +593,43 @@ public sealed partial class SemanticAnalyzer
 
     private Type TypeOfMemberAccess(MemberAccessExprAst m, Scope scope)
     {
+        if (m.Safe) return TypeOfSafeMemberAccess(m, scope);
+        return TypeOfMemberAccessCore(m, scope, targetOverride: null);
+    }
+
+    /// <summary>
+    /// P3-21: <c>X?.Член</c> — опциональная цепочка. Если <c>X</c> может быть
+    /// <c>Неопределено</c>, доступ идёт по суженному типу <c>X</c> (без
+    /// <c>Неопределено</c>), а результат — «тип члена | Неопределено». Если
+    /// <c>Неопределено</c> невозможно — тип просто член (линтер подскажет, что
+    /// <c>?.</c> лишний). <c>Неопределено?.Член</c> — всегда <c>Неопределено</c>.
+    /// </summary>
+    private Type TypeOfSafeMemberAccess(MemberAccessExprAst m, Scope scope)
+    {
+        var raw = TypeOf(m.Target, scope);
+        if (raw is UnknownType) return Type.Unknown;
+
+        var canBeUndefined = IsCompatible(raw, Type.Undefined);
+        var narrowed = WithoutUndefined(raw);
+        if (narrowed is PrimitiveType { Kind: PrimitiveKind.Undefined }) return Type.Undefined;
+
+        var member = TypeOfMemberAccessCore(m, scope, narrowed);
+        if (member is UnknownType) return Type.Unknown;
+        return canBeUndefined
+            ? UnionType.Normalize(new[] { member, Type.Undefined })
+            : member;
+    }
+
+    /// <summary>
+    /// Ядро доступа к члену. <paramref name="targetOverride"/> — уже вычисленный
+    /// (и для <c>?.</c> — суженный) тип <c>m.Target</c>: при нём специальные
+    /// случаи (<c>Справочники.X</c>, перечисления, модули, narrowing пути) не
+    /// применяются.
+    /// </summary>
+    private Type TypeOfMemberAccessCore(MemberAccessExprAst m, Scope scope, Type? targetOverride)
+    {
+        if (targetOverride is null)
+        {
         // P2-11: Справочники.X / Документы.X / Перечисления.X.
         // Справочники — не переменная в scope, это platform-root; без этого
         // TypeOf(Справочники) вернул бы Unknown и member access провалился.
@@ -653,8 +690,9 @@ public sealed partial class SemanticAnalyzer
         if (PathText(m) is { } narrowedPath
             && scope.Lookup(narrowedPath)?.Type is { } narrowedType)
             return narrowedType;
+        }
 
-        var target = TypeOf(m.Target, scope);
+        var target = targetOverride ?? TypeOf(m.Target, scope);
 
         // P2-8: колонка строки таблицы значений, известная из
         // `ТЗ.Колонки.Добавить("Имя", ОписаниеТипов(...))`: `Стр = ТЗ.Добавить();
@@ -975,10 +1013,18 @@ public sealed partial class SemanticAnalyzer
                 variadic: pf.Variadic, platform: PlatformCallInfo.From(pf));
         }
 
-        // 4. Метод на объекте: X.M(args)
+        // 4. Метод на объекте: X.M(args), в т.ч. `X?.M(args)` (P3-21): при `?.`
+        // объект сужается (снимается `Неопределено`), а «| Неопределено» к
+        // результату добавляет TypeOfCallWithSafety по флагу Safe.
         if (c.Target is MemberAccessExprAst m)
         {
             var objType = TypeOf(m.Target, scope);
+            if (m.Safe)
+            {
+                objType = WithoutUndefined(objType);
+                // `Неопределено?.М(...)` — вызова нет, результат Неопределено.
+                if (objType is PrimitiveType { Kind: PrimitiveKind.Undefined }) return Type.Undefined;
+            }
 
             // P4-9: мутаторы массива (Добавить/Вставить/Установить) работают с
             // «открытым» типом — берём исходный NamedType("Массив"), а не выведенный
@@ -1735,6 +1781,43 @@ public sealed partial class SemanticAnalyzer
 
         if (alternatives.Count == 0) return right;   // `Неопределено ?? Б` → тип Б
         alternatives.Add(right);
+        return UnionType.Normalize(alternatives);
+    }
+
+    /// <summary>
+    /// P3-21: вызов с опциональной цепочкой — <c>X?.М(...)</c>. По флагу
+    /// <c>Safe</c> к результату добавляется <c>Неопределено</c>, если <c>X</c>
+    /// мог быть <c>Неопределено</c> (сам доступ по суженному типу делает
+    /// <see cref="TypeOfCall"/>).
+    /// </summary>
+    private Type TypeOfCallWithSafety(CallExprAst c, Scope scope)
+    {
+        var result = TypeOfCall(c, scope);
+        if (result is UnknownType) return result;
+        if (c.Target is not MemberAccessExprAst { Safe: true } safeTarget) return result;
+
+        var raw = TryGetType(safeTarget.Target.Span);
+        if (raw is null || !IsCompatible(raw, Type.Undefined)) return result;
+        return UnionType.Normalize(new[] { result, Type.Undefined });
+    }
+
+    /// <summary>
+    /// Тип без <c>Неопределено</c>: у union убирается альтернатива
+    /// <c>Неопределено</c> (<c>Число | Неопределено</c> → <c>Число</c>). Если
+    /// <c>Неопределено</c> — единственный тип, возвращается
+    /// <see cref="Type.Undefined"/> (вызывающий решает, что с ним делать).
+    /// </summary>
+    private static Type WithoutUndefined(Type type)
+    {
+        if (type is not UnionType union) return type;
+
+        var alternatives = new List<Type>();
+        foreach (var alternative in union.Alternatives)
+        {
+            if (alternative is PrimitiveType { Kind: PrimitiveKind.Undefined }) continue;
+            alternatives.Add(alternative);
+        }
+        if (alternatives.Count == 0) return Type.Undefined;
         return UnionType.Normalize(alternatives);
     }
 

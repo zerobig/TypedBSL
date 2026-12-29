@@ -355,12 +355,17 @@ methodCall       : methodName doCall;
 globalMethodCall : methodName doCall;
 methodName       : IDENTIFIER;
 complexIdentifier: (IDENTIFIER | newExpression | ternaryOperator | globalMethodCall | arrayLiteral | structLiteral) modifier*;
-modifier         : accessProperty | accessIndex | accessCall | incompleteAccess;
+modifier         : accessProperty | accessIndex | accessCall | incompleteAccess
+                 | safeAccessCall | safeAccessProperty;
 acceptor         : modifier* (accessProperty | accessIndex);
 lValue           : (IDENTIFIER | globalMethodCall) acceptor?;
 accessCall       : DOT methodCall;
 accessIndex      : LBRACK expression RBRACK;
 accessProperty   : DOT IDENTIFIER;
+// P3-21: опциональная цепочка — `Заказ?.Клиент`, `Заказ?.Оплатить(Сумма)`.
+// В lValue/acceptor не входит: присваивание по `?.` запрещено (как в C#).
+safeAccessCall     : QUESTION_DOT methodCall;
+safeAccessProperty : QUESTION_DOT IDENTIFIER;
 incompleteAccess : DOT | DOT_TRAILING;
 doCall           : LPAREN callParamList RPAREN;
 

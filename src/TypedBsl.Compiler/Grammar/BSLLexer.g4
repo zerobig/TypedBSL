@@ -233,6 +233,7 @@ QUESTION: '?';
 // Максимальное совпадение: `??` и `?.` длиннее `?`, поэтому `?(...)` и `Т?`
 // разбираются как раньше.
 QUESTION_QUESTION: '??';
+QUESTION_DOT: '?.';
 AMPERSAND: '&' -> pushMode(ANNOTATION_MODE);
 PREPROC_DELETE
     : '#' [ \t]* ('УДАЛЕНИЕ' | 'DELETE')
@@ -428,6 +429,7 @@ Async_QUOTIENT: QUOTIENT -> type(QUOTIENT);
 Async_MODULO: MODULO -> type(MODULO);
 Async_QUESTION: QUESTION -> type(QUESTION);
 Async_QUESTION_QUESTION: QUESTION_QUESTION -> type(QUESTION_QUESTION);
+Async_QUESTION_DOT: QUESTION_DOT -> type(QUESTION_DOT);
 Async_AMPERSAND: AMPERSAND -> type(AMPERSAND), pushMode(ANNOTATION_MODE);
 Async_PREPROC_DELETE: PREPROC_DELETE ->
     type(PREPROC_DELETE),

@@ -383,6 +383,11 @@ public sealed class BslCodeGenerator
         {
             LiteralExprAst lit => EmitLiteral(lit),
             IdentifierExprAst id => renames?.GetValueOrDefault(id.Name) ?? id.Name,
+            // `?.` разворачивается в `?(...)` проходом NullSafeDesugarPass; сюда
+            // доходить не должен — иначе обращение молча потеряло бы проверку.
+            MemberAccessExprAst { Safe: true } =>
+                throw new InvalidOperationException(
+                    "Опциональная цепочка '?.' должна быть развёрнута NullSafeDesugarPass."),
             MemberAccessExprAst m => $"{EmitExpr(m.Target, renames)}.{m.Member}",
             IndexAccessExprAst ix => $"{EmitExpr(ix.Target, renames)}[{EmitExpr(ix.Index, renames)}]",
             CallExprAst c => EmitCall(c, renames),

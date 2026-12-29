@@ -21,6 +21,7 @@
 | 11 | [Именованные типы](11-named-types.md) | `ИменованныйТип<T, "Тег">`: «проверенная строка» как отдельный тип (R4) |
 | 12 | [Литеральные типы](12-literal-types.md) | `"pickup" \| "delivery"`: закрытые наборы строк (R7) |
 | 13 | [Тестирование](13-testing.md) | `typedbsl test`: сценарии OneScript против сгенерированного BSL, поле `tests` манифеста; `--junit` — отчёт для CI |
+| 14 | [Опциональная цепочка и значение по умолчанию](14-null-safety.md) | `?.` и `??` вместо лесенок с `Неопределено`; сужение типа, `?(…)` в BSL |
 
 ## Коротко: что есть, чего нет
 
@@ -56,6 +57,7 @@
 | Именованные типы `ИменованныйТип<T, "Тег">` | ✅ R4 (ветка) |
 | Литеральные типы `"pickup" \| "delivery"` | ✅ R7 (ветка) |
 | Прогон сгенерированного BSL в OneScript: `typedbsl test` + поле `tests` манифеста | ✅ P5-32 (ветка `experiment/onescript-runtime`) |
+| Опциональная цепочка `?.` и значение по умолчанию `??` | ✅ P3-21 (v0.10.0-beta) |
 
 ## Как читать
 
@@ -64,7 +66,7 @@
 «почему не компилируется», 7 — про планы. Главы 8–12 — про возможности
 v0.7.0-beta (функции-значения, проекции, кортежи, именованные и литеральные
 типы), каждая самостоятельна. Глава 13 — про проверку результата: `typedbsl test`
-и сценарии OneScript.
+и сценарии OneScript. Глава 14 — про `?.` и `??` (v0.10.0-beta).
 
 ## Чего не хватает (честно)
 
@@ -105,6 +107,7 @@ v0.7.0-beta (функции-значения, проекции, кортежи, 
 | Тесты R4 | `tests/TypedBsl.Tests/NamedTagTypeTests.cs` |
 | Тесты R5 | `tests/TypedBsl.Tests/RecordContextTests.cs` |
 | Тесты R7 | `tests/TypedBsl.Tests/LiteralTypeTests.cs` |
-| Проходы компилятора | `src/TypedBsl.Compiler/Lowering/` (`FunctionReferencePass`, `EscapeAnalysisPass`, `RewriteHoFBodiesPass`, `RecordMethodCallDesugarPass`) |
+| Тесты `?.` и `??` | `tests/TypedBsl.Tests/CoalesceTests.cs`, `SafeAccessTests.cs` |
+| Проходы компилятора | `src/TypedBsl.Compiler/Lowering/` (`NullSafeDesugarPass`, `FunctionReferencePass`, `EscapeAnalysisPass`, `RewriteHoFBodiesPass`, `RecordMethodCallDesugarPass`) |
 | Проекции типов | `src/TypedBsl.Compiler/Semantics/Types/TypeProjections.cs`, `TupleType.cs`, `NamedTagType.cs` |
 | Литеральные типы | `src/TypedBsl.Compiler/Semantics/Types/LiteralType.cs` |

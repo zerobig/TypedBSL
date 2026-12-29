@@ -134,6 +134,7 @@ public sealed partial class SemanticAnalyzer
 
             case MemberAccessExprAst m:
                 CheckRedundantObjectAccess(m);
+                CheckRedundantSafeAccess(m);
                 break;
 
             case CaseExprAst ce:
@@ -711,6 +712,28 @@ public sealed partial class SemanticAnalyzer
             $"Слева от '??' тип '{type}' — 'Неопределено' там невозможно, " +
             "правый операнд не вычислится.",
             LintRuleCodes.RedundantCoalesce);
+    }
+
+    // ───────────── Правило 42: лишний `?.` ─────────────
+
+    /// <summary>
+    /// 42. <c>Х?.Член</c> (и <c>Х?.Метод()</c>), где тип <c>Х</c> не допускает
+    /// <c>Неопределено</c>: опциональная цепочка ничего не проверяет — хватит
+    /// обычной точки. Аналог правила 20 для <c>?.</c> (P3-21). <c>Unknown</c>,
+    /// union с <c>Неопределено</c> и type-параметры пропускаются. Severity: Warning.
+    /// </summary>
+    private void CheckRedundantSafeAccess(MemberAccessExprAst m)
+    {
+        if (!m.Safe) return;
+
+        var type = TryGetType(m.Target.Span);
+        if (type is null or UnknownType or TypeVarType) return;
+        if (IsCompatible(type, Type.Undefined)) return;
+
+        Warn(m.Span,
+            $"'?.' на типе '{type}': 'Неопределено' там невозможно — " +
+            "достаточно обычной точки.",
+            LintRuleCodes.RedundantSafeAccess);
     }
 
     // ───────────── Правило 21: ЭтоТипЗнч по точному типу ─────────────

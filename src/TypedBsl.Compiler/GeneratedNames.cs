@@ -244,4 +244,11 @@ public static class GeneratedNames
     /// </summary>
     public static string CoalesceTemp(int counter)
         => $"{Prefix}coalesce_{counter}";
+
+    /// <summary>
+    /// Временная переменная для опциональной цепочки <c>Х?.Член</c> (P3-21):
+    /// <c>__typedbsl_safe_0</c> — в неё один раз вычисляется левая часть.
+    /// </summary>
+    public static string SafeAccessTemp(int counter)
+        => $"{Prefix}safe_{counter}";
 }

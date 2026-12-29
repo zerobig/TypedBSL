@@ -724,5 +724,29 @@ public class HoverTests
         Assert.Contains("Число", text);
         Assert.DoesNotContain("Неопределено", text);
     }
+
+    [Fact]
+    public async Task Hover_On_Safe_Chain_Shows_Union_With_Undefined()
+    {
+        // P3-21: `З?.Клиент?.Наименование` — тип `Строка | Неопределено`.
+        var h = new LspTestHarness();
+        h.Open("""
+        Record Клиент(Наименование: Строка)
+        КонецРекорда
+
+        Record Заказ(Клиент: Клиент | Неопределено)
+        КонецРекорда
+
+        Функция F(З: Заказ | Неопределено): Строка | Неопределено
+            Возврат З?.Клиент?.Наименование;
+        КонецФункции
+        """);
+        // `Наименование` в цепочке — line 8 (LSP 7), col 25.
+        var text = (await h.HoverAtAsync(7, 25)).Markdown();
+
+        Assert.NotNull(text);
+        Assert.Contains("Строка", text);
+        Assert.Contains("Неопределено", text);
+    }
 }
 

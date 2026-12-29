@@ -3,11 +3,20 @@ namespace TypedBsl.Compiler.Ast;
 
 public sealed record LiteralExprAst(SourceSpan Span, object? Value, LiteralKind Kind) : ExprAst(Span);
 public sealed record IdentifierExprAst(SourceSpan Span, string Name) : ExprAst(Span);
+/// <summary>
+/// Обращение к члену: <c>Заказ.Клиент</c>, <c>Заказ?.Клиент</c> (P3-21).
+/// <c>Safe</c> (<c>?.</c>) — опциональная цепочка: если <c>Target</c> равен
+/// <c>Неопределено</c>, обращение не вычисляется, результат —
+/// <c>Неопределено</c>; тип выражения — «тип члена | Неопределено».
+/// <c>Safe</c> разворачивается в тернарник <c>NullSafeDesugarPass</c>, до
+/// кодогенерации не доживает.
+/// </summary>
 public sealed record MemberAccessExprAst(
     SourceSpan Span,
     ExprAst Target,
     string Member,
-    SourceSpan? MemberSpan = null) : ExprAst(Span);
+    SourceSpan? MemberSpan = null,
+    bool Safe = false) : ExprAst(Span);
 public sealed record IndexAccessExprAst(SourceSpan Span, ExprAst Target, ExprAst Index) : ExprAst(Span);
 /// <summary>
 /// Вызов. <c>Incomplete</c> — синтетический вызов из <c>callStatement</c> с

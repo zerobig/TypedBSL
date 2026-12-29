@@ -1,6 +1,6 @@
 # 13. Тестирование
 
-Актуально на: **v0.8.0-beta** (команда `typedbsl test` — ветка
+Актуально на: **v0.9.0-beta** (команда `typedbsl test` — ветка
 `experiment/onescript-runtime`; пропуск кейсов и `--junit` — v0.8.0).
 
 ## Задача

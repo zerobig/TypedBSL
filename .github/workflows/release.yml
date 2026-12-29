@@ -156,46 +156,45 @@ jobs:
           if-no-files-found: error
 
   # Публикация расширения в VS Code Marketplace. Отдельным job'ом от сборки:
-  # .vsix уже собраны и лежат артефактом, а без секрета VSCE_PAT (или в форке)
-  # релиз не должен падать — просто пропускаем публикацию с предупреждением.
+  # .vsix уже собраны и лежат артефактом.
+  #
+  # Аутентификация — Trusted Publishing (OIDC), без секретов: в Marketplace у
+  # publisher'а `typedbsl` (см. `publisher` в `vscode-extension/package.json`)
+  # заведена политика Trusted Publishing на этот репозиторий и этот workflow.
+  # `--oidc` берёт OIDC-токен GitHub Actions
+  # (нужен `id-token: write`) и меняет его на 15-минутный токен Marketplace,
+  # поэтому PAT (`VSCE_PAT`) не задаётся вовсе: `--oidc` и `--pat`
+  # взаимоисключающие, а PAT из окружения vsce подставил бы сам.
   # Пакеты публикуются как есть (--packagePath): платформенный таргет и
   # пометка pre-release уже зашиты в .vsix на шаге упаковки.
   publish-vscode-extension:
     needs: [build-vscode-extension]
     runs-on: ubuntu-latest
 
+    permissions:
+      contents: read
+      id-token: write
+
     steps:
-      - name: Check VSCE_PAT secret
-        id: pat
-        env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
-        run: |
-          if [ -z "$VSCE_PAT" ]; then
-            echo "::warning::Секрет VSCE_PAT не задан — расширение не публикуется в VS Code Marketplace."
-            echo "have=false" >> $GITHUB_OUTPUT
-          else
-            echo "have=true" >> $GITHUB_OUTPUT
-          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
 
       - name: Download VSIX
-        if: steps.pat.outputs.have == 'true'
         uses: actions/download-artifact@v4
         with:
           name: typedbsl-vscode-extension
           path: ./vsix
 
       - name: Publish to VS Code Marketplace
-        if: steps.pat.outputs.have == 'true'
         working-directory: vsix
-        env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
         run: |
           set -euo pipefail
-          # Токен передаётся только через окружение: в аргументах команды он
-          # попал бы в лог шага.
+          # Сессия Marketplace живёт 15 минут, а пакетов четыре (по платформе):
+          # каждый публикуется своим вызовом vsce со своим OIDC-обменом.
           for file in typedbsl-*.vsix; do
             echo "Publishing $file"
-            npx --yes @vscode/vsce publish --packagePath "$file"
+            npx --yes @vscode/vsce publish --oidc --packagePath "$file"
           done
 
   create-release:

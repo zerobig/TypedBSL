@@ -66,10 +66,15 @@ done
 
 Публикует CI: job `publish-vscode-extension` в `.github/workflows/release.yml`
 после сборки `.vsix` берёт их артефактом и отдаёт `@vscode/vsce publish
---packagePath` (по одному пакету на платформу). Нужен секрет репозитория
-`VSCE_PAT` — токен из Azure DevOps (организация из `publisher` в
-`package.json`, scope *Marketplace → Manage*). Без секрета job не падает:
-пишет предупреждение и пропускает публикацию.
+--oidc --packagePath` (по одному пакету на платформу).
+
+Аутентификация — **Trusted Publishing** (OIDC), секретов в репозитории не
+нужно. В Marketplace у publisher'а `typedbsl` (поле `publisher` в
+`package.json`) заведена политика Trusted Publishing: провайдер *GitHub
+Actions*, репозиторий `zerobig/TypedBSL`, workflow `release.yml`. Джоб
+просит OIDC-токен GitHub Actions (`permissions: id-token: write`) и меняет его
+на 15-минутный токен Marketplace. PAT (`VSCE_PAT`) не задаётся: `--oidc` и
+`--pat` взаимоисключающие, а PAT из окружения `vsce` подставил бы сам.
 
 Версию пакета CI синхронизирует с тегом (`npm version "${RELEASE_TAG#v}"
 --no-git-tag-version`), пометка pre-release — из имени тега (`*beta*`/`*alpha*`
@@ -78,6 +83,9 @@ done
 ```bash
 npx @vscode/vsce publish --packagePath typedbsl-win32-x64.vsix   # VSCE_PAT в окружении
 ```
+
+`--oidc` работает только внутри GitHub Actions; для локальной публикации
+нужен PAT (`vsce login typedbsl`).
 
 ## Возможности
 

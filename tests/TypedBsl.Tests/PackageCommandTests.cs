@@ -666,4 +666,46 @@ public class PackageCommandTests
         Assert.Contains("zod-1c", stdout.ToString());
         Assert.Equal("0.5.0", Assert.Single(PackageEntry.Load(outPath).Versions.Keys));
     }
+
+    [Fact]
+    public void Publish_Fails_When_Version_Is_Published_With_Other_Content()
+    {
+        // Версии в каталоге неизменяемы: та же версия с другим содержимым — ошибка
+        // «опубликуйте новую версию», а не молчаливая перезапись записи.
+        using var repo = new GitRepo();
+        repo.Write("typedbsl.json", PublishManifest);
+        repo.Write("src/Zod.tbsl", PublishModule);
+        repo.Commit();
+
+        // Каталог — вне репозитория пакета: иначе неотслеживаемый файл записи
+        // сделал бы рабочую копию пакета «грязной» (EnsureCommitted).
+        var registry = Path.Combine(Path.GetTempPath(),
+            "typedbsl-pkg-cli-reg-" + Guid.NewGuid().ToString("N"));
+        var entryPath = Path.Combine(registry, "packages", "zod-1c.json");
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(entryPath)!);
+            File.WriteAllText(entryPath, """
+            { "name": "zod-1c", "description": "", "repository": "https://github.com/zerobig/zod-1c",
+              "versions": { "0.5.0": {
+                "commit": "0000000000000000000000000000000000000000",
+                "contentHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000" } } }
+            """);
+
+            var stdout = new StringWriter();
+            var stderr = new StringWriter();
+            var code = PackageCommand.Execute(
+                new[] { "publish", "--project", repo.Root, "--version", "0.5.0", "--registry", registry },
+                stdout, stderr, Path.Combine(repo.Root, "cache"));
+
+            Assert.Equal(PackageCommand.ExitError, code);
+            Assert.Equal("", stdout.ToString().Trim());
+            Assert.Contains("уже опубликована", stderr.ToString());
+            Assert.Contains("Опубликуйте новую версию", stderr.ToString());
+        }
+        finally
+        {
+            try { Directory.Delete(registry, recursive: true); } catch { }
+        }
+    }
 }

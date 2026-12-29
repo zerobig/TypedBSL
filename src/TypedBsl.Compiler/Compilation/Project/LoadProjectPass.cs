@@ -1,4 +1,5 @@
 ﻿using TypedBsl.Compiler.Ast;
+using TypedBsl.Compiler.Packages;
 using TypedBsl.Compiler.Semantics;
 using TypedBsl.Compiler.Semantics.Analysis;
 
@@ -44,7 +45,8 @@ public sealed class LoadProjectPass : IProjectPass
         {
             diagnostics.Add(Error(
                 $"Неподдерживаемая версия typedbsl.json: {manifest.Version} " +
-                $"(поддерживается: {ProjectManifest.CurrentVersion}). Обновите typedbsl."));
+                $"(поддерживаются: {ProjectManifest.MinVersion}–{ProjectManifest.CurrentVersion}). " +
+                "Обновите typedbsl."));
             return new ProjectPassResult(diagnostics);
         }
 
@@ -136,63 +138,13 @@ public sealed class LoadProjectPass : IProjectPass
                     DiagnosticSeverity.Warning));
             }
 
-            string sourceText;
-            try
-            {
-                sourceText = File.ReadAllText(filePath);
-            }
-            catch (Exception ex)
-            {
-                diagnostics.Add(Error($"Не удалось прочитать {entry.File}: {ex.Message}"));
+            if (ParseModule(context, entry, filePath, entry.File, diagnostics) is not { } module)
                 continue;
-            }
-
-            var parse = new BslParserService().Parse(sourceText);
-            if (!parse.Success)
-            {
-                foreach (var err in parse.Errors)
-                    diagnostics.Add(Error($"Ошибка разбора в {entry.File}: {err}"));
-                // Имя из control comment (`// --module-name=X`) тоже делает модуль
-                // «своим» для потребителей, хотя файл и не разобрался (P2-13).
-                context.RegisterModuleName(ControlCommentParser.Parse(sourceText).ModuleName
-                    ?? string.Empty);
-                continue;
-            }
-
-            var ast = new AstBuilder().Build(parse.Tree);
-
-            var cc = ControlCommentParser.Parse(sourceText);
-            foreach (var w in cc.Warnings)
-                diagnostics.Add(new Diagnostic(
-                    SourceSpan.None, $"{entry.File}: {w}", DiagnosticSeverity.Warning));
-
-            var name = entry.Name ?? cc.ModuleName;
-            if (string.IsNullOrEmpty(name))
-            {
-                diagnostics.Add(Error(
-                    $"Не задано имя модуля для '{entry.File}'. " +
-                    "Добавьте 'name' в typedbsl.json или '--module-name=X' в управляющий комментарий."));
-                continue;
-            }
+            var (name, kind, sourceText, ast) = module;
 
             // Первая запись манифеста с таким именем — её номер попадёт в
             // сообщение о дубле, даже если сама запись дальше не загрузится.
             firstIndexByName.TryAdd(name, position);
-
-            ModuleKind kind;
-            if (entry.Kind is not null)
-            {
-                if (!ModuleKindExtensions.TryParse(entry.Kind, out kind))
-                {
-                    diagnostics.Add(Error(
-                        $"Неизвестный вид модуля '{entry.Kind}' в манифесте для '{entry.File}'."));
-                    continue;
-                }
-            }
-            else
-            {
-                kind = cc.ModuleKind ?? ModuleKind.Server;
-            }
 
             if (context.ByName.ContainsKey(name))
             {
@@ -204,37 +156,208 @@ public sealed class LoadProjectPass : IProjectPass
                 continue;
             }
 
-            // Валидация external-декларации: только сигнатуры, без исполняемого кода.
-            // Разметка областей (#Область / #КонецОбласти) — не код: декларации
-            // приходят из БСП с областями, и она не делает модуль исполняемым.
-            if (entry.External)
-            {
-                if (ast.TopLevelStatements.Statements.Any(
-                        s => s is not RegionStmtAst and not EndRegionStmtAst))
-                    diagnostics.Add(Error(
-                        $"Внешний модуль '{entry.File}' не должен содержать исполняемого кода верхнего уровня."));
-                foreach (var f in ast.Declarations)
-                {
-                    if (f.Body.Statements.Count > 0)
-                        diagnostics.Add(Error(
-                            $"Внешний модуль '{entry.File}': метод '{f.Name}' должен иметь пустое тело."));
-                }
-            }
+            if (entry.External) ValidateExternal(ast, entry.File, diagnostics);
 
             context.AddModule(new ModuleInfo(
                 Name: name,
                 FilePath: filePath,
                 Kind: kind,
-                Ast: ast with { ModuleName = name },
+                Ast: ast,
                 ConfigPath: entry.ConfigPath,
                 SourceText: sourceText,
                 External: entry.External,
                 Target: entry.Target));
         }
 
+        LoadPackages(context, manifest, diagnostics);
+
         AddSourceModules(context, diagnostics);
 
         return new ProjectPassResult(diagnostics);
+    }
+
+    /// <summary>
+    /// Файл модуля → AST + control comment + имя и вид. Общий шаг для модулей
+    /// проекта и модулей пакетов; <paramref name="displayFile"/> — имя файла в
+    /// диагностиках (<c>src/Zod.tbsl</c>, <c>zod-1c/src/Zod.tbsl</c>).
+    /// <c>null</c> — модуль не загрузился (диагностики уже добавлены).
+    /// </summary>
+    private static (string Name, ModuleKind Kind, string SourceText, ModuleAst Ast)? ParseModule(
+        ProjectContext context, ModuleEntry entry, string filePath, string displayFile,
+        List<Diagnostic> diagnostics)
+    {
+        string sourceText;
+        try
+        {
+            sourceText = File.ReadAllText(filePath);
+        }
+        catch (Exception ex)
+        {
+            diagnostics.Add(Error($"Не удалось прочитать {displayFile}: {ex.Message}"));
+            return null;
+        }
+
+        var parse = new BslParserService().Parse(sourceText);
+        if (!parse.Success)
+        {
+            foreach (var err in parse.Errors)
+                diagnostics.Add(Error($"Ошибка разбора в {displayFile}: {err}"));
+            // Имя из control comment (`// --module-name=X`) тоже делает модуль
+            // «своим» для потребителей, хотя файл и не разобрался (P2-13).
+            context.RegisterModuleName(ControlCommentParser.Parse(sourceText).ModuleName
+                ?? string.Empty);
+            return null;
+        }
+
+        var ast = new AstBuilder().Build(parse.Tree);
+
+        var cc = ControlCommentParser.Parse(sourceText);
+        foreach (var w in cc.Warnings)
+            diagnostics.Add(new Diagnostic(
+                SourceSpan.None, $"{displayFile}: {w}", DiagnosticSeverity.Warning));
+
+        var name = entry.Name ?? cc.ModuleName;
+        if (string.IsNullOrEmpty(name))
+        {
+            diagnostics.Add(Error(
+                $"Не задано имя модуля для '{displayFile}'. " +
+                "Добавьте 'name' в typedbsl.json или '--module-name=X' в управляющий комментарий."));
+            return null;
+        }
+
+        ModuleKind kind;
+        if (entry.Kind is not null)
+        {
+            if (!ModuleKindExtensions.TryParse(entry.Kind, out kind))
+            {
+                diagnostics.Add(Error(
+                    $"Неизвестный вид модуля '{entry.Kind}' в манифесте для '{displayFile}'."));
+                return null;
+            }
+        }
+        else
+        {
+            kind = cc.ModuleKind ?? ModuleKind.Server;
+        }
+
+        return (name, kind, sourceText, ast with { ModuleName = name });
+    }
+
+    /// <summary>
+    /// Валидация external-декларации: только сигнатуры, без исполняемого кода.
+    /// Разметка областей (#Область / #КонецОбласти) — не код: декларации
+    /// приходят из БСП с областями, и она не делает модуль исполняемым.
+    /// </summary>
+    private static void ValidateExternal(ModuleAst ast, string displayFile, List<Diagnostic> diagnostics)
+    {
+        if (ast.TopLevelStatements.Statements.Any(
+                s => s is not RegionStmtAst and not EndRegionStmtAst))
+            diagnostics.Add(Error(
+                $"Внешний модуль '{displayFile}' не должен содержать исполняемого кода верхнего уровня."));
+        foreach (var f in ast.Declarations)
+        {
+            if (f.Body.Statements.Count > 0)
+                diagnostics.Add(Error(
+                    $"Внешний модуль '{displayFile}': метод '{f.Name}' должен иметь пустое тело."));
+        }
+    }
+
+    /// <summary>
+    /// Зависимости-пакеты (<see cref="DependencyResolver"/>): их модули
+    /// компилируются в проект потребителя наравне со своими. Резолв оффлайновый —
+    /// lock и <c>.typedbsl/packages</c>, в сеть компилятор не ходит.
+    /// </summary>
+    private static void LoadPackages(
+        ProjectContext context, ProjectManifest manifest, List<Diagnostic> diagnostics)
+    {
+        var resolution = DependencyResolver.Resolve(manifest, context.ManifestDirectory);
+        diagnostics.AddRange(resolution.Diagnostics);
+
+        foreach (var package in resolution.Packages)
+        {
+            context.AddPackage(package);
+            LoadPackageModules(context, package, diagnostics);
+        }
+    }
+
+    /// <summary>
+    /// Модули одного пакета. <c>publish: false</c> — служебный модуль библиотеки
+    /// (пример, отладка): потребителю не поставляется. <c>metadata</c> и
+    /// <c>tests</c> пакета не читаются — у проекта потребителя они свои.
+    /// Имя модуля пакета глобально в конфигурации потребителя, поэтому конфликт
+    /// имени — ошибка с указанием обеих сторон, а не тихая перезапись.
+    /// </summary>
+    private static void LoadPackageModules(
+        ProjectContext context, ResolvedPackage package, List<Diagnostic> diagnostics)
+    {
+        var packageManifest = package.Manifest;
+        if (packageManifest.Version > ProjectManifest.CurrentVersion)
+        {
+            diagnostics.Add(Error(
+                $"Пакет {package.DisplayName}: неподдерживаемая версия манифеста " +
+                $"{packageManifest.Version} (поддерживаются: {ProjectManifest.MinVersion}–" +
+                $"{ProjectManifest.CurrentVersion}). Обновите typedbsl."));
+            return;
+        }
+
+        foreach (var entry in packageManifest.Modules)
+        {
+            if (entry.Publish == false) continue;
+            context.RegisterModuleName(entry.Name ?? string.Empty);
+        }
+
+        foreach (var entry in packageManifest.Modules)
+        {
+            if (entry.Publish == false) continue;
+
+            if (string.IsNullOrEmpty(entry.File))
+            {
+                diagnostics.Add(Error($"Пакет {package.DisplayName}: элемент манифеста с пустым 'file'."));
+                continue;
+            }
+
+            // В диагностиках файл пакета — <пакет>/<путь в пакете>, а не полный
+            // путь в .typedbsl/packages/<имя>/<версия>/…: так его видно в выводе.
+            var displayFile = $"{package.Name}/{entry.File.Replace('\\', '/')}";
+            var filePath = Path.Combine(package.Directory, entry.File);
+            if (!File.Exists(filePath))
+            {
+                diagnostics.Add(Error(
+                    $"Пакет {package.DisplayName}: файл модуля не найден: {displayFile}"));
+                continue;
+            }
+
+            if (ParseModule(context, entry, filePath, displayFile, diagnostics) is not { } module)
+                continue;
+            var (name, kind, sourceText, ast) = module;
+
+            if (context.ByName.TryGetValue(name, out var existing))
+            {
+                var owner = existing.Package is null
+                    ? $"модулем проекта '{Path.GetRelativePath(context.ManifestDirectory, existing.FilePath).Replace('\\', '/')}'"
+                    : $"модулем пакета {existing.Package.DisplayName}";
+                diagnostics.Add(Error(
+                    $"Модуль '{name}' пакета {package.DisplayName} конфликтует с {owner}: " +
+                    "имя модуля глобально в конфигурации потребителя — переименуйте один из них."));
+                continue;
+            }
+
+            if (entry.External) ValidateExternal(ast, displayFile, diagnostics);
+
+            context.AddModule(new ModuleInfo(
+                Name: name,
+                FilePath: filePath,
+                Kind: kind,
+                Ast: ast,
+                ConfigPath: entry.ConfigPath,
+                SourceText: sourceText,
+                External: entry.External,
+                Target: entry.Target,
+                // Линтер автора работает в его репозитории: чужой код правилами
+                // потребителя не линтуем.
+                Lint: false,
+                Package: package.Ref));
+        }
     }
 
     /// <summary>
@@ -294,6 +417,11 @@ public sealed class LoadProjectPass : IProjectPass
     {
         var manifestFull = Trim(Path.GetFullPath(manifestDirectory));
         var dir = Path.GetDirectoryName(Path.GetFullPath(filePath));
+
+        // .typedbsl/… — кэш пакетов: свой typedbsl.json внутри пакета не делает
+        // его вложенным проектом потребителя.
+        if (IsInPackageCache(manifestFull, dir)) return null;
+
         while (!string.IsNullOrEmpty(dir))
         {
             if (string.Equals(Trim(dir), manifestFull, StringComparison.OrdinalIgnoreCase))
@@ -308,5 +436,26 @@ public sealed class LoadProjectPass : IProjectPass
 
         static string Trim(string path)
             => path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+    }
+
+    /// <summary>
+    /// Лежит ли каталог внутри кэша пакетов проекта
+    /// (<c>&lt;проект&gt;/.typedbsl/…</c>): это распакованные пакеты, а не
+    /// вложенные проекты, даже если у пакета свой <c>typedbsl.json</c>.
+    /// </summary>
+    private static bool IsInPackageCache(string manifestFull, string? directory)
+    {
+        if (string.IsNullOrEmpty(directory)) return false;
+
+        var relative = Path.GetRelativePath(manifestFull, directory);
+        if (relative.StartsWith("..", StringComparison.Ordinal)) return false;
+
+        foreach (var segment in relative.Split(
+                     Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
+        {
+            if (segment.Equals(PackageLayout.CacheDirectoryName, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
     }
 }

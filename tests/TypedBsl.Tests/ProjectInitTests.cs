@@ -52,6 +52,7 @@ public class ProjectInitTests
         p.Write("node_modules/pkg/Модуль.tbsl", SimpleModule);
         p.Write(".git/hook.tbsl", SimpleModule);
         p.Write(".vscode/Task.tbsl", SimpleModule);
+        p.Write(".typedbsl/packages/zod-1c/0.5.0/src/Zod.tbsl", SimpleModule);
         p.Write("notes.txt", "не модуль");
 
         var files = ProjectInitializer.DiscoverSourceFiles(p.Root);
@@ -169,7 +170,9 @@ public class ProjectInitTests
         Assert.True(File.Exists(manifestPath));
 
         var saved = ProjectManifest.Load(manifestPath);
-        Assert.Equal(ProjectManifest.CurrentVersion, saved.Version);
+        // `--init` пишет минимальную версию формата: проект без зависимостей
+        // открывается и прежним typedbsl; до 2 манифест поднимает `package add`.
+        Assert.Equal(ProjectManifest.MinVersion, saved.Version);
         Assert.Null(saved.Metadata);
         Assert.Equal(2, saved.Modules.Count);
 
@@ -305,5 +308,47 @@ public class ProjectInitTests
         Assert.ThrowsAny<System.Text.Json.JsonException>(
             () => ProjectInitializer.Initialize(broken));
         Assert.Equal("{ not a json", File.ReadAllText(broken));
+    }
+
+    // ───────────── .gitignore: кэш пакетов (.typedbsl/) ─────────────
+
+    [Fact]
+    public void Initialize_Creates_GitIgnore_With_Package_Cache()
+    {
+        using var p = new TempProject();
+        p.Write("common/Модели.tbsl", SimpleModule);
+
+        ProjectInitializer.Initialize(Path.Combine(p.Root, "typedbsl.json"));
+
+        var gitignore = Path.Combine(p.Root, ".gitignore");
+        Assert.True(File.Exists(gitignore));
+        Assert.Contains(".typedbsl/", File.ReadAllLines(gitignore));
+    }
+
+    [Fact]
+    public void Initialize_Appends_Package_Cache_To_Existing_GitIgnore()
+    {
+        using var p = new TempProject();
+        p.Write("common/Модели.tbsl", SimpleModule);
+        p.Write(".gitignore", "bin/\nobj/");
+
+        ProjectInitializer.Initialize(Path.Combine(p.Root, "typedbsl.json"));
+
+        var lines = File.ReadAllLines(Path.Combine(p.Root, ".gitignore"));
+        Assert.Equal(new[] { "bin/", "obj/", ".typedbsl/" }, lines);
+    }
+
+    [Fact]
+    public void Initialize_Does_Not_Duplicate_Package_Cache_In_GitIgnore()
+    {
+        using var p = new TempProject();
+        p.Write("common/Модели.tbsl", SimpleModule);
+        p.Write(".gitignore", ".typedbsl\n");
+
+        ProjectInitializer.Initialize(Path.Combine(p.Root, "typedbsl.json"));
+        ProjectInitializer.Initialize(Path.Combine(p.Root, "typedbsl.json"));
+
+        Assert.Equal(new[] { ".typedbsl" },
+            File.ReadAllLines(Path.Combine(p.Root, ".gitignore")));
     }
 }

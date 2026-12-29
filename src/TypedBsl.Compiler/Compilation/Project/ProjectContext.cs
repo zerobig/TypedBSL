@@ -15,6 +15,7 @@ namespace TypedBsl.Compiler.Compilation.Project;
 public sealed class ProjectContext
 {
     private readonly List<ModuleInfo> _modules = new();
+    private readonly List<Packages.ResolvedPackage> _packages = new();
     private readonly Dictionary<string, ModuleInfo> _byName
         = new(StringComparer.OrdinalIgnoreCase);
     // P2-13: имена модулей, известные из манифеста (или control comment),
@@ -72,6 +73,16 @@ public sealed class ProjectContext
 
     public IReadOnlyList<ModuleInfo> Modules => _modules;
     public IReadOnlyDictionary<string, ModuleInfo> ByName => _byName;
+
+    /// <summary>
+    /// Пакеты-зависимости, подключённые к проекту (<see cref="Packages.DependencyResolver"/>):
+    /// имя, версия, режим (<c>path</c> или каталог), каталог с исходниками. Нужны
+    /// там, где показывают состав проекта: панель «Проект» LSP, <c>--tree</c>,
+    /// сообщения компилятора.
+    /// </summary>
+    public IReadOnlyList<Packages.ResolvedPackage> Packages => _packages;
+
+    public void AddPackage(Packages.ResolvedPackage package) => _packages.Add(package);
 
     /// <summary>Единый symbol table; устанавливается <see cref="Compilation.Passes.BuildProjectSymbolsPass"/>.</summary>
     public ProjectSymbolTable? Symbols { get; private set; }

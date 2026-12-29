@@ -144,12 +144,16 @@ public sealed class ProjectPipeline
     /// P-1: путь вывода модуля в <c>--out-dir</c>. Обычные модули — как исходник
     /// (<c>.tbsl</c> → <c>.bsl</c>), а модуль объекта обработки — в раскладке
     /// выгрузки конфигурации 1С: <c>DataProcessors/&lt;Имя&gt;/Ext/ObjectModule.bsl</c>
-    /// (имя объекта — <see cref="ModuleInfo.ObjectName"/>).
+    /// (имя объекта — <see cref="ModuleInfo.ObjectName"/>). Модуль пакета — плоско
+    /// в корне вывода (<c>Zod.bsl</c>): в конфигурации 1С он живёт по имени, а не
+    /// в дереве пакета.
     /// </summary>
     private static string RelativeOutputPath(ModuleInfo module, string relSource)
         => module.Kind == ModuleKind.ObjectModule
             ? $"DataProcessors/{module.ObjectName}/Ext/ObjectModule.bsl"
-            : Path.ChangeExtension(relSource, ".bsl");
+            : module.Package is not null
+                ? module.Name + ".bsl"
+                : Path.ChangeExtension(relSource, ".bsl");
 
     // ───────────── per-module ─────────────
 
@@ -214,9 +218,20 @@ public sealed class ProjectPipeline
     /// <summary>
     /// Путь исходника модуля относительно каталога манифеста (в выводе CLI).
     /// Слэши — прямые: так путь одинаков в манифесте, диагностиках и на всех ОС.
+    /// У модуля пакета — <c>&lt;пакет&gt;/&lt;путь внутри пакета&gt;</c>: служебный
+    /// <c>.typedbsl/packages/&lt;имя&gt;/&lt;версия&gt;/…</c> в выводе только мешает.
     /// </summary>
     private static string RelativeSourcePath(ModuleInfo module, ProjectContext project)
-        => Path.GetRelativePath(project.ManifestDirectory, module.FilePath).Replace('\\', '/');
+    {
+        if (module.Package is { } package)
+        {
+            var inPackage = Path.GetRelativePath(package.Directory, module.FilePath)
+                .Replace('\\', '/');
+            return $"{package.Name}/{inPackage}";
+        }
+
+        return Path.GetRelativePath(project.ManifestDirectory, module.FilePath).Replace('\\', '/');
+    }
 
     /// <summary>
     /// Проставить диагностикам имя файла модуля (<see cref="Diagnostic.File"/>):

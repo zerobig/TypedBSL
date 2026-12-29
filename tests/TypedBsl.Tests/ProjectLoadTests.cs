@@ -217,13 +217,26 @@ public class ProjectLoadTests
     public void Unsupported_Manifest_Version_Is_Error()
     {
         using var p = new TempProject();
-        p.Write("typedbsl.json", """{ "version": 2, "modules": [] }""");
+        p.Write("typedbsl.json", """{ "version": 3, "modules": [] }""");
 
         var result = new LoadProjectPass().Run(new ProjectContext(false, p.Root));
 
         var error = Assert.Single(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
-        Assert.Contains("версия typedbsl.json: 2", error.Message);
-        Assert.Contains("поддерживается: 1", error.Message);
+        Assert.Contains("версия typedbsl.json: 3", error.Message);
+        Assert.Contains($"поддерживаются: {ProjectManifest.MinVersion}–{ProjectManifest.CurrentVersion}", error.Message);
+    }
+
+    [Fact]
+    public void Version_2_Manifest_Is_Accepted()
+    {
+        // Версия 2 — манифест с зависимостями (поле dependencies): загрузчик
+        // обязан принимать и 1, и 2.
+        using var p = new TempProject();
+        p.Write("typedbsl.json", """{ "version": 2, "dependencies": {}, "modules": [] }""");
+
+        var result = new LoadProjectPass().Run(new ProjectContext(false, p.Root));
+
+        Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
     }
 
     [Fact]

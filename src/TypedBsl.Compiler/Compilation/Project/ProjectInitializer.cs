@@ -1,4 +1,5 @@
-﻿using TypedBsl.Compiler.Semantics.Analysis;
+﻿using TypedBsl.Compiler.Packages;
+using TypedBsl.Compiler.Semantics.Analysis;
 
 namespace TypedBsl.Compiler.Compilation.Project;
 
@@ -79,7 +80,41 @@ public static class ProjectInitializer
         if (!existed || added.Count > 0)
             manifest.Save(fullPath);
 
+        EnsureGitIgnore(rootDirectory);
+
         return new ManifestInitResult(manifest, added, warnings, Created: !existed);
+    }
+
+    /// <summary>
+    /// Дописывает в <c>.gitignore</c> каталог кэша пакетов (<c>.typedbsl/</c>):
+    /// распакованные пакеты в репозиторий не коммитятся — установку повторяет
+    /// <c>typedbsl package install</c> по <c>typedbsl.lock.json</c>. Идемпотентно:
+    /// если запись уже есть (в любой форме — <c>.typedbsl</c>, <c>.typedbsl/</c>),
+    /// файл не трогается; нет <c>.gitignore</c> — он создаётся.
+    /// </summary>
+    private static void EnsureGitIgnore(string rootDirectory)
+    {
+        var path = Path.Combine(rootDirectory, ".gitignore");
+        var entry = PackageLayout.CacheDirectoryName + "/";
+
+        if (File.Exists(path))
+        {
+            var lines = File.ReadAllLines(path);
+            if (lines.Any(l => l.Trim().TrimEnd('/').Equals(
+                    PackageLayout.CacheDirectoryName, StringComparison.OrdinalIgnoreCase)))
+                return;
+
+            var text = File.ReadAllText(path);
+            var separator = text.Length == 0 || text.EndsWith('\n')
+                ? string.Empty
+                : Environment.NewLine;
+            File.AppendAllText(path, separator + entry + Environment.NewLine);
+            return;
+        }
+
+        File.WriteAllText(path,
+            "# TypedBSL: кэш установленных пакетов (typedbsl package install)" +
+            Environment.NewLine + entry + Environment.NewLine);
     }
 
     /// <summary>
@@ -87,7 +122,8 @@ public static class ProjectInitializer
     /// Возвращает пути относительно <paramref name="rootDirectory"/> в POSIX-виде,
     /// отсортированные (детерминированный порядок записей).
     /// Пропускаются <c>bin</c>, <c>obj</c>, <c>generated</c>, <c>node_modules</c>
-    /// и каталоги, начинающиеся с точки (<c>.git</c>, <c>.vs</c>, <c>.vscode</c>).
+    /// и каталоги, начинающиеся с точки (<c>.git</c>, <c>.vs</c>, <c>.vscode</c>,
+    /// <c>.typedbsl</c> — кэш пакетов).
     /// Каталог со своим <c>typedbsl.json</c> — вложенный проект: его файлы
     /// принадлежат ему (проект файла определяется ближайшим манифестом вверх по
     /// дереву, как <c>tsconfig.json</c>), в родительский манифест не попадают.

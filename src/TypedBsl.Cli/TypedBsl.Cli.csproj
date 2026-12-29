@@ -6,6 +6,8 @@
   <ItemGroup>
     <ProjectReference Include="..\TypedBsl.Compiler\TypedBsl.Compiler.csproj" />
     <ProjectReference Include="..\TypedBsl.Testing\TypedBsl.Testing.csproj" />
+    <!-- Менеджер пакетов: `typedbsl package …` (каталог, архивы, lock, публикация). -->
+    <ProjectReference Include="..\TypedBsl.Packages\TypedBsl.Packages.csproj" />
   </ItemGroup>
 
   <PropertyGroup>

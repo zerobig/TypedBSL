@@ -21,6 +21,13 @@ public sealed class InstallOptions
     /// только кэш и уже установленное.
     /// </summary>
     public bool Offline { get; init; }
+
+    /// <summary>
+    /// Имена пакетов, для которых версия выбирается заново по каталогу
+    /// (<c>package update</c>): их записи в <c>typedbsl.lock.json</c> не
+    /// считаются источником истины. Остальные пакеты остаются как в lock.
+    /// </summary>
+    public IReadOnlySet<string>? Update { get; init; }
 }
 
 /// <summary>Пакет, зафиксированный в <c>typedbsl.lock.json</c>.</summary>
@@ -140,9 +147,14 @@ public sealed class PackageInstaller
                     $"Зависимость '{name}': некорректный диапазон версии '{requested}' " +
                     "(ожидается 0.5.0, ^0.5.0 или ~0.5.0).");
 
+            // package update: для выбранных пакетов lock не источник истины —
+            // версия подбирается заново по каталогу в пределах диапазона.
+            var updating = options.Update is not null && options.Update.Contains(name);
+
             // Версия из lock — источник истины, пока попадает в диапазон: lock
             // коммитится, и install не должен молча поднимать версии.
-            if (oldLock.Packages.TryGetValue(name, out var locked) &&
+            if (!updating &&
+                oldLock.Packages.TryGetValue(name, out var locked) &&
                 SemVer.TryParse(locked.Version, out var lockedVersion) &&
                 range.IsMatch(lockedVersion) &&
                 !string.IsNullOrEmpty(locked.Source.Commit))

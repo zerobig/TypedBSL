@@ -70,27 +70,40 @@ public sealed class RegistryClient
 
     private HttpClient Http => _options.Http ?? SharedHttp;
 
-    public RegistryIndex GetIndex() => RegistryIndex.Parse(Read("index.json", package: null));
+    public RegistryIndex GetIndex()
+        => RegistryIndex.Parse(
+            ReadOrNull("index.json")
+            ?? throw new PackageException($"В каталоге пакетов ({_source}) нет 'index.json'."));
 
     public PackageEntry GetPackage(string name)
+        => FindPackage(name)
+           ?? throw new PackageException($"Пакет '{name}' не найден в каталоге ({_source}).");
+
+    /// <summary>
+    /// Запись пакета или <c>null</c>, если в каталоге её ещё нет: для
+    /// <c>package publish</c> отсутствие записи — первая публикация, а не ошибка.
+    /// </summary>
+    public PackageEntry? FindPackage(string name)
     {
         if (!PackageLayout.IsValidPackageName(name))
             throw new PackageException(
                 $"Недопустимое имя пакета '{name}' (годятся буквы, цифры, '-', '_', '.').");
 
-        return PackageEntry.Parse(Read($"packages/{name}.json", package: name));
+        var text = ReadOrNull($"packages/{name}.json");
+        return text is null ? null : PackageEntry.Parse(text);
     }
 
     /// <summary>
     /// Текст файла каталога: из локального каталога как есть, из URL — через
     /// кэш (<c>--offline</c> — только кэш, <c>--refresh</c> — мимо кэша).
+    /// <c>null</c> — такого файла в каталоге нет.
     /// </summary>
-    private string Read(string relative, string? package)
+    private string? ReadOrNull(string relative)
     {
         if (_localDirectory is not null)
         {
             var path = Path.Combine(_localDirectory, relative.Replace('/', Path.DirectorySeparatorChar));
-            if (!File.Exists(path)) throw NotFound(relative, package);
+            if (!File.Exists(path)) return null;
             return File.ReadAllText(path);
         }
 
@@ -110,8 +123,7 @@ public sealed class RegistryClient
             using var response = Http.GetAsync(url).GetAwaiter().GetResult();
             if (!response.IsSuccessStatusCode)
             {
-                if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
-                    throw NotFound(relative, package);
+                if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
                 throw new PackageException(
                     $"Не удалось получить {url}: сервер ответил {(int)response.StatusCode}.");
             }
@@ -129,11 +141,6 @@ public sealed class RegistryClient
         SaveCache(cached, text);
         return text;
     }
-
-    private PackageException NotFound(string relative, string? package)
-        => package is null
-            ? new PackageException($"В каталоге пакетов ({_source}) нет '{relative}'.")
-            : new PackageException($"Пакет '{package}' не найден в каталоге ({_source}).");
 
     private bool IsFresh(string path)
         => DateTime.UtcNow - File.GetLastWriteTimeUtc(path) < _options.CacheTtl;

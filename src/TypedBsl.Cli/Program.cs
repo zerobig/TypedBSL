@@ -9,6 +9,11 @@ using TypedBsl.Compiler.Semantics.Types;
 using TypedBsl.Compiler.Semantics.Analysis;
 using TypedBsl.Compiler.Extern;
 
+// ─── package mode: менеджер пакетов (подкоманда `typedbsl package …`) ───
+// Ветка до ArgumentParser: у команды свои глаголы и свои коды выхода (0/1/2).
+if (args.Length > 0 && string.Equals(args[0], "package", StringComparison.OrdinalIgnoreCase))
+    return PackageCommand.Execute(args[1..], Console.Out, Console.Error);
+
 var parsed = ArgumentParser.Parse(args);
 
 // P3-19: --timings — замеры по этапам. Печатаются в stderr по завершении

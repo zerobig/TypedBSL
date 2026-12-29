@@ -1243,6 +1243,22 @@ generated/
     Форма.bsl
 ```
 
+### Наблюдение за файлами: `typedbsl watch`
+
+Dev-loop для выгрузки в 1С: команда следит за `typedbsl.json`,
+`typedbsl.lock.json` и модулями проекта и пересобирает `.bsl` при изменении
+(тот же `ProjectPipeline`, что у обычной сборки; `--strict`/`--lint` работают):
+
+```bash
+typedbsl watch --project typedbsl.json --out-dir generated/ --strict
+```
+
+- на диск пишутся только модули, у которых изменился сгенерированный BSL
+  (инкрементально по модулю), остальные файлы не перезаписываются;
+- несколько сохранений подряд попадают в один проход (опрос раз в 250 мс);
+- ошибки компиляции — в stderr, файлы при этом не трогаются;
+- пересборка без изменений молчит; выход — `Ctrl+C`.
+
 ### Тестирование: `typedbsl test`
 
 Сгенерированный BSL можно прогнать в [OneScript](https://oscript.io) — без
@@ -1419,6 +1435,7 @@ typedbsl --init [--project <dir|typedbsl.json>]
 typedbsl test [--project <dir|typedbsl.json>] [--strict] [--lint] [--keep]
               [--filter <Набор[/Кейс]>] [--timeout <сек>] [--junit <file>]
 typedbsl package <команда> [--project <dir|typedbsl.json>] [флаги]
+typedbsl watch --project <dir|typedbsl.json> --out-dir <dir> [--strict] [--lint]
 ```
 
 | Опция | Описание |

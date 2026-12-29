@@ -22,7 +22,10 @@ public static class ArgumentParser
         // "test". Остальные флаги разбираются как обычно (--project, --strict…).
         var test = args.Length > 0
             && string.Equals(args[0], "test", StringComparison.OrdinalIgnoreCase);
-        var start = test ? 1 : 0;
+        // `typedbsl watch …` — то же: первый аргумент ровно "watch" (P5-47).
+        var watch = args.Length > 0
+            && string.Equals(args[0], "watch", StringComparison.OrdinalIgnoreCase);
+        var start = test || watch ? 1 : 0;
 
         string? sourcePath = null;
         string? outputPath = null;
@@ -200,7 +203,8 @@ public static class ArgumentParser
             sourcePath, outputPath, projectPath, outputDir, genExternInput,
             showTree, showTokens, diagnosticsOnly, force, strict, lint,
             noDirectives, moduleKind, showVersion, showHelp,
-            warnings, null, init, showTimings, test, keep, testFilter, timeoutSeconds, junitPath);
+            warnings, null, init, showTimings, test, keep, testFilter, timeoutSeconds, junitPath,
+            watch);
     }
 
     public static string Version

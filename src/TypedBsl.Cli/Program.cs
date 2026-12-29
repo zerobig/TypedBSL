@@ -57,6 +57,12 @@ if (parsed.Test)
     return Finish(TestCommand.Execute(parsed, Console.Out, Console.Error, timings));
 }
 
+// ─── watch mode: пересборка проекта при изменении файлов (подкоманда `typedbsl watch`) ───
+// P5-47: dev-loop для выгрузки в 1С. Цикл бесконечный (выход — Ctrl+C),
+// поэтому коды Finish() здесь не печатаются.
+if (parsed.Watch)
+    return WatchCommand.Execute(parsed, Console.Out, Console.Error);
+
 // ─── init mode: создать/дополнить typedbsl.json по *.tbsl в каталоге проекта ───
 if (parsed.Init)
 {
@@ -412,6 +418,8 @@ static void PrintHelp()
     Console.WriteLine("  typedbsl --init [--project <dir|typedbsl.json>]");
     Console.WriteLine("  typedbsl test [--project <dir|typedbsl.json>] [--strict] [--lint] [--keep]");
     Console.WriteLine("                [--filter <Набор[/Кейс]>] [--timeout <сек>] [--junit <file>]");
+    Console.WriteLine("  typedbsl watch --project <dir|typedbsl.json> --out-dir <dir> [--strict] [--lint]");
+    Console.WriteLine("                (пересборка .bsl при изменении файлов проекта; выход — Ctrl+C)");
     Console.WriteLine();
     Console.WriteLine("Опции:");
     Console.WriteLine("  --out <path>          Режим одного файла: записать сгенерированный BSL в файл");
@@ -433,7 +441,7 @@ static void PrintHelp()
     Console.WriteLine("                        В режиме проекта kind берётся из манифеста/control comment.");
     Console.WriteLine("  --no-directives       Не выводить &НаКлиенте/&НаСервере (только один файл)");
     Console.WriteLine("  --strict              Считать несовпадение типов ошибкой (по умолчанию: предупреждение)");
-    Console.WriteLine("  --lint                Включить проверки корректности (36 правил: функция без типа");
+    Console.WriteLine("  --lint                Включить проверки корректности (42 правила: функция без типа");
     Console.WriteLine("                        возврата, объявленный возврат без 'Возврат', недостижимый код,");
     Console.WriteLine("                        X = X, пустой 'Исключение', дубли условий/веток, СтрШаблон,");
     Console.WriteLine("                        сравнение с Истина/Неопределено, тернарники, пустой блок,");

@@ -1009,6 +1009,16 @@ public sealed partial class SemanticAnalyzer
             && scope.Lookup(platId.Name) is null
             && PlatformFunctionRegistry.TryGet(platId.Name, out var pf))
         {
+            // P3-22: у СтрШаблон плейсхолдеры %1…%10 — больше 10 подстановок
+            // (в т.ч. из интерполированной строки `f"…"`) 1С не подставит.
+            if ((platId.Name.Equals("СтрШаблон", StringComparison.OrdinalIgnoreCase)
+                 || platId.Name.Equals("StrTemplate", StringComparison.OrdinalIgnoreCase))
+                && c.Arguments.Count > TemplateMaxArgs + 1)
+            {
+                Error(c.Span,
+                    $"В 'СтрШаблон' {c.Arguments.Count - 1} параметров, а плейсхолдеров " +
+                    $"%1…%{TemplateMaxArgs} не больше {TemplateMaxArgs}: лишние не подставятся.");
+            }
             return CheckFunctionCallArgs(pf.Type, c.Arguments, scope, c.Span,
                 variadic: pf.Variadic, platform: PlatformCallInfo.From(pf));
         }
@@ -1783,6 +1793,9 @@ public sealed partial class SemanticAnalyzer
         alternatives.Add(right);
         return UnionType.Normalize(alternatives);
     }
+
+    /// <summary>Плейсхолдеров у <c>СтрШаблон</c> — <c>%1…%10</c> (P3-22).</summary>
+    private const int TemplateMaxArgs = 10;
 
     /// <summary>
     /// P3-21: вызов с опциональной цепочкой — <c>X?.М(...)</c>. По флагу

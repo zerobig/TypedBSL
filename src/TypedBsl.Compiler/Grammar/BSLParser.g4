@@ -316,6 +316,11 @@ defaultValue     : constValue;
 constValue       : (MINUS | PLUS)? numeric | string | TRUE | FALSE | UNDEFINED | NULL | DATETIME;
 multilineString  : STRINGSTART (STRINGPART | BAR | preprocessor)* STRINGTAIL;
 string           : (STRING | multilineString)+;
+// P3-22: интерполированная строка `f"…{Выражение}…"` — текст чередуется с
+// выражениями; AstBuilder собирает из неё вызов СтрШаблон. В constValue не
+// входит: это не константа.
+interpolatedString : INTERP_START interpolatedChunk* INTERP_END;
+interpolatedChunk  : INTERP_TEXT | (INTERP_OPEN expression RBRACE);
 statement
      : letStatement
      | (
@@ -343,6 +348,7 @@ member
         caseExpr
         | lambdaExpr
         | constValue
+        | interpolatedString
         | complexIdentifier
         | (( LPAREN expression RPAREN ) modifier*)
         | (IDENTIFIER | globalMethodCall)

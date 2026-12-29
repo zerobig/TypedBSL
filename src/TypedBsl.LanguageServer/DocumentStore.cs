@@ -72,6 +72,8 @@ public sealed class DocumentStore
     /// Cursor внутри комментария (<c>//</c> или блочного <c>/* … */</c>, P3-17) или
     /// строкового литерала.
     /// Упрощённо (без multiline `|`-строк — там completion не критичен).
+    /// P3-22: внутри <c>{…}</c> интерполированной строки <c>f"…"</c> — обычный
+    /// код: hover/completion там работают, как в любом выражении.
     /// </summary>
     public static bool IsInCommentOrString(string source, int lspLine, int lspCol)
     {
@@ -79,6 +81,9 @@ public sealed class DocumentStore
         bool inLineComment = false;
         bool inBlockComment = false;
         int blockCommentStar = -1;
+        bool inInterpText = false;   // внутри f"…", но вне {…}
+        bool inInterpExpr = false;   // внутри {…} интерполированной строки
+        int interpBraces = 0;        // вложенные {…} (структурные литералы) в нём
         int line = 0;
         int col = 0;
 
@@ -103,6 +108,34 @@ public sealed class DocumentStore
                 continue;
             }
             if (inLineComment) continue;
+            if (inInterpText)
+            {
+                // `{{` — литерал, одиночная `{` — начало выражения; `""` — кавычка.
+                if (c == '{')
+                {
+                    if (i + 1 < source.Length && source[i + 1] == '{') { i++; col++; continue; }
+                    inInterpText = false;
+                    inInterpExpr = true;
+                    interpBraces = 0;
+                    continue;
+                }
+                if (c == '"')
+                {
+                    if (i + 1 < source.Length && source[i + 1] == '"') { i++; col++; continue; }
+                    inInterpText = false;
+                }
+                continue;
+            }
+            if (inInterpExpr)
+            {
+                if (c == '{') { interpBraces++; continue; }
+                if (c == '}')
+                {
+                    if (interpBraces == 0) { inInterpExpr = false; inInterpText = true; }
+                    else interpBraces--;
+                    continue;
+                }
+            }
             if (inString)
             {
                 if (c == '"')
@@ -110,6 +143,14 @@ public sealed class DocumentStore
                     if (i + 1 < source.Length && source[i + 1] == '"') { i++; col++; continue; }
                     inString = false;
                 }
+                continue;
+            }
+            if ((c == 'f' || c == 'F') && i + 1 < source.Length && source[i + 1] == '"'
+                && (i == 0 || !(char.IsLetterOrDigit(source[i - 1]) || source[i - 1] == '_')))
+            {
+                // P3-22: `f"…"` — интерполированная строка (перед ней — не часть имени).
+                inInterpText = true;
+                i++; col++;   // пропускаем открывающую кавычку
                 continue;
             }
             if (c == '"') { inString = true; continue; }
@@ -123,6 +164,7 @@ public sealed class DocumentStore
             if (c == '/' && i + 1 < source.Length && source[i + 1] == '/') { inLineComment = true; i++; col++; continue; }
         }
 
-        return inString || inLineComment || inBlockComment;
+        // Курсор «внутри строки» — только в её тексте, но не в выражении `{…}`.
+        return inString || inLineComment || inBlockComment || inInterpText;
     }
 }

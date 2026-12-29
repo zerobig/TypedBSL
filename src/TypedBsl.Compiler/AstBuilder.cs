@@ -677,6 +677,8 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
         if (context.caseExpr() is { } ce) return Visit(ce) as ExprAst;
         if (context.lambdaExpr() is { } lam) return Visit(lam) as ExprAst;
         if (context.constValue() is { } cv) return Visit(cv) as ExprAst;
+        // P3-22: интерполированная строка `f"…{X}…"` → вызов СтрШаблон.
+        if (context.interpolatedString() is { } interp) return Visit(interp) as ExprAst;
         if (context.complexIdentifier() is { } ci) return Visit(ci) as ExprAst;
         if (context.expression() is { } e)
         {
@@ -995,6 +997,64 @@ public sealed class AstBuilder : BSLParserBaseVisitor<AstNode?>
         if (context.expression() is { } e && Visit(e) is ExprAst operand)
             return new WaitExprAst(SpanOf(context), operand);
         return null;
+    }
+
+    /// <summary>
+    /// P3-22: интерполированная строка <c>f"Заказ {Номер} на {Сумма} р."</c> —
+    /// сахар над <c>СтрШаблон</c>: <c>СтрШаблон("Заказ %1 на %2 р.", Номер, Сумма)</c>.
+    /// Текст: <c>""</c> → кавычка, <c>{{</c>/<c>}}</c> → фигурные скобки, <c>%</c> →
+    /// <c>%%</c> (иначе 1С приняла бы его за плейсхолдер). Выражения — обычные узлы
+    /// AST с настоящими позициями: типизация, hover и переходы работают как везде.
+    /// </summary>
+    public override AstNode? VisitInterpolatedString(BSLParser.InterpolatedStringContext context)
+    {
+        var span = SpanOf(context);
+        var template = new System.Text.StringBuilder();
+        var args = new List<ExprAst?> { null };   // [0] — шаблон (заполним ниже)
+
+        foreach (var chunk in context.interpolatedChunk())
+        {
+            if (chunk.INTERP_TEXT() is { } text)
+            {
+                AppendInterpolatedText(template, text.GetText());
+                continue;
+            }
+            if (chunk.INTERP_OPEN() is null || chunk.expression() is not { } exprCtx) continue;
+            if (Visit(exprCtx) is not ExprAst expr) return null;
+            args.Add(expr);
+            template.Append('%').Append(args.Count - 1);   // %1, %2, …
+        }
+
+        args[0] = new LiteralExprAst(span, QuoteBslString(template.ToString()), LiteralKind.String);
+        return new CallExprAst(span, new IdentifierExprAst(span, "СтрШаблон"), args);
+    }
+
+    /// <summary>
+    /// Обрамляет значение строковым литералом BSL: <c>"…"</c>, внутренние
+    /// кавычки удваиваются (в AST <c>LiteralKind.String</c> хранит текст в кавычках,
+    /// как в исходнике).
+    /// </summary>
+    private static string QuoteBslString(string value)
+        => "\"" + value.Replace("\"", "\"\"") + "\"";
+
+    /// <summary>
+    /// Текст интерполированной строки: <c>""</c> → <c>"</c>, <c>{{</c>/<c>}}</c> →
+    /// <c>{</c>/<c>}</c>, <c>%</c> → <c>%%</c> (экранирование плейсхолдера 1С).
+    /// </summary>
+    private static void AppendInterpolatedText(System.Text.StringBuilder sb, string raw)
+    {
+        for (var i = 0; i < raw.Length; i++)
+        {
+            var ch = raw[i];
+            if ((ch is '"' or '{' or '}') && i + 1 < raw.Length && raw[i + 1] == ch)
+            {
+                sb.Append(ch);
+                i++;
+                continue;
+            }
+            if (ch == '%') sb.Append("%%");
+            else sb.Append(ch);
+        }
     }
 
     // ───────────── types ─────────────

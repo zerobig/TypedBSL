@@ -182,6 +182,30 @@ options { caseInsensitive=true; }
   private bool _inMultiline = false;
 
   /**
+   * P3-22: интерполированная строка `f"…"`.
+   *
+   * `_interpOuterMode` — режим, из которого пришли (`DEFAULT_MODE` или `ASYNC_MODE`):
+   * в него возвращаемся на время выражения внутри `{…}`. `_inInterpExpr` — мы
+   * сейчас внутри такого выражения (между `INTERP_OPEN` и закрывающей `}`),
+   * `_interpBraces` — сколько `{` структурных литералов открыто внутри него:
+   * их `}` не должны закрывать интерполяцию.
+   */
+  private int _interpOuterMode = DEFAULT_MODE;
+  private int _interpBraces = 0;
+  private bool _inInterpExpr = false;
+
+  /** Закрытие `}`: если открытых структурных `{` нет — возвращаемся из выражения. */
+  private void onRBrace() {
+    if (!_inInterpExpr) return;
+    if (_interpBraces == 0) {
+      _inInterpExpr = false;
+      PopMode();
+    } else {
+      _interpBraces--;
+    }
+  }
+
+  /**
    * Сброс флага при переиспользовании лексера (например, в тестах с общим
    * инстансом или при повторном парсинге). {@code Reset()} вызывается ANTLR
    * при старте нового потока токенов.
@@ -190,6 +214,9 @@ options { caseInsensitive=true; }
   {
     base.Reset();
     _inMultiline = false;
+    _interpOuterMode = DEFAULT_MODE;
+    _interpBraces = 0;
+    _inInterpExpr = false;
   }
 }
 
@@ -206,8 +233,8 @@ WHITE_SPACE: [ \t\f\r\n]+ -> channel(HIDDEN);
 
 // separators
 ELLIPSIS: '...';
-LBRACE: '{';
-RBRACE: '}';
+LBRACE: '{' { if (_inInterpExpr) _interpBraces++; };
+RBRACE: '}' { onRBrace(); };
 DOT: '.' { onDot(); };
 LBRACK: '[';
 RBRACK: ']';
@@ -263,6 +290,10 @@ DATETIME: SQUOTE(~['\n\r])*SQUOTE?; // TODO: Честная регулярка
 
 FLOAT : DIGIT+ '.' DIGIT*;
 STRING: '"' (~[\r\n"] | '""')* '"';
+// P3-22: интерполированная строка `f"…{Выражение}…"` — `f` + открывающая
+// кавычка; дальше режим INTERP_MODE, где текст чередуется с выражениями.
+// `f` без кавычки — обычный идентификатор (IDENTIFIER длиннее не становится).
+INTERP_START: 'f' '"' { _interpOuterMode = DEFAULT_MODE; PushMode(INTERP_MODE); };
 STRINGSTART: '"' (~["\n\r]| '""')* {_inMultiline = true;};
 STRINGTAIL: BAR {_inMultiline}? (~["\n\r] | '""')* '"' {_inMultiline = false;};
 STRINGPART: BAR {_inMultiline}? (~[\r\n"] | '""')*;
@@ -498,6 +529,24 @@ Async_ENDCASE_KEYWORD: ENDCASE_KEYWORD -> type(ENDCASE_KEYWORD);
 // все режимы — ANTLR не даёт дублировать имя), здесь только алиас, как у TRUE/FALSE.
 Async_AWAIT_KEYWORD: AWAIT_KEYWORD -> type(AWAIT_KEYWORD);
 
+// P3-22: интерполяция и структурные литералы внутри `Асинх`-функций.
+Async_INTERP_START: 'f' '"' { _interpOuterMode = ASYNC_MODE; PushMode(INTERP_MODE); };
+Async_LBRACE: '{' { if (_inInterpExpr) _interpBraces++; } -> type(LBRACE);
+Async_RBRACE: '}' { onRBrace(); } -> type(RBRACE);
+
 // всегда в конце мода
 Async_IDENTIFIER: IDENTIFIER -> type(IDENTIFIER);
 Async_UNKNOWN: UNKNOWN -> type(UNKNOWN);
+
+// P3-22: режим интерполированной строки `f"…"`.
+//
+//   INTERP_TEXT — текст до `{`, `}` или закрывающей кавычки: `""` — кавычка,
+//                 `{{`/`}}` — фигурные скобки (как в C#);
+//   INTERP_OPEN — `{`: начало выражения, переключаемся в «обычный» режим
+//                 (DEFAULT или ASYNC — откуда пришла строка);
+//   INTERP_END  — закрывающая кавычка, возврат в режим-владелец.
+mode INTERP_MODE;
+INTERP_TEXT: ('""' | '{{' | '}}' | ~["{}\r\n])+;
+INTERP_OPEN: '{' { _inInterpExpr = true; _interpBraces = 0; PushMode(_interpOuterMode); };
+INTERP_END: '"' { PopMode(); };
+INTERP_UNKNOWN: .;

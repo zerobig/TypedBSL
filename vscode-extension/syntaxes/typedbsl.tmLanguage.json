@@ -31,6 +31,26 @@
     "strings": {
       "patterns": [
         {
+          "comment": "P3-22: интерполированная строка f\"…{Выражение}…\" — выражения подсвечиваются как код.",
+          "name": "string.interpolated.typedbsl",
+          "begin": "(?i)\\bf\"",
+          "end": "\"",
+          "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.typedbsl" } },
+          "endCaptures": { "0": { "name": "punctuation.definition.string.end.typedbsl" } },
+          "patterns": [
+            { "name": "constant.character.escape.typedbsl", "match": "\"\"" },
+            { "name": "constant.character.escape.typedbsl", "match": "\\{\\{|\\}\\}" },
+            {
+              "name": "meta.embedded.expression.typedbsl",
+              "begin": "\\{",
+              "end": "\\}",
+              "beginCaptures": { "0": { "name": "punctuation.section.embedded.begin.typedbsl" } },
+              "endCaptures": { "0": { "name": "punctuation.section.embedded.end.typedbsl" } },
+              "patterns": [ { "include": "$self" } ]
+            }
+          ]
+        },
+        {
           "name": "string.quoted.double.multiline.typedbsl",
           "begin": "\"",
           "end": "\"(?!\")",

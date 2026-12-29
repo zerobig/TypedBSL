@@ -748,5 +748,22 @@ public class HoverTests
         Assert.Contains("Строка", text);
         Assert.Contains("Неопределено", text);
     }
+
+    [Fact]
+    public async Task Hover_On_Interpolated_Expression_Shows_Type()
+    {
+        // P3-22: выражение внутри `{…}` — обычный узел AST с настоящей позицией.
+        var h = new LspTestHarness();
+        h.Open("""
+        Функция F(Сумма: Число): Строка
+            Возврат f"Итог: {Сумма}";
+        КонецФункции
+        """);
+        // `Сумма` внутри `{…}` — line 2 (LSP 1), col 22.
+        var text = (await h.HoverAtAsync(1, 22)).Markdown();
+
+        Assert.NotNull(text);
+        Assert.Contains("Число", text);
+    }
 }
 

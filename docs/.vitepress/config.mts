@@ -77,6 +77,7 @@ export default defineConfig({
           text: 'Новшества v0.10.0-beta',
           items: [
             { text: '14. Опциональная цепочка и значение по умолчанию', link: '/guide/architecture/14-null-safety' },
+            { text: '15. Интерполяция строк', link: '/guide/architecture/15-string-interpolation' },
           ],
         },
         {

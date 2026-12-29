@@ -1,0 +1,20 @@
+# Project Context
+- Stack: .NET 9 / C# tooling for 1C:Enterprise / BSL; test runner: xUnit.
+- Architecture: Read `ARCHITECTURE.md` only when a task spans multiple projects or changes module boundaries; do not load it for local edits.
+- Commands: Inspect the root `.sln` / `.csproj` (or `Makefile` / `justfile` / `.vscode/tasks.json` if present) once when needed instead of guessing paths or flags.
+  - Build: `dotnet build --no-restore --nologo -v minimal`
+  - Single xUnit test/class: `dotnet test --no-build --nologo -v minimal --filter "FullyQualifiedName~<ClassOrMethod>"`
+  - Fast category (if traits exist): `dotnet test --no-build --nologo -v minimal --filter "Category!=Integration"`
+
+# Working Rules
+- Respond to the user in Russian.
+- Read only the files and line ranges needed for the current task.
+- Keep internal reasoning brief and focused on the next concrete tool call.
+- Do not repeat full files, long logs, or unchanged code in responses.
+- Make minimal, targeted edits; do not refactor unrelated code or add NuGet packages without asking.
+- After editing, run the narrowest xUnit `--filter` first; run the full suite only when requested.
+- If the same approach fails twice, stop and summarize the blocker in 3–5 bullets instead of retrying blindly.
+
+# 1C / BSL Domain Rules
+- Preserve exact casing, Cyrillic/English keyword aliases, and line endings in BSL code and fixtures.
+- Do not modify test fixtures or golden outputs unless the task explicitly asks to update expected behavior.

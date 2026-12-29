@@ -445,6 +445,17 @@ README.md                        ← как опубликовать пакет
 - [ ] **8. Репозиторий каталога.** Создать `zerobig/TypedBSL.registry`:
       `index.json`, `packages/*.json`, `schemas/package-entry.schema.json`,
       `.github/workflows/validate.yml`, README (как опубликовать), шаблон PR.
+      Заготовка готова (2026-12-30; локальный git-репозиторий `../TypedBSL.registry`
+      рядом с TypedBSL, первый коммит «каркас каталога пакетов TypedBSL»):
+      `scripts/build-index.mjs` (index.json из `packages/*.json`, без
+      npm-зависимостей), `scripts/validate.mjs` (правила записи, неизменяемость
+      опубликованных версий по base-ref PR — сравнение с базой напрямую, чтобы
+      ловить и незакоммиченные правки; актуальность `index.json`;
+      `--verify-hashes` — `contentHash` и число файлов по архиву коммита через
+      codeload + `unzip`, `TYPEDBSL_ARCHIVE_BASE=file://…` для проверки без сети),
+      `scripts/self-test.mjs` (порт `ContentHash.cs`/`SemVer.cs` сверен с
+      эталонами, посчитанными компилятором), README, шаблон PR, `.gitattributes`
+      (`eol=lf`). Осталось: создать репозиторий на GitHub и запушить.
 - [ ] **9. Первые пакеты.**
       - `TypedBSL.types`: тег `v1.0.0`, `publish: false` примерам
         (`bsp/typedbsl.json`, `connector/typedbsl.json`), публикация

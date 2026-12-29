@@ -193,7 +193,9 @@
 - **Панель «TypedBSL: Проект»** — проекты окна → модули с видом (`server-common`, `object-module`, …) → `Рекорд`ы; отдельной группой — тесты. Клик открывает файл на объявлении.
 - **«Показать сгенерированный BSL»** — результат компиляции открывается рядом с исходником (только чтение, на диск ничего не пишется): тот же `ProjectPipeline`, что у CLI.
 - Счётчики проблем в дереве Explorer и в статус-баре, экспорт `.d.tbsl` прямо из редактора, сниппеты, инициализация проекта из палитры команд.
-- И, наконец, расширение публикуется в **VS Code Marketplace** (`zerobig.typedbsl`, канал pre-release): `code --install-extension zerobig.typedbsl --pre-release`.
+- И, наконец, расширение опубликовано в **VS Code Marketplace**: [zerobig.typedbsl](https://marketplace.visualstudio.com/items?itemName=zerobig.typedbsl).
+
+Про публикацию стоит сказать отдельно. Раньше расширение можно было поставить только из `.vsix` в Releases — теперь оно живёт в Marketplace: открываете в VS Code панель расширений, ищете «TypedBSL», ставите. Пока это канал **pre-release** (`code --install-extension zerobig.typedbsl --pre-release` или «Install Pre-Release Version» на странице расширения) — версии ещё бета, и `latest` там появится вместе с первой стабильной. На странице — описание возможностей, гифки и CHANGELOG; отзывы и звёзды там не для красоты: по ним видно, что язык кому-то нужен, кроме меня.
 
 Две новые гифки — Quick Fix с bsldoc и панель «Проект» с превью BSL — лежат в [docs/demo](https://github.com/zerobig/TypedBSL/tree/main/docs/demo) репозитория, рядом с четырьмя прошлыми.
 
@@ -237,7 +239,7 @@ typedbsl --project typedbsl.json --diagnostics-only
 typedbsl test --project typedbsl.json --junit report.xml
 ```
 
-4. **VS Code** — расширение `zerobig.typedbsl` в Marketplace (`code --install-extension zerobig.typedbsl --pre-release`) или `.vsix` из Releases (`typedbsl-v0.9.0-beta-win32-x64.vsix`).
+4. **VS Code** — расширение [zerobig.typedbsl](https://marketplace.visualstudio.com/items?itemName=zerobig.typedbsl) в Marketplace (канал pre-release: `code --install-extension zerobig.typedbsl --pre-release`) или `.vsix` из Releases (`typedbsl-v0.9.0-beta-win32-x64.vsix`).
 5. **Исходники** — [github.com/zerobig/TypedBSL](https://github.com/zerobig/TypedBSL): README, руководство, ограничения, backlog, release notes.
 
 ## Зачем мне это нужно от вас
@@ -256,6 +258,7 @@ typedbsl test --project typedbsl.json --junit report.xml
 ## Ссылки
 
 - Репозиторий: https://github.com/zerobig/TypedBSL
+- Расширение VS Code в Marketplace: https://marketplace.visualstudio.com/items?itemName=zerobig.typedbsl
 - Playground: https://zerobig.github.io/TypedBSL/playground/
 - Руководство: https://zerobig.github.io/TypedBSL/guide/
 - Ограничения: https://github.com/zerobig/TypedBSL/blob/main/docs/limitations.md

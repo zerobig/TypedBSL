@@ -1068,6 +1068,10 @@ LSP-сервер перечитывает `typedbsl.json` сам, как тол�
 нужно — при следующем запросе проект подхватывается заново, а открытые модули
 перепроверяются.
 
+`--init` дописывает `.typedbsl/` в `.gitignore` — это каталог кэша пакетов
+(см. «Пакеты»): если `.gitignore` не было, он создаётся с
+заголовком-комментарием; повторный запуск запись не дублирует.
+
 ### Видимость модулей
 
 Импортов в языке нет: все модули из `typedbsl.json` видны друг другу по имени
@@ -1246,6 +1250,48 @@ typedbsl test --junit report.xml                    # машинный отчё�
 (`typedbsl/tests/list` / `typedbsl/tests/run`) тем же `TestProjectRunner`; путь к
 `oscript`, если его нет в `PATH` — настройка расширения `typedbsl.oscriptPath`.
 
+## Пакеты
+
+Библиотеки подключаются зависимостями в `typedbsl.json` (формат версии 2) и
+фиксируются в `typedbsl.lock.json`: компилятор в сеть не ходит, сборка
+воспроизводима.
+
+```json
+{
+  "version": 2,
+  "name": "моя-конфигурация",
+  "dependencies": {
+    "zod-1c": "^0.5.0",
+    "typedbsl-types-bsp": "1.0.0",
+    "моя-библиотека": { "path": "../моя-библиотека" }
+  },
+  "modules": [ ... ]
+}
+```
+
+```bash
+typedbsl package add zod-1c        # запись в dependencies, установка, lock
+typedbsl package install           # по lock (алиас: restore); --locked, --offline
+typedbsl package list [--outdated] # что подключено и что есть в каталоге
+typedbsl package update [имя…]     # поднять версии в объявленных диапазонах
+typedbsl package remove zod-1c
+typedbsl package search json       # поиск по каталогу; info <имя> — описание и версии
+typedbsl package publish --version 0.5.0   # запись каталога для своего пакета
+```
+
+- Модули пакета компилируются в проект потребителя (одна `.cfe`, один диспетчер
+  лямбд); модули с `"external": true` — декларации `.d.tbsl`; `"publish": false`
+  в манифесте пакета — служебный модуль, потребителю не поставляется.
+- Установленное лежит в `.typedbsl/packages/<имя>/<версия>/` (в `.gitignore` —
+  его дописывает `typedbsl --init`); в git — `typedbsl.json` и
+  `typedbsl.lock.json`.
+- Каталог пакетов — `zerobig/TypedBSL.registry`; свой — `--registry <каталог|url>`
+  или переменная `TYPEDBSL_REGISTRY`. Опубликованные версии неизменяемы.
+- Имена модулей пакета глобальны: конфликт с вашим модулем или другим пакетом —
+  ошибка сборки (в сообщении обе стороны).
+
+Подробно — [docs/packages.md](docs/packages.md).
+
 ## Развёртывание в 1С
 
 Сгенерированные файлы добавляются в конфигурацию как обычные модули 1С.
@@ -1322,6 +1368,7 @@ typedbsl --project typedbsl.json --out-dir <dir> [options]
 typedbsl --init [--project <dir|typedbsl.json>]
 typedbsl test [--project <dir|typedbsl.json>] [--strict] [--lint] [--keep]
               [--filter <Набор[/Кейс]>] [--timeout <сек>] [--junit <file>]
+typedbsl package <команда> [--project <dir|typedbsl.json>] [флаги]
 ```
 
 | Опция | Описание |
@@ -1343,6 +1390,11 @@ typedbsl test [--project <dir|typedbsl.json>] [--strict] [--lint] [--keep]
 | `--version` | Версия |
 
 Обе формы value-флагов поддерживаются: `--out file.bsl` и `--out=file.bsl`.
+
+У `typedbsl package` свои команды, флаги (`--registry`, `--locked`, `--offline`,
+`--outdated`, `--refresh`, `--force`, `--version`, `--path`, `--out`) и коды
+выхода (0/1/2) — см. раздел «Пакеты», [docs/packages.md](docs/packages.md) и
+`typedbsl package --help`.
 
 У внешних деклараций (`.d.tbsl`) тел нет, поэтому в `--lint` для них работают
 только правила уровня сигнатур (неиспользуемый/невыводимый generic-параметр,
@@ -1481,6 +1533,8 @@ Hover на функции показывает описание из bsldoc: п�
   - [что нового с 0.7 по 0.9](https://infostart.ru/1c/articles/2894890/) —
     [`docs/articles/infostart-typedbsl-2.md`](docs/articles/infostart-typedbsl-2.md)
 - [Backlog](docs/backlog.md) — план развития
+- [Пакеты](docs/packages.md) — менеджер пакетов: `dependencies`,
+  `typedbsl.lock.json`, каталог, `typedbsl package …`
 - [Ограничения](docs/limitations.md) — что не поддерживается и почему
 - [Примеры](examples/) — рабочий пример с Records, generics, лямбдами
   (`examples/src` — код и его проект `typedbsl.json`, `examples/tests` — тесты

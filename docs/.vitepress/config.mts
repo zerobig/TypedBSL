@@ -29,6 +29,7 @@ export default defineConfig({
     nav: [
       { text: 'Руководство', link: '/guide/', activeMatch: '^/guide/(?!playground)' },
       { text: 'Playground', link: '/guide/playground', activeMatch: '^/guide/playground' },
+      { text: 'Пакеты', link: '/packages', activeMatch: '^/packages' },
       { text: 'Ограничения', link: '/limitations', activeMatch: '^/limitations' },
       { text: 'Backlog', link: '/backlog', activeMatch: '^/backlog' },
       { text: 'Демо', link: '/demo/README', activeMatch: '^/demo/' },
@@ -76,6 +77,7 @@ export default defineConfig({
           text: 'Справочно',
           items: [
             { text: 'Playground', link: '/guide/playground' },
+            { text: 'Пакеты', link: '/packages' },
             { text: 'Ограничения', link: '/limitations' },
             { text: 'Backlog', link: '/backlog' },
             { text: 'Демо', link: '/demo/README' },
@@ -89,6 +91,7 @@ export default defineConfig({
           items: [
             { text: 'Руководство', link: '/guide/' },
             { text: 'Playground', link: '/guide/playground' },
+            { text: 'Пакеты', link: '/packages' },
             { text: 'Ограничения', link: '/limitations' },
             { text: 'Backlog', link: '/backlog' },
             { text: 'Демо', link: '/demo/README' },
@@ -98,6 +101,7 @@ export default defineConfig({
           text: 'Release notes',
           items: [
             { text: 'Обзор', link: '/release-notes/README' },
+            { text: 'v0.10.0-beta (черновик)', link: '/release-notes/v0.10.0-beta' },
             { text: 'v0.9.0-beta', link: '/release-notes/v0.9.0-beta' },
             { text: 'v0.8.0-beta', link: '/release-notes/v0.8.0-beta' },
             { text: 'v0.7.0-beta', link: '/release-notes/v0.7.0-beta' },

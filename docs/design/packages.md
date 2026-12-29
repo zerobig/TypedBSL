@@ -465,10 +465,19 @@ README.md                        ← как опубликовать пакет
       - **обязательный ручной прогон**: тестовый проект с
         `dependencies: { "zod-1c": "0.5.0" }` — компилируется, `typedbsl test`
         проходит, модули `Zod*` есть в `--out-dir`.
-- [ ] **10. Документация.** README (раздел «Пакеты»), `docs/packages.md`
+- [x] **10. Документация.** README (раздел «Пакеты»), `docs/packages.md`
       (пользовательская: установка, `dependencies`, `.typedbsl/`, ограничения),
       `docs/release-notes/v0.10.0-beta.md`, абзац в главе `docs/guide` про
       `.d.tbsl`, упоминание `.gitignore` в README `--init`.
+      Решения, принятые при реализации:
+      - `docs/packages.md` — глава верхнего уровня (рядом с `limitations.md` и
+        `backlog.md`), в VitePress — пункт «Пакеты» в nav и обоих сайдбарах
+        (`/guide/` и `/`), ссылка в обзоре руководства;
+      - release-notes — черновик по шаблону (`release-notes/README.md`),
+        помечен «в работе»: релиз v0.10.0-beta — шаг 11;
+      - ссылки из docs на корневой README — абсолютным GitHub-URL: файл вне
+        корня VitePress, `../README.md` даёт битую ссылку при `docs:build`
+        (`ignoreDeadLinks: false`).
 - [ ] **11. Релиз.** `dotnet test` целиком зелёный; `release.yml` — без
       изменений (опционально: `PackAsTool` → `dotnet tool install -g typedbsl`,
       отдельным шагом).

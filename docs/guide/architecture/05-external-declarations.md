@@ -138,6 +138,13 @@ typedbsl --gen-extern src/Схемы.tbsl --out consumer/extern/Схемы.d.tbs
 копируется в свой проект (или репозиторий кладётся рядом и берётся относительным
 путём), в манифест добавляется запись с `external: true`.
 
+**Пакетами** те же декларации подключаются менеджером пакетов (v0.10.0-beta):
+пакет `typedbsl-types-bsp` (и другие `typedbsl-types-*`) — это `.d.tbsl` с
+`"external": true`, которые ставятся в `.typedbsl/` по `typedbsl.lock.json`
+командой `typedbsl package add typedbsl-types-bsp`. Ручной путь (`extern/` и
+запись в манифесте) остаётся; установка и каталог — в главе
+[Пакеты](../../packages.md).
+
 ## Что важно знать
 
 - **Без `external: true` файл считается обычным модулем** проекта: компилятор
@@ -169,3 +176,4 @@ typedbsl --gen-extern src/Схемы.tbsl --out consumer/extern/Схемы.d.tbs
   — поля манифеста, `--init`
 - [Глава 4. Generics](04-generics.md) — что можно объявлять в декларации
 - [TypedBSL.types](https://github.com/zerobig/TypedBSL.types) — готовые декларации БСП
+- [Пакеты](../../packages.md) — менеджер пакетов: декларации и библиотеки исходников

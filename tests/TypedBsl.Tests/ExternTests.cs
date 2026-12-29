@@ -41,6 +41,28 @@ public class ExternDeclarationGeneratorTests
         Assert.DoesNotContain("): ", result.Declaration);  // процедура без возврата
     }
 
+    // T-8: тире (—) внутри описания параметра не ломает разбор строки bsldoc —
+    // иначе вместо типа «Структура» в объявление попадал мусор.
+    [Fact]
+    public void Generates_From_BslDoc_With_Em_Dash_In_Description()
+    {
+        var result = new ExternDeclarationGenerator().Generate("""
+        // Возвращает значение по имени.
+        //
+        // Параметры:
+        //  * Значения - Структура - описание — по имени
+        //
+        // Возвращаемое значение:
+        //  * Число - результат
+        Функция Найти(Знач Значения) Экспорт
+        КонецФункции
+        """, "Модуль");
+
+        Assert.Contains("Знач Значения: Структура", result.Declaration);
+        Assert.DoesNotContain("описание", result.Declaration);
+        Assert.Empty(result.UnknownTypes);
+    }
+
     [Fact]
     public void Unknown_Type_Left_Unannotated_And_Reported()
     {

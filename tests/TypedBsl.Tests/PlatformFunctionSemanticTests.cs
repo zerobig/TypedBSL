@@ -206,4 +206,92 @@ public class PlatformFunctionSemanticTests
         """);
         Assert.Contains(diags, d => d.Severity == DiagnosticSeverity.Error);
     }
+
+    // ───────────── T-7: позиционная ошибка в платформенной функции ─────────────
+
+    // T-7: в СтрНайти третий параметр — направление поиска, а не начальная
+    // позиция. К сообщению добавляется сигнатура из справки 1С с именами
+    // параметров, иначе не видно, что начальная позиция — это 4-й параметр.
+    [Fact]
+    public void StrFind_Number_As_Third_Arg_Gives_Signature_Hint()
+    {
+        var diags = Analyze("""
+        Перем Шаблон: Строка;
+        Перем Позиция: Число;
+        Перем Н: Число;
+        Н = СтрНайти(Шаблон, "}", Позиция + 1);
+        """);
+        var d = Assert.Single(diags);
+        Assert.Equal(DiagnosticSeverity.Error, d.Severity);
+        Assert.Contains("Аргумент 3", d.Message);
+        Assert.Contains("'НаправлениеПоиска'", d.Message);
+        Assert.Contains("Сигнатура: СтрНайти(", d.Message);
+        Assert.Contains("НачальнаяПозиция: Число", d.Message);
+    }
+
+    [Fact]
+    public void StrFind_With_SearchDirection_And_StartIndex_Is_Ok()
+    {
+        var diags = Analyze("""
+        Перем Шаблон: Строка;
+        Перем Позиция: Число;
+        Перем Н: Число;
+        Н = СтрНайти(Шаблон, "}", НаправлениеПоиска.СНачала, Позиция + 1);
+        """);
+        Assert.Empty(diags);
+    }
+
+    // T-7: пропущенный необязательный параметр (`СтрНайти(A, B, , Позиция)`) —
+    // тоже допустимая запись, лишних диагностик не даёт.
+    [Fact]
+    public void StrFind_With_Skipped_Optional_Arg_Is_Ok()
+    {
+        var diags = Analyze("""
+        Перем Шаблон: Строка;
+        Перем Позиция: Число;
+        Перем Н: Число;
+        Н = СтрНайти(Шаблон, "}", , Позиция + 1);
+        """);
+        Assert.Empty(diags);
+    }
+
+    // ───────────── T-11: «Неопределено» в необязательном параметре ─────────────
+
+    // T-11: в 1С «Неопределено» в необязательном параметре — способ передать
+    // «не задано»: ЗаписьЖурналаРегистрации("SL.Журнал", Важность, Неопределено,
+    // Неопределено, Комментарий).
+    [Fact]
+    public void Undefined_In_Optional_Platform_Param_Is_Ok()
+    {
+        var diags = Analyze("""
+        Перем Важность: УровеньЖурналаРегистрации;
+        Перем Комментарий: Строка;
+        ЗаписьЖурналаРегистрации("SL.Журнал", Важность, Неопределено, Неопределено, Комментарий);
+        """);
+        Assert.Empty(diags);
+    }
+
+    // T-11: в обязательном параметре «Неопределено» — по-прежнему ошибка.
+    [Fact]
+    public void Undefined_In_Required_Platform_Param_Is_Error()
+    {
+        var diags = Analyze("СтрДлина(Неопределено);");
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Аргумент 1"));
+    }
+
+    // T-11: у пользовательской функции правило не действует — у её параметра
+    // объявленный тип, «Неопределено» в него не положить.
+    [Fact]
+    public void Undefined_In_Optional_User_Param_Is_Still_Error()
+    {
+        var diags = Analyze("""
+        Функция Ф(А: Строка = ""): Число Экспорт
+            Возврат СтрДлина(А);
+        КонецФункции
+        Ф(Неопределено);
+        """);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Аргумент 1"));
+    }
 }

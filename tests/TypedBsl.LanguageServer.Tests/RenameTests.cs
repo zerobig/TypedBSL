@@ -47,6 +47,20 @@ public class RenameTests
         Assert.Null(await h.RenameAtAsync(1, 4, "функция"));
     }
 
+    // T-9: список зарезервированных слов теперь один (BslKeywords) — им
+    // пользуются и парсер, и проверка переименования. «Исключение» из
+    // `Попытка … Исключение … КонецПопытки` занять под имя нельзя.
+    [Theory]
+    [InlineData("Исключение")]
+    [InlineData("Except")]
+    [InlineData("Неопределено")]
+    public async Task Rename_To_Keyword_Of_Exception_Returns_Null(string name)
+    {
+        var h = new LspTestHarness();
+        h.Open(LocalSource);
+        Assert.Null(await h.RenameAtAsync(1, 4, name));
+    }
+
     [Fact]
     public async Task Rename_To_Name_Occupied_In_Same_Scope_Returns_Null()
     {

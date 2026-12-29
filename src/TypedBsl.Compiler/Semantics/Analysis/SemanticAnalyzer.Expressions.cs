@@ -965,7 +965,8 @@ public sealed partial class SemanticAnalyzer
             && scope.Lookup(platId.Name) is null
             && PlatformFunctionRegistry.TryGet(platId.Name, out var pf))
         {
-            return CheckFunctionCallArgs(pf.Type, c.Arguments, scope, c.Span, variadic: pf.Variadic);
+            return CheckFunctionCallArgs(pf.Type, c.Arguments, scope, c.Span,
+                variadic: pf.Variadic, platform: PlatformCallInfo.From(pf));
         }
 
         // 4. Метод на объекте: X.M(args)
@@ -1092,7 +1093,10 @@ public sealed partial class SemanticAnalyzer
                     // → `ОбработкаОбъект.X`), поэтому обогащаем его метаданными:
                     // `Обработки.X.Создать().Реквизит` типизирован.
                     return EnrichWithMetadata(
-                        CheckFunctionCallArgs(methodType, c.Arguments, scope, c.Span));
+                        CheckFunctionCallArgs(methodType, c.Arguments, scope, c.Span,
+                            platform: platform.GetMethodInfo(m.Member) is { } methodInfo
+                                ? PlatformCallInfo.From(methodInfo)
+                                : null));
 
                 if (platform.GetField(m.Member) is not null)
                 {
@@ -1265,12 +1269,21 @@ public sealed partial class SemanticAnalyzer
         return CheckFunctionCallArgs(targetFn, c.Arguments, scope, c.Span);
     }
 
+    /// <param name="platform">
+    /// Сведения о платформенной сигнатуре из справки 1С (<c>platform-functions.json</c>,
+    /// <c>platform-types.json</c>): имена/необязательность параметров и готовая
+    /// строка сигнатуры. <c>null</c> — вызов пользовательской функции/метода (или
+    /// метода Record'а). Нужны для двух вещей: подсказка с сигнатурой в ошибке типа
+    /// аргумента (T-7) и правило «<c>Неопределено</c> в необязательном параметре
+    /// платформы допустимо» (T-11).
+    /// </param>
     private Type CheckFunctionCallArgs(
         FunctionType ft,
         IReadOnlyList<ExprAst?> args,
         Scope scope,
         SourceSpan callSpan,
-        bool variadic = false)
+        bool variadic = false,
+        PlatformCallInfo? platform = null)
     {
         // Быстрый путь: нет TypeVar в сигнатуре — обычная проверка
         if (!TypeUnifier.HasTypeVars(ft))
@@ -1296,9 +1309,11 @@ public sealed partial class SemanticAnalyzer
                     continue;   // extras ignored for non-variadic
 
                 var argActual = TypeOf(arg, scope, argExpected);
+                // T-11: «Неопределено» в необязательном параметре платформы — норма.
+                if (IsUndefinedInPlatformOptional(argActual, i, platform)) continue;
                 if (!TypeCompat.IsCompatible(argExpected, argActual))
-                    TypeErrorOrWarn(arg.Span,
-                        $"Аргумент {i + 1}: ожидается '{argExpected}', получено '{argActual}'.");
+                    TypeErrorOrWarn(arg.Span, WithPlatformSignature(
+                        $"Аргумент {i + 1}: ожидается '{argExpected}', получено '{argActual}'.", platform));
             }
             return ft.Return;
         }
@@ -1337,6 +1352,9 @@ public sealed partial class SemanticAnalyzer
             var argActual = TypeOf(arg, scope,
                 argExpected is FunctionType aft ? aft : null);
 
+            // T-11: «Неопределено» в необязательном параметре платформы — норма.
+            if (IsUndefinedInPlatformOptional(argActual, i, platform)) continue;
+
             if (TypeUnifier.TryUnifyInto(subst, argPattern, argActual))
                 continue;
 
@@ -1347,9 +1365,9 @@ public sealed partial class SemanticAnalyzer
                 continue;
             }
 
-            TypeErrorOrWarn(arg.Span,
+            TypeErrorOrWarn(arg.Span, WithPlatformSignature(
                 $"Аргумент {i + 1}: тип '{argActual}' не соответствует " +
-                $"обобщённому параметру '{argPattern}'.");
+                $"обобщённому параметру '{argPattern}'.", platform));
         }
 
         // Второй проход для отложенных union-параметров.
@@ -1370,11 +1388,39 @@ public sealed partial class SemanticAnalyzer
                   "Укажите их явно или измените сигнатуру."
                 : $"Аргумент {i + 1}: тип '{argActual}' не соответствует " +
                   $"обобщённому параметру '{argPattern}'.";
-            TypeErrorOrWarn(arg.Span, message);
+            TypeErrorOrWarn(arg.Span, WithPlatformSignature(message, platform));
         }
 
         return TypeUnifier.Substitute(ft.Return, subst);
     }
+
+    /// <summary>
+    /// T-11: <c>Неопределено</c> в необязательном параметре платформенной
+    /// сигнатуры — допустимый аргумент. В 1С так передают «не задано»:
+    /// <c>ЗаписьЖурналаРегистрации("SL.Журнал", Важность, Неопределено,
+    /// Неопределено, Комментарий)</c>. Для пользовательских функций правило не
+    /// действует: там у параметра есть объявленный тип
+    /// (<c>Функция Ф(А: Строка = "")</c> — <c>Неопределено</c> в <c>А</c>
+    /// по-прежнему ошибка).
+    /// </summary>
+    private static bool IsUndefinedInPlatformOptional(Type argType, int index, PlatformCallInfo? platform)
+    {
+        if (platform is null || argType != Type.Undefined) return false;
+        if (index >= platform.Params.Count) return false;
+        return platform.Params[index].IsOptional;
+    }
+
+    /// <summary>
+    /// T-7: к ошибке типа аргумента платформенного вызова добавляется сигнатура
+    /// из справки 1С с именами параметров. Без неё
+    /// «Аргумент 3: ожидается 'НаправлениеПоиска', получено 'Число'» не подсказывает,
+    /// что начальная позиция — это 4-й параметр:
+    /// <c>СтрНайти(Строка: Строка, ПодстрокаПоиска: Строка, НаправлениеПоиска:
+    /// НаправлениеПоиска = СНачала, НачальнаяПозиция: Число = Неопределено,
+    /// НомерВхождения: Число = 1): Число</c>.
+    /// </summary>
+    private static string WithPlatformSignature(string message, PlatformCallInfo? platform)
+        => platform is null ? message : $"{message} Сигнатура: {platform.Signature}.";
 
     private Type TypeOfIntrinsicCall(IntrinsicKind kind, CallExprAst c, Scope scope)
     {

@@ -201,19 +201,34 @@ public static class BsldocLint
         return false;
     }
 
-    /// <summary>Имя параметра из строки <c>* Имя - Тип - описание</c>.</summary>
+    /// <summary>
+    /// Имя параметра из строки <c>* Имя - Тип - описание</c>. Разделитель — дефис
+    /// или тире, окружённые пробелами (T-8): тире внутри описания
+    /// (<c>* А - Структура - описание — по имени</c>) границей имени не считается.
+    /// Раньше строка резалась по первому попавшемуся тире, именем оказывалось
+    /// «А - Структура - описание», а параметр считался неописанным.
+    /// </summary>
     private static string? ParseParamName(string text)
     {
         var t = text.Trim();
         if (t.StartsWith("*", StringComparison.Ordinal)) t = t[1..].Trim();
 
-        var parts = t.IndexOfAny(new[] { '—', '–' }) >= 0
-            ? t.Split(new[] { '—', '–' }, 2)
-            : t.Split('-', 2);
-        if (parts.Length < 2) return null;
+        var cut = DashSeparator(t);
+        if (cut < 0) return null;   // строки без разделителя параметром не считаются
 
-        var name = parts[0].Trim();
+        var name = t[..cut].Trim();
         return IsIdentifier(name) ? name : null;
+    }
+
+    /// <summary>Позиция первого разделителя « - » / « — » (дефис или тире в пробелах); -1 — нет.</summary>
+    private static int DashSeparator(string t)
+    {
+        for (var i = 1; i < t.Length - 1; i++)
+        {
+            if (t[i] != '-' && t[i] != '—' && t[i] != '–') continue;
+            if (char.IsWhiteSpace(t[i - 1]) && char.IsWhiteSpace(t[i + 1])) return i;
+        }
+        return -1;
     }
 
     private static bool IsIdentifier(string s)

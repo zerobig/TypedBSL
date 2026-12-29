@@ -184,17 +184,19 @@ public sealed record BsldocSummary(
         param = new BsldocParamDoc("", null, null);
         var t = text.Trim();
         if (t.StartsWith("*")) t = t[1..].Trim();
-        var parts = SplitByDash(t);
-        if (parts.Count == 0) return false;
 
-        var name = parts[0].Trim();
+        // Разделители — « - » или « — » (с пробелами по краям, T-8). Берём
+        // только первые два: остальное — описание как есть, вместе с тире
+        // внутри него (`… - описание — по имени`).
+        var dashes = DashSeparators(t);
+        var name = (dashes.Count > 0 ? t[..dashes[0]] : t).Trim();
         if (name.Length == 0) return false;
 
-        // По частям: [Имя, Тип, Описание] — но описание может содержать дефис,
-        // поэтому всё после второй части склеиваем обратно.
-        string? type = parts.Count > 1 ? parts[1].Trim() : null;
-        string? description = parts.Count > 2
-            ? string.Join(" - ", parts.Skip(2)).Trim()
+        string? type = dashes.Count > 0
+            ? (dashes.Count > 1 ? t[(dashes[0] + 1)..dashes[1]] : t[(dashes[0] + 1)..]).Trim()
+            : null;
+        string? description = dashes.Count > 1
+            ? t[(dashes[1] + 1)..].Trim()
             : null;
         if (string.IsNullOrEmpty(type)) type = null;
         if (string.IsNullOrEmpty(description)) description = null;
@@ -203,6 +205,22 @@ public sealed record BsldocSummary(
         return true;
     }
 
-    private static IReadOnlyList<string> SplitByDash(string t)
-        => t.Contains('—') ? t.Split('—') : t.Split('-');
+    /// <summary>
+    /// Позиции разделителей «Имя - Тип - Описание»: дефис или тире, окружённые
+    /// пробелами. Дефис внутри слова и тире внутри описания разделителями не
+    /// считаются — раньше строка резалась по любому тире, и параметр
+    /// <c>* Значения - Структура, Массив, Неопределено - описание — по имени</c>
+    /// разбирался с именем «Значения - Структура, …» и типом «по имени» (T-8).
+    /// </summary>
+    private static List<int> DashSeparators(string t)
+    {
+        var result = new List<int>();
+        for (var i = 1; i < t.Length - 1; i++)
+        {
+            if (t[i] != '-' && t[i] != '—' && t[i] != '–') continue;
+            if (char.IsWhiteSpace(t[i - 1]) && char.IsWhiteSpace(t[i + 1]))
+                result.Add(i);
+        }
+        return result;
+    }
 }

@@ -2,6 +2,7 @@
 using TypedBsl.Compiler.Ast;
 using TypedBsl.Compiler.Codegen;
 using TypedBsl.Compiler.Compilation;
+using TypedBsl.Compiler.Semantics;
 using Xunit;
 using TypedBsl.Compiler.Semantics.Types;
 using TypedBsl.Compiler.Semantics.Analysis;
@@ -129,5 +130,124 @@ public class ModuleKindTests
         Assert.True(r.Success, string.Join("; ", r.Diagnostics));
         Assert.Contains("&Перед(\"Метод\")", r.Code);
         Assert.DoesNotContain("&НаСервере", r.Code);
+    }
+
+    // ───────────── переменные модуля в общих модулях ─────────────
+    //
+    // Общий модуль в 1С без состояния: `Перем` там не пройдёт проверку модуля
+    // на платформе, поэтому для видов server-common / client-common это
+    // ошибка компиляции (а не предупреждение).
+
+    private static IReadOnlyList<Diagnostic> RunPipeline(
+        string source, ModuleKind kind, bool passSourceText = false)
+    {
+        var parse = new BslParserService().Parse(source);
+        Assert.True(parse.Success, string.Join("; ", parse.Errors));
+        return CompilationPipeline.CreateDefault()
+            .Run(
+                new AstBuilder().Build(parse.Tree),
+                isStrict: true,
+                moduleKind: kind,
+                sourceText: passSourceText ? source : null)
+            .Diagnostics;
+    }
+
+    [Fact]
+    public void ServerCommon_Forbids_Module_Variables()
+    {
+        var diags = RunPipeline("""
+        Перем Счётчик: Число;
+
+        Процедура Увеличить() Экспорт
+            Счётчик = Счётчик + 1;
+        КонецПроцедуры
+        """, ModuleKind.ServerCommon);
+
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error &&
+            d.Message.Contains("Переменная модуля 'Счётчик' недопустима в серверном общем модуле"));
+    }
+
+    [Fact]
+    public void ClientCommon_Forbids_Module_Variables()
+    {
+        var diags = RunPipeline("""
+        Перем Кэш: Число;
+
+        Функция Взять(): Число Экспорт
+            Возврат Кэш;
+        КонецФункции
+        """, ModuleKind.ClientCommon);
+
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error &&
+            d.Message.Contains("Переменная модуля 'Кэш' недопустима в клиентском общем модуле"));
+    }
+
+    [Fact]
+    public void ServerCommon_Forbids_TopLevel_Let_As_Module_Variable()
+    {
+        // `X: Число = 5;` на верхнем уровне разворачивается в переменную модуля
+        // (LetDesugarPass) — ловится той же проверкой.
+        var diags = RunPipeline("""
+        X: Число = 5;
+
+        Функция Тест(): Число Экспорт
+            Возврат X;
+        КонецФункции
+        """, ModuleKind.ServerCommon);
+
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error &&
+            d.Message.Contains("Переменная модуля 'X' недопустима в серверном общем модуле"));
+    }
+
+    [Fact]
+    public void Server_Legacy_Allows_Module_Variables()
+    {
+        // Legacy-вид `server` (модуль формы с эмитом директив) переменные модуля
+        // по-прежнему разрешает.
+        var r = RunCode("""
+        Перем Счётчик: Число;
+
+        Процедура Увеличить() Экспорт
+            Счётчик = Счётчик + 1;
+        КонецПроцедуры
+        """, ModuleKind.Server);
+        Assert.True(r.Success, string.Join("; ", r.Diagnostics));
+        Assert.Contains("Перем Счётчик;", r.Code);
+    }
+
+    [Fact]
+    public void ServerCommon_Module_Variable_Can_Be_Suppressed_By_Control_Comment()
+    {
+        // Модули, которые исполняет не 1С, а OneScript (раннер `Тесты.tbsl`),
+        // держат состояние в переменных модуля осознанно: правило подавляется
+        // управляющим комментарием (нужен исходник — как в проектном режиме).
+        var diags = RunPipeline("""
+        // typedbsl-lint-disable module-var-in-common-module -- раннер исполняет OneScript
+        Перем Зарегистрированные;
+
+        Процедура Добавить() Экспорт
+            Зарегистрированные = Новый Массив;
+        КонецПроцедуры
+        """, ModuleKind.ServerCommon, passSourceText: true);
+
+        Assert.DoesNotContain(diags, d => d.Message.Contains("недопустима в"));
+    }
+
+    [Fact]
+    public void ObjectModule_Allows_Module_Variables()
+    {
+        // В модуле объекта обработки переменные модуля платформа разрешает.
+        var diags = RunPipeline("""
+        Перем Кэш: Число;
+
+        Функция Взять(): Число Экспорт
+            Возврат Кэш;
+        КонецФункции
+        """, ModuleKind.ObjectModule);
+
+        Assert.DoesNotContain(diags, d => d.Message.Contains("недопустима в"));
     }
 }

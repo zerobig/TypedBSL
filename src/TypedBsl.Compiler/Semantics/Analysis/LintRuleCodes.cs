@@ -62,6 +62,11 @@ public static class LintRuleCodes
     // Правило 35 — SemanticAnalyzer.LintSmells.cs (явный тип «Любое»)
     public const string ExplicitAny = "explicit-any";
 
+    // Правило 36 — ContextValidatePass.cs: переменные модуля (`Перем`, `let`
+    // верхнего уровня) в общем модуле. Платформа такое не примет (общий модуль
+    // в 1С без состояния), поэтому это Error, а не lint-предупреждение.
+    public const string ModuleVarInCommonModule = "module-var-in-common-module";
+
     /// <summary>Все известные коды (порядок — как в docs/lint-rules.md).</summary>
     public static readonly IReadOnlyList<string> All = new[]
     {
@@ -102,6 +107,7 @@ public static class LintRuleCodes
         InvalidBsldoc,
         BslApiFunctionValue,
         ExplicitAny,
+        ModuleVarInCommonModule,
     };
 
     /// <summary>

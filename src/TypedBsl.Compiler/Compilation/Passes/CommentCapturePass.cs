@@ -19,7 +19,11 @@ namespace TypedBsl.Compiler.Compilation.Passes;
 /// expression-спанам), иначе trailing приклеится к последнему литералу.
 ///
 /// Control comments <c>// typedbsl ...</c> пропускаются — обработаны
-/// <see cref="ControlCommentApplyPass"/>.
+/// <see cref="ControlCommentApplyPass"/>. В BSL-вывод они не попадают, поэтому и
+/// разрывом блока не считаются (T-10): bsldoc над объявлением остаётся
+/// привязанным, даже если между ними стоит
+/// <c>// typedbsl-lint-disable-next-line …</c> — иначе блок считался отделённым
+/// «пустой строкой» и отбрасывался.
 ///
 /// P3-17: блочные комментарии <c>/* … */</c> (<c>BLOCK_COMMENT</c>) разворачиваются
 /// в <c>//</c>-строки (в BSL блочных комментариев нет): одна строка блока — одна
@@ -37,7 +41,7 @@ public sealed class CommentCapturePass : IAstPass
         if (string.IsNullOrEmpty(context.SourceText))
             return new PassResult(module, Array.Empty<Diagnostic>());
 
-        var rawComments = ReadComments(context.SourceText);
+        var rawComments = ReadComments(context.SourceText, out var serviceLines);
         if (rawComments.Count == 0)
             return new PassResult(module, Array.Empty<Diagnostic>());
 
@@ -52,7 +56,7 @@ public sealed class CommentCapturePass : IAstPass
         var header = new List<string>();
         var byAnchor = new Dictionary<SourceSpan, List<AttachedComment>>();
 
-        foreach (var block in GroupIntoBlocks(rawComments))
+        foreach (var block in GroupIntoBlocks(rawComments, serviceLines))
         {
             var firstLine = block[0].Line;
             var lastLine = block[^1].Line;
@@ -98,7 +102,7 @@ public sealed class CommentCapturePass : IAstPass
                 continue;
             }
 
-            var blankLineBetween = nn.Line > lastLine + 1;
+            var blankLineBetween = HasGap(lastLine, nn.Line, serviceLines);
 
             // Header: блок до первой декларации, отделён пустой строкой
             if (blankLineBetween && IsBeforeFirstDeclaration(module, nn))
@@ -146,9 +150,10 @@ public sealed class CommentCapturePass : IAstPass
     /// <summary>Комментарий из исходника: готовая <c>//</c>-строка + место в тексте.</summary>
     private readonly record struct RawComment(string Text, int Line, int Column);
 
-    private static List<RawComment> ReadComments(string source)
+    private static List<RawComment> ReadComments(string source, out HashSet<int> serviceLines)
     {
         var result = new List<RawComment>();
+        serviceLines = new HashSet<int>();
         foreach (var c in SourceComments.Read(source))
         {
             var raw = c.Text;
@@ -158,8 +163,13 @@ public sealed class CommentCapturePass : IAstPass
                 // Control comments (`// typedbsl …`) и управляющие комментарии
                 // линтера (`// typedbsl-lint-…`, P4-14d) — служебные: их
                 // разбирают ControlCommentParser / LintSuppressions, в AST и
-                // BSL-вывод они не переносятся.
-                if (raw.StartsWith("// typedbsl", StringComparison.Ordinal)) continue;
+                // BSL-вывод они не переносятся. Строки запоминаем: для
+                // группировки блоков и проверки смежности они прозрачны (T-10).
+                if (raw.StartsWith("// typedbsl", StringComparison.Ordinal))
+                {
+                    serviceLines.Add(c.Line);
+                    continue;
+                }
                 result.Add(new RawComment(raw, c.Line, c.Column));
                 continue;
             }
@@ -218,7 +228,8 @@ public sealed class CommentCapturePass : IAstPass
 
     // ───────────── grouping ─────────────
 
-    private static List<List<RawComment>> GroupIntoBlocks(List<RawComment> comments)
+    private static List<List<RawComment>> GroupIntoBlocks(
+        List<RawComment> comments, HashSet<int> serviceLines)
     {
         var blocks = new List<List<RawComment>>();
         List<RawComment>? current = null;
@@ -226,7 +237,7 @@ public sealed class CommentCapturePass : IAstPass
 
         foreach (var c in comments)
         {
-            if (current is null || c.Line > prevLine!.Value + 1)
+            if (current is null || HasGap(prevLine!.Value, c.Line, serviceLines))
             {
                 current = new List<RawComment>();
                 blocks.Add(current);
@@ -235,6 +246,20 @@ public sealed class CommentCapturePass : IAstPass
             prevLine = c.Line;
         }
         return blocks;
+    }
+
+    /// <summary>
+    /// Между строками <paramref name="fromLine"/> и <paramref name="toLine"/>
+    /// есть настоящий разрыв — пустая строка или код. Служебные комментарии
+    /// (<c>// typedbsl …</c>, <see cref="serviceLines"/>) разрывом не считаются
+    /// (T-10): в BSL-вывод они не переносятся, поэтому bsldoc и объявление под
+    /// ними остаются смежными.
+    /// </summary>
+    private static bool HasGap(int fromLine, int toLine, HashSet<int> serviceLines)
+    {
+        for (var line = fromLine + 1; line < toLine; line++)
+            if (!serviceLines.Contains(line)) return true;
+        return false;
     }
 
     private static void Attach(

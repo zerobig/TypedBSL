@@ -1452,10 +1452,14 @@ public sealed partial class SemanticAnalyzer
                 continue;
             }
             if (i >= ft.Parameters.Count) continue;   // лишние аргументы не проверяем
+            // T-11: «Неопределено» в необязательном параметре конструктора — норма.
+            if (actual == Type.Undefined && i < ctor.Params.Count && ctor.Params[i].IsOptional)
+                continue;
             var expected = ft.Parameters[i];
             if (!TypeCompat.IsCompatible(expected, actual))
                 TypeErrorOrWarn(n.Arguments[i]!.Span,
-                    $"Аргумент {i + 1}: ожидается '{expected}', получено '{actual}'.");
+                    $"Аргумент {i + 1}: ожидается '{expected}', получено '{actual}'. " +
+                    $"Сигнатура: {ctor.Signature}.");
         }
     }
 
@@ -1471,6 +1475,9 @@ public sealed partial class SemanticAnalyzer
                 continue;
             }
             if (i >= ft.Parameters.Count) return false;
+            // T-11: «Неопределено» в необязательном параметре — совместимо.
+            if (actual == Type.Undefined && i < ctor.Params.Count && ctor.Params[i].IsOptional)
+                continue;
             if (!TypeCompat.IsCompatible(ft.Parameters[i], actual)) return false;
         }
         return true;

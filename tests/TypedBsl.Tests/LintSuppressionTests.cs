@@ -287,4 +287,30 @@ public class LintSuppressionTests
         """);
         Assert.Equal(1, Count(diags, LintRuleCodes.ExplicitAny));
     }
+
+    // ───────────── T-10: управляющий комментарий не разрывает bsldoc ─────────────
+
+    // T-10: `// typedbsl-lint-disable-next-line` пишут прямо над функцией, то есть
+    // между блоком bsldoc и объявлением. Раньше такой комментарий разрывал
+    // «описание → функция» и bsldoc считался отсутствующим.
+    [Fact]
+    public void Disable_Next_Line_Comment_Does_Not_Break_Bsldoc_Block()
+    {
+        var diags = Analyze("""
+        // Удваивает значение.
+        //
+        // Параметры:
+        //  * Х - Число - аргумент.
+        //
+        // Возвращаемое значение:
+        //  * Число - результат.
+        // typedbsl-lint-disable-next-line missing-return-annotation
+        Функция Двойное(Х: Число) Экспорт
+            Возврат Х * 2;
+        КонецФункции
+        """);
+        Assert.DoesNotContain(diags, d =>
+            d.Code == LintRuleCodes.MissingBsldoc || d.Code == LintRuleCodes.InvalidBsldoc);
+        Assert.Equal(0, Count(diags, LintRuleCodes.MissingReturnAnnotation));
+    }
 }

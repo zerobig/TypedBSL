@@ -249,4 +249,89 @@ public class ParserServiceTests
         """);
         Assert.True(result.Success, string.Join("; ", result.Errors));
     }
+
+    // ───────────── T-9: зарезервированное слово в позиции имени ─────────────
+
+    // T-9: «Исключение» — ключевое слово (`Попытка … Исключение … КонецПопытки`),
+    // поэтому в имени параметра/поля компилятор обязан сказать по-русски, что
+    // слово зарезервировано, а не выдавать «mismatched input … expecting
+    // {'&', VAL_KEYWORD, IDENTIFIER}».
+    [Fact]
+    public void ReservedWord_As_Record_Field_Gives_Clear_Message()
+    {
+        var result = new BslParserService().Parse("Рекорд Итог(Код: Число, Исключение: Строка);");
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, e =>
+            e.Line == 1 && e.Message.Contains("«Исключение» — зарезервированное слово языка") &&
+            e.Message.Contains("Переименуйте"));
+    }
+
+    [Fact]
+    public void ReservedWord_As_Param_Name_Gives_Clear_Message()
+    {
+        var result = new BslParserService().Parse("""
+        Функция Ф(Исключение: Строка): Число
+            Возврат 1;
+        КонецФункции
+        """);
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, e =>
+            e.Line == 1 && e.Message.Contains("«Исключение» — зарезервированное слово языка"));
+    }
+
+    [Fact]
+    public void ReservedWord_As_Var_Name_Gives_Clear_Message()
+    {
+        var result = new BslParserService().Parse("Перем Исключение: Строка;");
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, e =>
+            e.Line == 1 && e.Message.Contains("«Исключение» — зарезервированное слово языка"));
+        Assert.DoesNotContain(result.Errors, e => e.Message.Contains("mismatched input"));
+    }
+
+    [Fact]
+    public void ReservedWord_In_Statement_Gives_Clear_Message()
+    {
+        var result = new BslParserService().Parse("""
+        Процедура П()
+            Исключение = 1;
+        КонецПроцедуры
+        """);
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, e =>
+            e.Line == 2 && e.Message.Contains("«Исключение» — зарезервированное слово языка") &&
+            e.Message.Contains("не может быть именем"));
+    }
+
+    // Обычное употребление ключевого слова по назначению не должно ломаться:
+    // `Исключение` в блоке `Попытка … КонецПопытки` — не имя, а часть синтаксиса.
+    [Fact]
+    public void Exception_Keyword_In_Try_Block_Is_Still_Valid()
+    {
+        var result = new BslParserService().Parse("""
+        Процедура П()
+            Попытка
+                А = 1;
+            Исключение
+                А = 2;
+            КонецПопытки;
+        КонецПроцедуры
+        """);
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+    }
+
+    // Латиница-алиас (`Except`) тоже зарезервирована.
+    [Fact]
+    public void ReservedWord_English_Alias_As_Param_Name_Gives_Clear_Message()
+    {
+        var result = new BslParserService().Parse("Функция Ф(Except: Строка): Число Возврат 1; КонецФункции");
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, e =>
+            e.Message.Contains("«Except» — зарезервированное слово языка"));
+    }
 }

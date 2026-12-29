@@ -175,7 +175,7 @@ public sealed partial class TypeInfoProvider
             return "Имя совпадает с текущим.";
         if (!IsValidIdentifier(newName))
             return $"«{newName}» — недопустимое имя: должно начинаться с буквы или «_» и состоять из букв, цифр и «_».";
-        if (ReservedWords.Contains(newName))
+        if (BslKeywords.IsReserved(newName))
             return $"«{newName}» — зарезервированное слово языка.";
         if (target.Kind == NavigationKind.Module)
             return "Переименование модуля не поддерживается: имя модуля задаётся в typedbsl.json.";
@@ -232,31 +232,6 @@ public sealed partial class TypeInfoProvider
 
     private static NavigationOccurrence? FindOccurrence(NavigationIndex index, int line, int col)
         => index.FindAt(line, col) ?? (col > 0 ? index.FindAt(line, col - 1) : null);
-
-    /// <summary>
-    /// Ключевые слова языка (<c>Grammar/BSLLexer.g4</c>: пары русский|английский
-    /// плюс литералы <c>Истина</c>/<c>Ложь</c>/<c>Неопределено</c>/<c>Null</c>).
-    /// Имя из этого списка нельзя получить при переименовании.
-    /// </summary>
-    private static readonly HashSet<string> ReservedWords = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "процедура", "procedure", "функция", "function",
-        "конецпроцедуры", "endprocedure", "конецфункции", "endfunction",
-        "экспорт", "export", "знач", "val",
-        "если", "if", "иначеесли", "elsif", "иначе", "else", "тогда", "then",
-        "конецесли", "endif", "пока", "while", "цикл", "do", "конеццикла", "enddo",
-        "для", "for", "по", "to", "каждого", "each", "из", "in",
-        "попытка", "try", "исключение", "except", "конецпопытки", "endtry",
-        "возврат", "return", "продолжить", "continue", "прервать", "break",
-        "вызватьисключение", "raise", "перем", "var",
-        "не", "not", "или", "or", "и", "and",
-        "новый", "new", "перейти", "goto", "выполнить", "execute",
-        "добавитьобработчик", "addhandler", "удалитьобработчик", "removehandler",
-        "асинх", "async", "ждать", "await",
-        "рекорд", "record", "конецрекорда", "endrecord",
-        "выбор", "case", "когда", "when", "конецвыбора", "endcase",
-        "истина", "true", "ложь", "false", "неопределено", "undefined", "null",
-    };
 
     // ───────────── иерархия вызовов ─────────────
 

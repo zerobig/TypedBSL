@@ -1,4 +1,5 @@
-﻿using Antlr4.Runtime;
+﻿using System.Text.RegularExpressions;
+using Antlr4.Runtime;
 using Antlr4.Runtime.Atn;
 using Antlr4.Runtime.Tree;
 using TypedBsl.Compiler.Semantics.Analysis;
@@ -74,6 +75,10 @@ public sealed class BslParserService
 
         // `#Использовать` удалена из языка — отдельное понятное сообщение.
         RewriteLegacyUseErrors(source, listener.Errors);
+
+        // T-9: зарезервированное слово в позиции имени (`… Исключение: Строка`) —
+        // «mismatched input» заменяется внятным сообщением.
+        RewriteReservedWordNameErrors(listener.Errors);
 
         // P3-17: незакрытый блочный комментарий `/* …` — одно понятное сообщение
         // вместо каскада ошибок парсера.
@@ -202,6 +207,58 @@ public sealed class BslParserService
             i++; col++;
         }
         return null;
+    }
+
+    // ───────────── Зарезервированное слово в позиции имени (T-9) ─────────────
+
+    /// <summary>
+    /// Сообщение ANTLR «mismatched input 'X' expecting {...}»: <c>token</c> —
+    /// текст токена, <c>expected</c> — список ожидаемых токенов.
+    /// </summary>
+    private static readonly Regex MismatchedInputPattern = new(
+        @"^mismatched input '(?<token>[^']+)' expecting (?<expected>.+)$",
+        RegexOptions.Compiled);
+
+    /// <summary>
+    /// Зарезервированное слово языка в позиции имени (<c>Рекорд Итог(Код: Число,
+    /// Исключение: Строка);</c>): для лексера это ключевое слово
+    /// (<c>EXCEPT_KEYWORD</c>), а грамматика ждёт <c>IDENTIFIER</c>, поэтому ANTLR
+    /// отвечает «mismatched input 'Исключение' expecting {'&', VAL_KEYWORD,
+    /// IDENTIFIER}» — из этого текста не видно, что слово просто зарезервировано.
+    /// Заменяем сообщение на внятное; там, где слово стоит не в позиции имени
+    /// (<c>Исключение = 1;</c>), тоже объясняем причину сами — английский текст
+    /// ANTLR с ожидаемым <c>ENDPROCEDURE_KEYWORD</c> только сбивает с толку (T-9).
+    /// </summary>
+    private static void RewriteReservedWordNameErrors(List<ParseError> errors)
+    {
+        for (var i = 0; i < errors.Count; i++)
+        {
+            if (TryRewriteReservedWordNameError(errors[i]) is not { } rewritten) continue;
+            errors[i] = rewritten;
+        }
+    }
+
+    private static ParseError? TryRewriteReservedWordNameError(ParseError error)
+    {
+        var m = MismatchedInputPattern.Match(error.Message);
+        if (!m.Success) return null;
+
+        var token = m.Groups["token"].Value;
+        if (!BslKeywords.IsReserved(token)) return null;
+
+        // Позиция имени (параметр, поле, переменная, функция): грамматика ждёт
+        // IDENTIFIER — сообщение ANTLR здесь бесполезно, заменяем целиком.
+        if (m.Groups["expected"].Value.Contains("IDENTIFIER", StringComparison.Ordinal))
+            return new ParseError(error.Line, error.Column,
+                $"«{token}» — зарезервированное слово языка: его нельзя использовать " +
+                "как имя параметра, поля, переменной или функции. Переименуйте.");
+
+        // Иначе — слово встретилось не в позиции имени (например, `Исключение = 1;`):
+        // сообщение ANTLR про ожидаемый ENDPROCEDURE_KEYWORD не читается, поэтому
+        // причину объясняем сами.
+        return new ParseError(error.Line, error.Column,
+            $"«{token}» — зарезервированное слово языка: оно не может быть именем. " +
+            "Переименуйте переменную, параметр, поле или функцию.");
     }
 
     // ───────────── `#Использовать` удалена из языка ─────────────

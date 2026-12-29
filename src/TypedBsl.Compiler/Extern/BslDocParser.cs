@@ -97,6 +97,25 @@ public static class BslDocParser
         return type.Length > 0;
     }
 
+    /// <summary>
+    /// Делит строку bsldoc по разделителям « - » / « — » — дефис или тире,
+    /// окружённые пробелами (T-8). Раньше строка резалась по любому тире, и
+    /// <c>* Значения - Структура, Массив, Неопределено - описание — по имени</c>
+    /// давал имя «Значения - Структура, …» и тип «по имени»: параметр считался
+    /// недокументированным. Дефис внутри слова разделителем тоже не считается.
+    /// </summary>
     private static IReadOnlyList<string> SplitByDash(string t)
-        => t.Contains('—') ? t.Split('—') : t.Split('-');
+    {
+        var parts = new List<string>();
+        var start = 0;
+        for (var i = 1; i < t.Length - 1; i++)
+        {
+            if (t[i] != '-' && t[i] != '—' && t[i] != '–') continue;
+            if (!char.IsWhiteSpace(t[i - 1]) || !char.IsWhiteSpace(t[i + 1])) continue;
+            parts.Add(t[start..i]);
+            start = i + 1;
+        }
+        parts.Add(t[start..]);
+        return parts;
+    }
 }

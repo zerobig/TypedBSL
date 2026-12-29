@@ -15,6 +15,8 @@ namespace TypedBsl.Compiler.Compilation.Passes;
 ///   ClientOnServerNoContext → Server, → Client   (нет ни того, ни другого)
 ///   Ждать в ServerNoContext / ClientOnServerNoContext
 ///   ЭтотОбъект в ServerNoContext / ClientOnServerNoContext
+///   Переменные модуля (`Перем`) в общих модулях  (платформа их не примет:
+///     общий модуль в 1С без состояния; сюда же попадает `let` верхнего уровня)
 ///
 /// Не проверяем (не ловим):
 ///   Client → Server — легально в модуле формы (RPC), нелегально в
@@ -28,7 +30,17 @@ public sealed class ContextValidatePass : IAstPass
     public string Name => "Context Validate";
 
     public PassResult Run(ModuleAst module, PassContext context)
-        => new ContextValidator(module, context.ModuleKind).Run();
+    {
+        var result = new ContextValidator(module, context.ModuleKind).Run();
+        if (result.Diagnostics.Count == 0)
+            return result;
+        // Подавляются только диагностики с кодом правила (сейчас это
+        // `module-var-in-common-module`): ошибки контекста кода не имеют и
+        // остаются как есть. Нужно общим модулям, которые исполняет не 1С, а
+        // OneScript (`Тесты.tbsl` — там переменные модуля законны).
+        return new PassResult(
+            result.Module, LintSuppressions.Filter(result.Diagnostics, context.SourceText));
+    }
 }
 
 internal sealed class ContextValidator
@@ -64,6 +76,19 @@ internal sealed class ContextValidator
                         $"{ModuleKindName(kind)}: разрешён только {ContextName(allowed)}.");
                 }
             }
+        }
+
+        // Переменные модуля в общих модулях. Общий модуль в 1С без состояния:
+        // `Перем` там не пройдёт проверку модуля на платформе — значит, и в
+        // TypedBSL это ошибка компиляции. Ловим и `let` верхнего уровня: он
+        // разворачивается в такую же переменную модуля (LetDesugarPass).
+        // Код правила — чтобы ошибку можно было осознанно подавить там, где
+        // модуль живёт не в 1С, а в OneScript (тестовый фреймворк, `Тесты.tbsl`).
+        if (kind is ModuleKind.ServerCommon or ModuleKind.ClientCommon)
+        {
+            foreach (var v in _module.Variables)
+                Error(v.Span, ModuleVarInCommonMessage(v.Name, kind),
+                    LintRuleCodes.ModuleVarInCommonModule);
         }
 
         foreach (var f in _module.Declarations) _funcContexts[f.Name] = f.Context;
@@ -151,6 +176,17 @@ internal sealed class ContextValidator
         foreach (var child in AstQuery.ChildrenOf(node))
             CheckAwaitOutsideAsync(child, isAsync);
     }
+
+    /// <summary>
+    /// Переменная модуля в общем модуле: платформа такое не примет («общий модуль
+    /// без состояния»), поэтому вместо `Перем` значение передают параметром —
+    /// в том числе в <c>Вычислить</c>, которому видны параметры своей функции
+    /// (см. главу 8 руководства, ручной диспетчер легаси-функций).
+    /// </summary>
+    private static string ModuleVarInCommonMessage(string name, ModuleKind kind)
+        => $"Переменная модуля '{name}' недопустима в {ModuleKindName(kind)}: " +
+           "1С не поддерживает переменные в общих модулях (общий модуль без состояния). " +
+           "Храните значение в реквизите/структуре или передавайте параметром.";
 
     private const string AwaitOutsideAsyncMessage =
         "'Ждать' допустим только в 'Асинх' методе: добавьте 'Асинх' к объявлению " +
@@ -242,7 +278,7 @@ internal sealed class ContextValidator
         _ => "модуле",
     };
 
-    private void Error(SourceSpan span, string message)
-        => _diagnostics.Add(new Diagnostic(span, message, DiagnosticSeverity.Error));
+    private void Error(SourceSpan span, string message, string? code = null)
+        => _diagnostics.Add(new Diagnostic(span, message, DiagnosticSeverity.Error, code));
 
 }

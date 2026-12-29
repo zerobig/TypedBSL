@@ -86,6 +86,30 @@ public class BsldocSummaryTests
         Assert.Null(param.Description);
     }
 
+    // T-8: тире (—) внутри описания параметра не должно ломать строку
+    // «* Имя - Тип - описание»: раньше она резалась по первому тире, и в имя
+    // параметра попадало всё до него.
+    [Fact]
+    public void Param_Description_With_Em_Dash_Is_Parsed()
+    {
+        var source = """
+        // Описание.
+        //
+        // Параметры:
+        //   * Значения - Структура - описание — по имени
+        Функция Ф(Значения: Структура): Число
+            Возврат 1;
+        КонецФункции
+        """;
+        var doc = BsldocSummary.Above(source, 5);
+
+        Assert.NotNull(doc);
+        var param = Assert.Single(doc!.Parameters);
+        Assert.Equal("Значения", param.Name);
+        Assert.Equal("Структура", param.Type);
+        Assert.Equal("описание — по имени", param.Description);
+    }
+
     [Fact]
     public void Markdown_Renders_Description_Params_And_Return()
     {

@@ -7,6 +7,14 @@ namespace TypedBsl.Compiler.Semantics.Platform;
 /// <c>"СправочникСсылка.X | Неопределено"</c>) для hover/signature help.
 /// <see cref="Type"/> — распарсенный <see cref="Semantics.Type"/> для checker.
 /// </summary>
+/// <remarks>
+/// <see cref="Default"/> может отсутствовать и у необязательного параметра:
+/// в справке 1С значение по умолчанию бывает условным (в <c>СтрНайти</c>
+/// <c>НачальнаяПозиция</c> — 1 при <c>СНачала</c> и длина строки при
+/// <c>СКонца</c>). Тогда <c>BuildSignature</c> печатает фолбэк <c>= Неопределено</c>;
+/// насколько это уместно в подсказке, пока не решено — см. P5-56 в
+/// <c>docs/backlog.md</c>.
+/// </remarks>
 public sealed record PlatformParameter(
     string Name,
     string TypeName,

@@ -334,4 +334,76 @@ public class ParserServiceTests
         Assert.Contains(result.Errors, e =>
             e.Message.Contains("«Except» — зарезервированное слово языка"));
     }
+
+    // ───────────── P4-32: `Record` объявляется до функций ─────────────
+
+    // Record ниже функций — слово на своём месте: сообщение T-9 про
+    // «переименование» отправляет читателя не туда (см. §6.6 руководства).
+    [Fact]
+    public void Record_After_Function_Gives_Move_To_Top_Message()
+    {
+        var result = new BslParserService().Parse("""
+        Функция Описание(): Строка
+            Возврат "x";
+        КонецФункции
+
+        Record Заказ(Номер: Строка);
+        """);
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, e =>
+            e.Line == 5 &&
+            e.Message.Contains("Record объявляется до функций и процедур") &&
+            e.Message.Contains("перенесите его в начало модуля"));
+        Assert.DoesNotContain(result.Errors, e => e.Message.Contains("зарезервированное слово"));
+    }
+
+    [Fact]
+    public void Cyrillic_Record_After_Procedure_Gives_Move_To_Top_Message()
+    {
+        var result = new BslParserService().Parse("""
+        Процедура П()
+            А = 1;
+        КонецПроцедуры
+
+        Рекорд Заказ(Номер: Строка);
+        """);
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, e =>
+            e.Line == 5 && e.Message.Contains("Record объявляется до функций и процедур"));
+    }
+
+    // Производный Record (`Рекорд X = Расширить<…>`, P2-15h) ниже функций —
+    // тоже «перенесите вверх», а не «переименуйте».
+    [Fact]
+    public void Derived_Record_After_Function_Gives_Move_To_Top_Message()
+    {
+        var result = new BslParserService().Parse("""
+        Функция Описание(): Строка
+            Возврат "x";
+        КонецФункции
+
+        Record Полный = Расширить<Базовый, {Поле: Булево}>;
+        """);
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, e =>
+            e.Line == 5 && e.Message.Contains("Record объявляется до функций и процедур"));
+    }
+
+    // Record до функций — валидный модуль (подмена не должна ломать норму).
+    [Fact]
+    public void Record_Before_Functions_Is_Still_Valid()
+    {
+        var result = new BslParserService().Parse("""
+        Record Заказ(Номер: Строка);
+
+        Функция Описание(): Строка
+            Возврат "x";
+        КонецФункции
+        """);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+    }
 }

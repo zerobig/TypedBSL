@@ -80,6 +80,11 @@ public sealed class BslParserService
         // «mismatched input» заменяется внятным сообщением.
         RewriteReservedWordNameErrors(listener.Errors);
 
+        // P4-32: `Record` ниже функций — слово на своём месте, о «переименовании»
+        // речи нет: сообщение T-9 здесь сбивает с толку, заменяем на «перенесите
+        // в начало модуля».
+        RewriteRecordAfterFunctionsErrors(source, listener.Errors);
+
         // P3-17: незакрытый блочный комментарий `/* …` — одно понятное сообщение
         // вместо каскада ошибок парсера.
         RewriteUnterminatedBlockCommentErrors(source, listener.Errors);
@@ -259,6 +264,117 @@ public sealed class BslParserService
         return new ParseError(error.Line, error.Column,
             $"«{token}» — зарезервированное слово языка: оно не может быть именем. " +
             "Переименуйте переменную, параметр, поле или функцию.");
+    }
+
+    // ───────────── `Record` ниже функций (P4-32) ─────────────
+
+    /// <summary>Начало сообщения T-9: <c>«Исключение» — зарезервированное слово языка…</c>.</summary>
+    private static readonly Regex ReservedWordErrorPattern = new(
+        @"^«(?<token>[^»]+)» — зарезервированное слово языка", RegexOptions.Compiled);
+
+    /// <summary>Ключевые слова объявления подпрограммы (русский и английский алиасы).</summary>
+    private static readonly string[] SubroutineKeywords =
+        ["Функция", "Function", "Процедура", "Procedure"];
+
+    /// <summary>Модификаторы перед ключевым словом подпрограммы.</summary>
+    private static readonly string[] SubroutineModifiers = ["Асинх ", "Async "];
+
+    /// <summary>
+    /// <c>Record</c>, объявленный после функций/процедур
+    /// (<c>Функция Описание()… Record Заказ(…)</c>): слово стоит на своём месте,
+    /// просто не там, где нужно — структура модуля BSL требует Record'ов до
+    /// подпрограмм (<c>docs/guide/architecture/06-limitations.md</c> §6.6).
+    /// Общая подмена T-9 (см. <see cref="RewriteReservedWordNameErrors"/>)
+    /// отправляет читателя «переименовывать», поэтому здесь отдельное сообщение
+    /// с тем, что реально сделать. Срабатывает только на настоящей ошибке разбора
+    /// в позиции <c>Record Имя(</c> — валидный Record (в т.ч. внутри Record'а
+    /// с методами) её не даёт и под замену не попадает.
+    /// </summary>
+    private static void RewriteRecordAfterFunctionsErrors(string source, List<ParseError> errors)
+    {
+        var lines = source.Split('\n');
+        for (var i = 0; i < errors.Count; i++)
+        {
+            var error = errors[i];
+            if (!IsRecordDeclarationError(error, lines)) continue;
+            if (!HasSubroutineBefore(lines, error.Line - 1)) continue;
+
+            errors[i] = new ParseError(error.Line, error.Column,
+                "Record объявляется до функций и процедур: перенесите его в начало модуля.");
+        }
+    }
+
+    /// <summary>
+    /// Ошибка T-9 про ключевое слово <c>Record</c>/<c>Рекорд</c> там, где в тексте
+    /// действительно начинается объявление <c>Record Имя(…)</c> или
+    /// <c>Record Имя = …</c> (производный Record, P2-15h).
+    /// </summary>
+    private static bool IsRecordDeclarationError(ParseError error, string[] lines)
+    {
+        var m = ReservedWordErrorPattern.Match(error.Message);
+        if (!m.Success) return false;
+
+        var token = m.Groups["token"].Value;
+        if (!IsRecordKeyword(token)) return false;
+
+        if (error.Line < 1 || error.Line > lines.Length) return false;
+        var line = lines[error.Line - 1].TrimEnd('\r');
+        if (error.Column < 0 || error.Column >= line.Length) return false;
+
+        var rest = line[error.Column..];
+        if (!rest.StartsWith(token, StringComparison.OrdinalIgnoreCase)) return false;
+        rest = rest[token.Length..].TrimStart();
+
+        // Имя Record'а.
+        var nameEnd = 0;
+        while (nameEnd < rest.Length && (char.IsLetterOrDigit(rest[nameEnd]) || rest[nameEnd] == '_'))
+            nameEnd++;
+        if (nameEnd == 0) return false;
+        rest = rest[nameEnd..].TrimStart();
+
+        // Параметры типа (`Рекорд Пара<A, B>(…)`).
+        if (rest.StartsWith('<'))
+        {
+            var close = rest.IndexOf('>');
+            if (close < 0) return false;
+            rest = rest[(close + 1)..].TrimStart();
+        }
+
+        return rest.StartsWith('(') || rest.StartsWith('=');
+    }
+
+    private static bool IsRecordKeyword(string token)
+        => token.Equals("Record", StringComparison.OrdinalIgnoreCase)
+           || token.Equals("Рекорд", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Есть ли среди первых <paramref name="linesBefore"/> строк объявление функции
+    /// или процедуры — по началу строки, вне строковых литералов (многострочные
+    /// начинаются с <c>|</c>) и комментариев (<c>//</c>).
+    /// </summary>
+    private static bool HasSubroutineBefore(string[] lines, int linesBefore)
+    {
+        var count = Math.Min(linesBefore, lines.Length);
+        for (var i = 0; i < count; i++)
+            if (IsSubroutineDeclarationLine(lines[i])) return true;
+        return false;
+    }
+
+    private static bool IsSubroutineDeclarationLine(string line)
+    {
+        var trimmed = line.Trim().TrimStart('\uFEFF');
+        foreach (var modifier in SubroutineModifiers)
+            if (trimmed.StartsWith(modifier, StringComparison.OrdinalIgnoreCase))
+                trimmed = trimmed[modifier.Length..].TrimStart();
+
+        foreach (var keyword in SubroutineKeywords)
+        {
+            if (!trimmed.StartsWith(keyword, StringComparison.OrdinalIgnoreCase)) continue;
+            if (trimmed.Length == keyword.Length) return true;
+            var next = trimmed[keyword.Length];
+            return !(char.IsLetter(next) || next == '_');
+        }
+        return false;
     }
 
     // ───────────── `#Использовать` удалена из языка ─────────────

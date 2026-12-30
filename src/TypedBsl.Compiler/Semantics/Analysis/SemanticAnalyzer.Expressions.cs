@@ -1525,9 +1525,22 @@ public sealed partial class SemanticAnalyzer
 
     private Type TypeOfIntrinsicCall(IntrinsicKind kind, CallExprAst c, Scope scope)
     {
-        var arrayType = c.Arguments.Count > 0 && c.Arguments[0] is { } arrArg
+        // P2-3b: коллекция — не только `Массив<T>`, но и `Соответствие<K, V>`.
+        // Тип элемента — тот же, что даёт `Для Каждого` по этой коллекции
+        // (для карты — `КлючИЗначение{K, V}`), поэтому лямбда типизируется
+        // без ручных аннотаций: `П.Ключ`, `П.Значение`.
+        // Результат `Преобразовать`/`Фильтр` — всегда `Массив`: и inline-, и
+        // runtime-хелперы кодогенератора собирают `Новый Массив` (типов в
+        // кодогенераторе нет by design), поэтому тип карты не сохраняется —
+        // `Фильтр(М, …)` даёт `Массив<КлючИЗначение{K, V}>`.
+        var collectionType = c.Arguments.Count > 0 && c.Arguments[0] is { } arrArg
             ? TypeOf(arrArg, scope) : Type.Unknown;
-        var elementType = arrayType is ArrayType at ? at.Element : Type.Unknown;
+        var elementType = collectionType switch
+        {
+            ArrayType at => at.Element,
+            MapType mt => mt.ElementType,
+            _ => Type.Unknown,
+        };
 
         switch (kind)
         {

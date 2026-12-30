@@ -1,10 +1,12 @@
 ﻿using TypedBsl.Compiler;
 using TypedBsl.Compiler.Ast;
+using TypedBsl.Compiler.Codegen;
 using TypedBsl.Compiler.Compilation;
 using TypedBsl.Compiler.Semantics;
 using Xunit;
 using TypedBsl.Compiler.Semantics.Types;
 using TypedBsl.Compiler.Semantics.Analysis;
+using Type = TypedBsl.Compiler.Semantics.Types.Type;
 
 public class MapTypeTests
 {
@@ -15,6 +17,40 @@ public class MapTypeTests
         var module = new AstBuilder().Build(parse.Tree);
         return CompilationPipeline.CreateDefault()
             .Run(module, isStrict: strict).Diagnostics;
+    }
+
+    /// <summary>
+    /// Тип значения первого присваивания в первой функции модуля — так тест
+    /// проверяет сам вывод типа, а не только отсутствие диагностик.
+    /// </summary>
+    private static (Type? ValueType, IReadOnlyList<Diagnostic> Diags) AnalyzeWithType(
+        string source, bool strict = true)
+    {
+        var parse = new BslParserService().Parse(source);
+        Assert.True(parse.Success, string.Join("; ", parse.Errors));
+        var module = new AstBuilder().Build(parse.Tree);
+        var analyzer = new SemanticAnalyzer(strict: strict);
+        var diags = analyzer.Analyze(module);
+
+        var func = module.Declarations[0];
+        var value = func.Body.Statements[0] switch
+        {
+            AssignmentStmtAst assign => assign.Value,
+            LetStmtAst let => let.Initializer,
+            var other => throw new InvalidOperationException($"Неожиданный узел: {other.GetType().Name}"),
+        };
+        return (analyzer.TryGetType(value.Span), diags);
+    }
+
+    private static (string Code, IReadOnlyList<Diagnostic> Diags) RunCode(string source, bool strict = true)
+    {
+        var parse = new BslParserService().Parse(source);
+        Assert.True(parse.Success, string.Join("; ", parse.Errors));
+        var module = new AstBuilder().Build(parse.Tree);
+        var pipeline = CompilationPipeline.CreateDefault().Run(module, isStrict: strict);
+        var cg = new BslCodeGenerator().Generate(pipeline.FinalModule);
+        return (cg.Code.Replace("\r\n", "\n"),
+            pipeline.Diagnostics.Concat(cg.Diagnostics).ToList());
     }
 
     // ───────────── Парсинг / базовые формы ─────────────
@@ -381,5 +417,158 @@ public class MapTypeTests
         КонецФункции
         """);
         Assert.Contains(diags, d => d.Severity == DiagnosticSeverity.Error);
+    }
+
+    // ───────────── Конвейер по карте (P2-3b) ─────────────
+    //
+    // Элемент `Соответствие<K, V>` при обходе — `КлючИЗначение{K, V}`, поэтому
+    // интринсики `Преобразовать`/`Фильтр`/`Свернуть`/`ДляКаждого` типизируют
+    // лямбду тем же типом, что и `Для Каждого` по карте.
+    // Результат `Преобразовать`/`Фильтр` — всегда `Массив`: и inline-, и
+    // runtime-хелперы кодогенератора собирают `Новый Массив` (типов в
+    // кодогенераторе нет by design), поэтому `Фильтр(М, …)` даёт
+    // `Массив<КлючИЗначение{K, V}>`, а не новую карту.
+
+    [Fact]
+    public void Map_Transform_Value_Result_Is_Array_Of_Value()
+    {
+        var diags = Analyze("""
+        Функция F(M: Соответствие<Строка, Число>): Массив<Число>
+            Возврат Преобразовать(M, П => П.Значение);
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Map_Transform_Key_Result_Is_Array_Of_Key()
+    {
+        // UFCS-форма `.Преобразовать(…)` разворачивается в тот же интринсик.
+        var diags = Analyze("""
+        Функция F(M: Соответствие<Строка, Число>): Массив<Строка>
+            Возврат M.Преобразовать(П => П.Ключ);
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Map_Transform_Lambda_Param_Is_KeyAndValue()
+    {
+        // Дискриминатор: параметр лямбды — КлючИЗначение{Строка, Число},
+        // а не «Любое» — иначе `П.Ключ * 2` не дало бы ошибки.
+        var diags = Analyze("""
+        Функция F(M: Соответствие<Строка, Число>): Массив<Число>
+            Возврат Преобразовать(M, П => П.Ключ * 2);
+        КонецФункции
+        """);
+        Assert.Contains(diags, d => d.Severity == DiagnosticSeverity.Error);
+    }
+
+    [Fact]
+    public void Map_Filter_Predicate_Sees_KeyAndValue()
+    {
+        var diags = Analyze("""
+        Функция F(M: Соответствие<Строка, Число>): Число
+            Позитивные = M.Фильтр(П => П.Значение > 0);
+            Возврат Позитивные.Количество();
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Map_Filter_Predicate_Must_Return_Boolean()
+    {
+        // П.Значение — Число, а не «Любое»: предикат обязан быть Булево.
+        var diags = Analyze("""
+        Функция F(M: Соответствие<Строка, Число>)
+            Отобранные = Фильтр(M, П => П.Значение);
+        КонецФункции
+        """);
+        Assert.Contains(diags, d => d.Severity == DiagnosticSeverity.Error
+            && d.Message.Contains("Предикат Фильтр должен возвращать Булево"));
+    }
+
+    [Fact]
+    public void Map_Filter_Result_Is_Array_Of_KeyAndValue()
+    {
+        // Функциональная форма: `AnalyzeWithType` зовёт семантику напрямую,
+        // без UFCS-прохода, который разворачивает `M.Фильтр(…)`.
+        var (type, diags) = AnalyzeWithType("""
+        Функция F(M: Соответствие<Строка, Число>)
+            Отобранные = Фильтр(M, П => П.Значение > 0);
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+        Assert.Equal(Type.Array(new KeyAndValueType(Type.String, Type.Number)), type);
+    }
+
+    [Fact]
+    public void Map_Filter_Codegen_Uses_Array_Helper()
+    {
+        // Рантайм-хелпер `Фильтр` один для всех коллекций: обход `Для Каждого`
+        // по `Соответствие` даёт `КлючИЗначение`, а результат — `Массив`.
+        var (code, diags) = RunCode("""
+        Функция F(M: Соответствие<Строка, Число>)
+            Отобранные = M.Фильтр(П => П.Значение > 0);
+            Возврат Отобранные.Количество();
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+        Assert.Contains("Отобранные = __typedbsl_filter_0(M);", code);
+        Assert.Contains("Функция __typedbsl_filter_0(__arr)", code);
+        Assert.Contains("Если __el.Значение > 0 Тогда", code);
+        Assert.Contains("__res = Новый Массив;", code);
+    }
+
+    [Fact]
+    public void Map_Reduce_Folds_Values()
+    {
+        var diags = Analyze("""
+        Функция F(M: Соответствие<Строка, Число>): Число
+            Возврат Свернуть(M, (Акк, П) => Акк + П.Значение, 0);
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Map_Reduce_Return_Type_Mismatch_Is_Error()
+    {
+        // Аккумулятор — Число, а лямбда возвращает П.Ключ (Строка).
+        var diags = Analyze("""
+        Функция F(M: Соответствие<Строка, Число>): Число
+            Возврат Свернуть(M, (Акк, П) => П.Ключ, 0);
+        КонецФункции
+        """);
+        Assert.Contains(diags, d => d.Severity == DiagnosticSeverity.Error
+            && d.Message.Contains("Свернуть должна возвращать 'Число'"));
+    }
+
+    [Fact]
+    public void Map_ForEach_Intrinsic_Param_Is_KeyAndValue()
+    {
+        var diags = Analyze("""
+        Процедура F(M: Соответствие<Строка, Число>)
+            Ключи: Массив<Строка> = Новый Массив;
+            ДляКаждого(M, П => Ключи.Добавить(П.Ключ));
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Map_ForEach_Intrinsic_Rejects_Value_Returning_Lambda()
+    {
+        // Дискриминатор типизации: П.Значение — Число, а `ДляКаждого` ждёт
+        // лямбду без возврата значения.
+        var diags = Analyze("""
+        Процедура F(M: Соответствие<Строка, Число>)
+            ДляКаждого(M, П => П.Значение);
+        КонецПроцедуры
+        """);
+        Assert.Contains(diags, d => d.Severity == DiagnosticSeverity.Error
+            && d.Message.Contains("ДляКаждого ожидает лямбду без возврата значения"));
     }
 }

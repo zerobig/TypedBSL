@@ -1,6 +1,6 @@
 # Архитектурные приёмы
 
-Актуально на: **v0.9.0-beta** (главы 2, 3, 5 — новое в v0.8.0; главы 8–12 — v0.7.0-beta; в v0.9.0-beta вывод компилятора во всех примерах «Что ловит компилятор» сверен заново — русские имена типов, P5-55).
+Актуально на: **v0.10.0-beta** (главы 2, 3, 5 — новое в v0.8.0; главы 8–12 — v0.7.0-beta; в v0.9.0-beta вывод компилятора во всех примерах «Что ловит компилятор» сверен заново — русские имена типов, P5-55; в v0.10.0-beta — конвейер по `Соответствию` (P2-3b), арифметика дат (P2-18) и новое сообщение про `Record` ниже функций (P4-32)).
 
 Как типовая задача 1С превращается в структуру на TypedBSL: набор циклов — в
 конвейер, набор состояний — в union-тип с `Выбор`, «структура с полями» — в
@@ -30,7 +30,7 @@
 |---|---|
 | Конвейеры `Массив<T>`: `Фильтр`, `Преобразовать`, `Свернуть`, `ДляКаждого` | ✅ |
 | `Соответствие<K, V>`: `Получить(k): V`, `Вставить(k, v)` | ✅ |
-| `.Фильтр` / `.Преобразовать` на `Соответствии` | ❌ P2-3b |
+| Конвейер по `Соответствию` (элемент — `КлючИЗначение`, результат — `Массив`) | ✅ P2-3b |
 | `Выбор` по Record'ам и примитивам, проверка полноты | ✅ |
 | `Выбор`: guards (`Когда Ok Если R.Value > 0`) и or-patterns (`Когда A \| B`) | ✅ |
 | Union-алиасы типов (`Псевдоним Схема = A \| B`, `Экспорт`, `Модуль.Алиас`) | ✅ P2-9 |
@@ -112,6 +112,8 @@ v0.7.0-beta (функции-значения, проекции, кортежи, 
 | Тесты R7 | `tests/TypedBsl.Tests/LiteralTypeTests.cs` |
 | Тесты `?.` и `??` | `tests/TypedBsl.Tests/CoalesceTests.cs`, `SafeAccessTests.cs` |
 | Тесты интерполяции строк | `tests/TypedBsl.Tests/InterpolationTests.cs` |
+| Тесты конвейера по `Соответствию` | `tests/TypedBsl.Tests/MapTypeTests.cs` |
+| Тесты арифметики дат | `tests/TypedBsl.Tests/DateArithmeticTests.cs` |
 | Проходы компилятора | `src/TypedBsl.Compiler/Lowering/` (`NullSafeDesugarPass`, `FunctionReferencePass`, `EscapeAnalysisPass`, `RewriteHoFBodiesPass`, `RecordMethodCallDesugarPass`) |
 | Проекции типов | `src/TypedBsl.Compiler/Semantics/Types/TypeProjections.cs`, `TupleType.cs`, `NamedTagType.cs` |
 | Литеральные типы | `src/TypedBsl.Compiler/Semantics/Types/LiteralType.cs` |

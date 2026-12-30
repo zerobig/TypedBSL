@@ -8,6 +8,7 @@ namespace TypedBsl.Compiler.Compilation.Project;
 /// Общий контекст проекта. Заполняется последовательно проходами проекта:
 ///   LoadProjectPass          → ModuleInfo для каждого файла
 ///   BuildProjectSymbolsPass  → Symbols (ProjectSymbolTable)
+///   InferProjectReturnTypesPass → уточнение типов возврата в Symbols (P4-24a)
 ///
 /// Мутабельный по дизайну — проходы над проектом пишут в него, а не
 /// возвращают новый (иначе <c>with</c> на каждом проходе ломает references).

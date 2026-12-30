@@ -483,5 +483,131 @@ public sealed class ProjectSymbolTable
 
         return new ProjectSymbolTable(byModule, exports, functions, records, aliases);
     }
+
+    // ───────────── P4-24a: вывод типов возврата через границу модуля ─────────────
+
+    /// <summary>
+    /// P4-24a: fixpoint вывода типов возврата <c>Экспорт</c>-функций без явной
+    /// аннотации. Внутри модуля это делает <c>SemanticAnalyzer.InferReturnTypes</c>
+    /// (P4-24b), но результат того вывода живёт только в локальном scope модуля:
+    /// вызов <c>Модуль.Ф()</c> из другого модуля идёт через эту таблицу, где у
+    /// неаннотированной функции стоит <see cref="BslType.Unknown"/>. Здесь модули
+    /// «обмениваются» выведенными типами, пока таблица не перестанет меняться.
+    ///
+    /// Каждая итерация только уточняет тип (Unknown не затирает известный,
+    /// объединение альтернатив растёт), поэтому процесс сходится. Предел — «число
+    /// неаннотированных Экспорт-функций + 2» итерации. Модуль пере-анализируется
+    /// только тогда, когда изменился тип в ДРУГОМ модуле (рабочий список):
+    /// собственный вывод модуля от его же записи в таблице не зависит.
+    ///
+    /// Диагностик нет: проход тихий, ошибки тел модулей выдаст их обычный
+    /// семантический анализ (см. <c>SemanticAnalyzer.InferExportedReturnTypes</c>).
+    /// </summary>
+    public void InferReturnTypes(ProjectContext context)
+    {
+        // Кандидаты — модули, где есть Экспорт-функция без аннотации возврата.
+        // Внешние декларации (.d.tbsl) тел не имеют: выводить нечего.
+        var candidates = new List<ModuleInfo>();
+        var totalFunctions = 0;
+        foreach (var m in context.Modules)
+        {
+            if (m.External) continue;
+            var count = 0;
+            foreach (var f in m.Ast.Declarations)
+                if (f.IsFunction && f.IsExport && f.ReturnType is null) count++;
+            if (count == 0) continue;
+            candidates.Add(m);
+            totalFunctions += count;
+        }
+        // Модуль в проекте один — межмодульных связей нет, вывод уже сделан
+        // основным анализом модуля (P4-24b).
+        if (candidates.Count == 0 || context.Modules.Count < 2) return;
+
+        var dirty = new HashSet<string>(
+            candidates.Select(m => m.Name), StringComparer.OrdinalIgnoreCase);
+        var reverse = true;
+        for (var iter = 0; iter <= totalFunctions + 1 && dirty.Count > 0; iter++)
+        {
+            // Направление обхода чередуется (как в P4-24b): в 1С служебные
+            // функции лежат ниже вызывающих, поэтому цепочка «А.Ф() → Б.Г()»
+            // обычно разрешается за один проход в обратном порядке.
+            var order = reverse ? Enumerable.Reverse(candidates) : candidates;
+            var visited = new List<string>();
+            var anyChanged = false;
+            foreach (var m in order)
+            {
+                if (!dirty.Remove(m.Name)) continue;
+                visited.Add(m.Name);
+
+                var moduleChanged = false;
+                foreach (var (name, inferred) in InferReturnTypesOfModule(context, m))
+                    moduleChanged |= ApplyInferredReturnType(m.Name, name, inferred);
+                if (!moduleChanged) continue;
+
+                anyChanged = true;
+                // Уже проверенные на этой итерации модули видели старые типы —
+                // вернём их в работу (сам изменившийся модуль от собственной
+                // записи в таблице не зависит).
+                foreach (var prev in visited)
+                    if (!string.Equals(prev, m.Name, StringComparison.OrdinalIgnoreCase))
+                        dirty.Add(prev);
+            }
+            if (!anyChanged) break;
+            reverse = !reverse;
+        }
+    }
+
+    /// <summary>
+    /// Тихий анализ одного модуля: «имя Экспорт-функции → выведенный тип возврата»
+    /// (только функции без аннотации). Внутренняя ошибка анализа не должна ломать
+    /// таблицу символов: межмодульный вывод — уточнение, а не проверка, свои
+    /// ошибки модуль покажет обычным проходом.
+    /// </summary>
+    private static IReadOnlyDictionary<string, BslType> InferReturnTypesOfModule(
+        ProjectContext context, ModuleInfo module)
+    {
+        var analyzer = new SemanticAnalyzer(
+            strict: context.IsStrict,
+            projectContext: context,
+            currentDispatcherModuleName: context.DispatcherModuleName(module.Kind),
+            lint: false,
+            moduleKind: module.Kind,
+            objectModuleName: module.Kind == ModuleKind.ObjectModule ? module.ObjectName : null,
+            declarationsOnly: module.External,
+            objectKind: module.MetadataObjectKind);
+        try
+        {
+            return analyzer.InferExportedReturnTypes(module.Ast);
+        }
+        catch (Exception)
+        {
+            // См. комментарий выше: молча оставляем тип Unknown (как до P4-24a).
+            return new Dictionary<string, BslType>(StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
+    /// <summary>
+    /// Подставляет выведенный тип возврата в сигнатуру Экспорт-функции таблицы.
+    /// Возвращает <c>true</c>, если тип в самом деле изменился (нужно fixpoint'у
+    /// <see cref="InferReturnTypes"/>).
+    ///
+    /// Число optional-параметров сохраняется: вызов из другого модуля по-прежнему
+    /// может их пропускать. Запись обновляется и в <c>_functions</c>, и в
+    /// <c>_byModule</c> — обе таблицы читаются снаружи
+    /// (<see cref="ResolveFunction"/> и <see cref="ExportedSymbols"/>).
+    /// </summary>
+    private bool ApplyInferredReturnType(string module, string name, BslType inferred)
+    {
+        if (inferred is UnknownType) return false;
+        if (!_functions.TryGetValue(module, out var funcs)
+            || !funcs.TryGetValue(name, out var current)
+            || current is not FunctionType existing) return false;
+        if (existing.Return.Equals(inferred)) return false;
+
+        var updated = new FunctionType(existing.Parameters, inferred, existing.OptionalCount);
+        funcs[name] = updated;
+        if (_byModule.TryGetValue(module, out var syms)) syms[name] = updated;
+        return true;
+    }
 }
 

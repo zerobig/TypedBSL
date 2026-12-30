@@ -287,6 +287,48 @@ public sealed partial class SemanticAnalyzer
     }
 
     /// <summary>
+    /// P4-24a: тихий вывод типов возврата <c>Экспорт</c>-функций без явной
+    /// аннотации — шаг межмодульного fixpoint'а
+    /// (<see cref="ProjectSymbolTable.InferReturnTypes(ProjectContext)"/>).
+    ///
+    /// Модуль разбирается целиком, как в <see cref="Analyze"/> (Records,
+    /// объявления, fixpoint <see cref="InferReturnTypes(ModuleAst)"/>), но наружу
+    /// отдаётся только карта «имя функции → выведенный тип»: диагностики
+    /// отбрасываются, накопленное состояние сбрасывается — основной проход
+    /// модуля увидит всё заново, уже с уточнёнными типами чужих модулей.
+    /// Функции без единого <c>Возврат X</c> в карту не попадают (их тип остаётся
+    /// <see cref="Type.Unknown"/>).
+    /// </summary>
+    public IReadOnlyDictionary<string, Type> InferExportedReturnTypes(ModuleAst module)
+    {
+        _diagnostics.Clear();
+        ClearCheckState();
+        _currentModuleName = module.ModuleName;
+        _isFunctionBody = false;
+        _returnValueAllowed = false;
+        _moduleScope = new Scope();
+        CollectModuleDeclarations(module);
+        DeclareObjectModuleThis(module);
+
+        InferReturnTypes(module);
+
+        var inferred = new Dictionary<string, Type>(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in module.Declarations)
+        {
+            if (!f.IsFunction || !f.IsExport || f.ReturnType is not null) continue;
+            if (_moduleScope.Lookup(f.Name)?.Type is FunctionType { Return: var returnType }
+                && returnType is not UnknownType)
+                inferred[f.Name] = returnType;
+        }
+
+        _diagnostics.Clear();
+        _inferredReturnTypes = null;
+        ResetFlowHints();
+        ClearCheckState();
+        return inferred;
+    }
+
+    /// <summary>
     /// P4-13: один и тот же текст на одной и той же позиции — одна диагностика.
     /// Обход выражений (проверка присваивания, HoF-аргументы, narrowing) может
     /// дойти до одного узла дважды; раньше это давало дубли в списке. Код

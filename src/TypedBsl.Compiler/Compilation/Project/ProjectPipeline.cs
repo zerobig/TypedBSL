@@ -8,6 +8,7 @@ namespace TypedBsl.Compiler.Compilation.Project;
 /// <summary>
 /// Много-модульный pipeline:
 ///   1. LoadProjectPass + ValidateRuntimePass + BuildProjectSymbolsPass
+///      + InferProjectReturnTypesPass (P4-24a: вывод типов возврата через границу)
 ///   2. для каждого модуля — цепочка per-module проходов в runtime-режиме
 ///      (для общих модулей задаётся <c>dispatcherModuleName</c>)
 ///   3. RuntimeModuleGenerator — общий диспетчер, собранный из всех лямбд
@@ -66,6 +67,11 @@ public sealed class ProjectPipeline
         allDiags.AddRange(symbols.Diagnostics);
         if (HasErrors(symbols.Diagnostics))
             return new ProjectPipelineResult(Array.Empty<CompiledModule>(), allDiags);
+
+        // P4-24a: тихий fixpoint вывода типов возврата Экспорт-функций без
+        // аннотации — чтобы вызов `Модуль.Ф()` из другого модуля видел настоящий
+        // тип, а не Unknown (диагностик проход не даёт).
+        Measure("Вывод типов возврата", () => new InferProjectReturnTypesPass().Run(ctx));
 
         // ─── Phase 2: per-module lowering ───
 

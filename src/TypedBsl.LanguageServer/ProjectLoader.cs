@@ -319,6 +319,10 @@ public sealed class ProjectLoader
         ctx.SetLoadDiagnostics(new LoadProjectPass().Run(ctx).Diagnostics);
         new LoadMetadataPass().Run(ctx);
         new BuildProjectSymbolsPass().Run(ctx);
+        // P4-24a: без этого тихого fixpoint'а `Модуль.Ф()` у Экспорт-функции без
+        // аннотации возврата в редакторе получал бы Unknown, хотя компилятор
+        // (тот же проход в ProjectPipeline) видит выведенный тип.
+        new InferProjectReturnTypesPass().Run(ctx);
         sw.Stop();
 
         LspLog.Stage("ProjectLoader", "загрузка проекта", sw.ElapsedMilliseconds,

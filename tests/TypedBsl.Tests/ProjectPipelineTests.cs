@@ -893,4 +893,60 @@ public class ProjectPipelineTests
         Assert.False(result.HasErrors);
         Assert.DoesNotContain(result.Diagnostics, d => d.Code == LintRuleCodes.MissingBsldoc);
     }
+
+    // ───────────── P4-24a: вывод типа возврата через границу модулей ─────────────
+
+    [Fact]
+    public void CrossModule_Exported_Return_Type_Is_Inferred_By_Pipeline()
+    {
+        // Экспорт-функция без аннотации: конвейер выводит её тип возврата
+        // (InferProjectReturnTypesPass), поэтому несовместимое присваивание в
+        // другом модуле — ошибка, а не молчание из-за Unknown.
+        using var p = new TempProject("""
+        { "version": 1, "modules": [
+            { "file": "A.tbsl", "name": "A" },
+            { "file": "B.tbsl", "name": "B" }
+        ] }
+        """);
+        p.Write("A.tbsl", """
+        Функция Пять() Экспорт
+            Возврат 5;
+        КонецФункции
+        """);
+        p.Write("B.tbsl", """
+        Функция Тест()
+            Б: Строка = A.Пять();
+        КонецФункции
+        """);
+
+        var result = new ProjectPipeline().Run(p.ManifestPath, isStrict: true);
+
+        Assert.True(result.HasErrors);
+        Assert.Contains(result.Diagnostics, d => d.Message.Contains("Нельзя присвоить"));
+    }
+
+    [Fact]
+    public void CrossModule_Exported_Return_Type_Is_Inferred_Without_False_Errors()
+    {
+        using var p = new TempProject("""
+        { "version": 1, "modules": [
+            { "file": "A.tbsl", "name": "A" },
+            { "file": "B.tbsl", "name": "B" }
+        ] }
+        """);
+        p.Write("A.tbsl", """
+        Функция Пять() Экспорт
+            Возврат 5;
+        КонецФункции
+        """);
+        p.Write("B.tbsl", """
+        Функция Тест(): Число
+            Возврат A.Пять();
+        КонецФункции
+        """);
+
+        var result = new ProjectPipeline().Run(p.ManifestPath, isStrict: true);
+
+        Assert.False(result.HasErrors, string.Join("; ", result.Diagnostics));
+    }
 }

@@ -6,11 +6,12 @@ using TypedBsl.Compiler.Semantics;
 using Xunit;
 using TypedBsl.Compiler.Semantics.Types;
 using TypedBsl.Compiler.Semantics.Analysis;
+using Type = TypedBsl.Compiler.Semantics.Types.Type;
 
 public class CrossModuleSemanticTests
 {
     private static (ProjectContext Ctx, Dictionary<string, ModuleAst> Asts) MakeProject(
-        (string Name, string Source)[] modules, bool strict = true)
+        (string Name, string Source)[] modules, bool strict = true, bool inferReturnTypes = false)
     {
         var ctx = new ProjectContext(strict, "/tmp/irrelevant");
         var asts = new Dictionary<string, ModuleAst>(StringComparer.OrdinalIgnoreCase);
@@ -30,6 +31,9 @@ public class CrossModuleSemanticTests
         }
 
         ctx.SetSymbols(ProjectSymbolTable.Build(ctx));
+        // P4-24a: тихий fixpoint вывода типов возврата Экспорт-функций без
+        // аннотации — тот же шаг, что делает InferProjectReturnTypesPass.
+        if (inferReturnTypes) ctx.Symbols!.InferReturnTypes(ctx);
         return (ctx, asts);
     }
 
@@ -376,5 +380,201 @@ public class CrossModuleSemanticTests
         {
             try { Directory.Delete(dir, recursive: true); } catch { }
         }
+    }
+
+    // ───────────── P4-24a: вывод типа возврата через границу модуля ─────────────
+
+    [Fact]
+    public void Cross_Module_Exported_Return_Type_Is_Inferred()
+    {
+        // `A.Пять()` без аннотации возврата: тип выводится из `Возврат 5`
+        // и виден в другом модуле — присваивание в Строку обязано ругаться.
+        var (ctx, asts) = MakeProject(new[]
+        {
+            ("A", """
+            Функция Пять() Экспорт
+                Возврат 5;
+            КонецФункции
+            """),
+            ("B", """
+            Функция Тест()
+                Б: Строка = A.Пять();
+            КонецФункции
+            """),
+        }, inferReturnTypes: true);
+
+        Assert.Equal(Type.Number, ctx.Symbols!.ResolveFunction("A", "Пять")!.Return);
+        Assert.Contains(Analyze(ctx, asts["B"]), d => d.Severity == DiagnosticSeverity.Error);
+    }
+
+    [Fact]
+    public void Cross_Module_Exported_Return_Type_Matches_Number()
+    {
+        var (ctx, asts) = MakeProject(new[]
+        {
+            ("A", """
+            Функция Пять() Экспорт
+                Возврат 5;
+            КонецФункции
+            """),
+            ("B", """
+            Функция Тест(): Число
+                Возврат A.Пять();
+            КонецФункции
+            """),
+        }, inferReturnTypes: true);
+
+        Assert.Empty(Analyze(ctx, asts["B"]));
+    }
+
+    [Fact]
+    public void Cross_Module_Return_Type_Without_Annotation_Stays_Unknown_Without_Fixpoint()
+    {
+        // Контроль: без шага вывода (P4-24a) таблица хранит Unknown — именно
+        // это и было ограничением.
+        var (ctx, _) = MakeProject(new[]
+        {
+            ("A", """
+            Функция Пять() Экспорт
+                Возврат 5;
+            КонецФункции
+            """),
+        });
+
+        Assert.IsType<UnknownType>(ctx.Symbols!.ResolveFunction("A", "Пять")!.Return);
+    }
+
+    [Fact]
+    public void Cross_Module_Chain_Infers_Through_Two_Modules()
+    {
+        // Цепочка A → B → C: тип `A.Ф()` выводится только после того, как
+        // выведен тип `B.Г()` (fixpoint, а не один проход).
+        var (ctx, asts) = MakeProject(new[]
+        {
+            ("A", """
+            Функция Ф() Экспорт
+                Возврат 5;
+            КонецФункции
+            """),
+            ("B", """
+            Функция Г() Экспорт
+                Возврат A.Ф();
+            КонецФункции
+            """),
+            ("C", """
+            Функция Тест()
+                Б: Булево = B.Г();
+            КонецФункции
+            """),
+        }, inferReturnTypes: true);
+
+        Assert.Equal(Type.Number, ctx.Symbols!.ResolveFunction("B", "Г")!.Return);
+        Assert.Contains(Analyze(ctx, asts["C"]), d => d.Severity == DiagnosticSeverity.Error);
+    }
+
+    [Fact]
+    public void Cross_Module_Mutual_Recursion_Converges()
+    {
+        // Взаимная рекурсия через границу модулей: fixpoint обязан сойтись, а
+        // тип — вывестись по `Возврат 0`.
+        var (ctx, asts) = MakeProject(new[]
+        {
+            ("A", """
+            Функция Ф(Н: Число) Экспорт
+                Если Н > 0 Тогда
+                    Возврат B.Г(Н - 1);
+                КонецЕсли;
+                Возврат 0;
+            КонецФункции
+            """),
+            ("B", """
+            Функция Г(Н: Число) Экспорт
+                Если Н > 0 Тогда
+                    Возврат A.Ф(Н - 1);
+                КонецЕсли;
+                Возврат 0;
+            КонецФункции
+            """),
+            ("C", """
+            Функция Тест()
+                Б: Строка = A.Ф(1);
+            КонецФункции
+            """),
+        }, inferReturnTypes: true);
+
+        Assert.Equal(Type.Number, ctx.Symbols!.ResolveFunction("A", "Ф")!.Return);
+        Assert.Contains(Analyze(ctx, asts["C"]), d => d.Severity == DiagnosticSeverity.Error);
+    }
+
+    [Fact]
+    public void Cross_Module_Inferred_Return_Keeps_Optional_Params()
+    {
+        // Подстановка выведенного типа в таблицу не должна терять счётчик
+        // optional-параметров: вызов из другого модуля их по-прежнему пропускает.
+        var (ctx, asts) = MakeProject(new[]
+        {
+            ("A", """
+            Функция Помощник(А: Число, Б: Число = 2) Экспорт
+                Возврат А + Б;
+            КонецФункции
+            """),
+            ("B", """
+            Функция Тест(): Число
+                Возврат A.Помощник(1, );
+            КонецФункции
+            """),
+        }, inferReturnTypes: true);
+
+        var fn = ctx.Symbols!.ResolveFunction("A", "Помощник")!;
+        Assert.Equal(1, fn.OptionalCount);
+        Assert.Equal(Type.Number, fn.Return);
+        Assert.Empty(Analyze(ctx, asts["B"]));
+    }
+
+    [Fact]
+    public void Cross_Module_Inference_Does_Not_Add_Diagnostics()
+    {
+        // Тихий проход не должен «протаскивать» диагностики чужого модуля:
+        // ошибка в теле A не мешает B и не всплывает при анализе B.
+        var (ctx, asts) = MakeProject(new[]
+        {
+            ("A", """
+            Функция Ф() Экспорт
+                Х: Число = "строка";
+                Возврат Х;
+            КонецФункции
+            """),
+            ("B", """
+            Функция Тест(): Число
+                Возврат A.Ф();
+            КонецФункции
+            """),
+        }, inferReturnTypes: true);
+
+        Assert.Equal(Type.Number, ctx.Symbols!.ResolveFunction("A", "Ф")!.Return);
+        Assert.Empty(Analyze(ctx, asts["B"]));
+    }
+
+    [Fact]
+    public void Cross_Module_Unknown_Return_Stays_Unknown()
+    {
+        // Выводить нечего (возврат непонятного выражения) — тип остаётся
+        // Unknown: присваивание в любой тип допустимо, ложных ошибок нет.
+        var (ctx, asts) = MakeProject(new[]
+        {
+            ("A", """
+            Функция Ф() Экспорт
+                Возврат НеизвестноеВыражение();
+            КонецФункции
+            """),
+            ("B", """
+            Функция Тест()
+                Б: Строка = A.Ф();
+            КонецФункции
+            """),
+        }, inferReturnTypes: true);
+
+        Assert.IsType<UnknownType>(ctx.Symbols!.ResolveFunction("A", "Ф")!.Return);
+        Assert.DoesNotContain(Analyze(ctx, asts["B"]), d => d.Message.Contains("Нельзя присвоить"));
     }
 }

@@ -187,7 +187,8 @@ public sealed class ModuleEntry
     public string File { get; set; } = "";
 
     /// <summary>
-    /// server | client | server-common | client-common | object-module | form.
+    /// server | client | server-common | client-common | object-module |
+    /// manager-module | form.
     /// Если пусто — берётся из control comment или CLI.
     /// </summary>
     [JsonPropertyName("kind")]

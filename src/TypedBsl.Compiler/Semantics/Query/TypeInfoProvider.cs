@@ -50,6 +50,13 @@ public sealed partial class TypeInfoProvider
     private readonly ModuleKind _moduleKind;
 
     /// <summary>
+    /// P-15/P-16: вид объекта метаданных 1С (справочник, документ, ...) — из него
+    /// берутся события для подсказок (<c>СправочникОбъект</c> → события объекта
+    /// справочника, <c>СправочникМенеджер</c> → события менеджера).
+    /// </summary>
+    private readonly MetadataKind? _objectKind;
+
+    /// <summary>
     /// Исходник модуля (тот, что в редакторе, с несохранёнными правками):
     /// нужен bsldoc — комментарий есть только в тексте, в AST его нет.
     /// </summary>
@@ -81,6 +88,12 @@ public sealed partial class TypeInfoProvider
     /// P-1: имя объекта 1С для модуля объекта (<c>ModuleInfo.ObjectName</c>);
     /// <c>null</c> — имя берётся из <c>ModuleAst.ModuleName</c>.
     /// </param>
+    /// <param name="objectKind">
+    /// P-15/P-16: вид объекта метаданных 1С (<c>ModuleInfo.MetadataObjectKind</c>):
+    /// им задаются тип <c>ЭтотОбъект</c> и список событий в подсказках.
+    /// <c>null</c> — вид не известен (single-file-режим): у модуля объекта это
+    /// обработка.
+    /// </param>
     public TypeInfoProvider(
         ModuleAst module,
         bool strict = false,
@@ -91,12 +104,14 @@ public sealed partial class TypeInfoProvider
         string? sourceText = null,
         ModuleKind moduleKind = ModuleKind.Server,
         string? objectModuleName = null,
-        bool declarationsOnly = false)
+        bool declarationsOnly = false,
+        MetadataKind? objectKind = null)
     {
         _knownPlatformNames = knownPlatformNames;
         _project = project;
         _sourceText = sourceText;
         _moduleKind = moduleKind;
+        _objectKind = objectKind;
         var passCtx = new PassContext(
             strict, moduleKind, sourceText: null, project, dispatcherModuleName);
         var diags = new List<Diagnostic>();
@@ -116,7 +131,7 @@ public sealed partial class TypeInfoProvider
 
         _analyzer = new SemanticAnalyzer(strict, project, dispatcherModuleName,
             lint: lint, moduleKind: moduleKind, objectModuleName: objectModuleName,
-            declarationsOnly: declarationsOnly);
+            declarationsOnly: declarationsOnly, objectKind: objectKind);
         diags.AddRange(_analyzer.Analyze(_module));
         Diagnostics = diags;
     }
@@ -698,22 +713,30 @@ public sealed partial class TypeInfoProvider
     }
 
     /// <summary>
-    /// P2-7g: имена событий (обработчиков) типа модуля — для completion после
-    /// ключевого слова <c>Процедура</c>/<c>Функция</c> (<c>Процедура П…</c>).
+    /// P2-7g/P-15/P-16: имена событий (обработчиков) типа модуля — для completion
+    /// после ключевого слова <c>Процедура</c>/<c>Функция</c> (<c>Процедура П…</c>).
     /// События берутся из справки 1С (<c>platform-types.json → events</c>) у типа
-    /// объекта модуля. Вид модуля пока один с известным типом — модуль объекта
-    /// обработки (<c>ОбработкаОбъект.&lt;Имя&gt;</c>): там событие одно
-    /// (<c>ОбработкаПроверкиЗаполнения</c>), но тот же путь сработает и для
-    /// модулей форм/документов, когда они появятся. У прочих модулей список пуст.
+    /// модуля: у модуля объекта — <c>&lt;Вид&gt;Объект.&lt;Имя&gt;</c>
+    /// (<c>ОбработкаПроверкиЗаполнения</c> у обработки, <c>ПередЗаписью</c> у
+    /// документа), у модуля менеджера — <c>&lt;Вид&gt;Менеджер.&lt;Имя&gt;</c>
+    /// (<c>ОбработкаПолученияФормы</c> и т.п.). Вид объекта — из манифеста
+    /// (<c>config-path</c>); у модуля объекта без вида — обработка. У прочих
+    /// модулей список пуст.
     /// </summary>
     public IReadOnlyList<MemberInfo> GetEventHandlerCompletions()
     {
-        if (_moduleKind != ModuleKind.ObjectModule) return Array.Empty<MemberInfo>();
+        if (!_moduleKind.IsMetadataObjectModule()) return Array.Empty<MemberInfo>();
 
-        // Имя префикса — из таблицы видов (`ОбработкаОбъект` у вида DataProcessor),
-        // как и в PlatformTypeFactory.ResolveDataProcessorObject.
-        var prefix = MetadataKind.ByKind("DataProcessor")?.TypePrefixes
-            .FirstOrDefault(p => p.EndsWith("Объект", StringComparison.Ordinal));
+        var kind = _objectKind ?? (_moduleKind == ModuleKind.ObjectModule
+            ? MetadataKind.ByKind("DataProcessor")
+            : null);
+        if (kind is null) return Array.Empty<MemberInfo>();
+
+        // Имя префикса — из таблицы видов (`ОбработкаОбъект`, `СправочникМенеджер`),
+        // как и в PlatformTypeFactory.ResolveObjectType/ResolveManagerType.
+        var prefix = _moduleKind == ModuleKind.ObjectModule
+            ? kind.ObjectTypePrefix
+            : kind.ManagerTypePrefix;
         if (prefix is null) return Array.Empty<MemberInfo>();
         if (!PlatformTypeRegistry.TryGet(prefix, out var info) || info.Events.Count == 0)
             return Array.Empty<MemberInfo>();

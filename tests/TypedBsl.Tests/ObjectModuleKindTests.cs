@@ -5,6 +5,7 @@ using TypedBsl.Compiler.Compilation;
 using TypedBsl.Compiler.Compilation.Project;
 using TypedBsl.Compiler.Semantics;
 using TypedBsl.Compiler.Semantics.Analysis;
+using TypedBsl.Compiler.Semantics.Metadata;
 using TypedBsl.Compiler.Semantics.Query;
 using TypedBsl.Compiler.Semantics.Types;
 using Xunit;
@@ -473,6 +474,97 @@ public class ObjectModuleKindTests
         Assert.Contains(result.Diagnostics, d =>
             d.Severity == DiagnosticSeverity.Error
             && d.Message.Contains("Аргумент 1: ожидается"));
+    }
+
+    // ───────────── P-15: вид объекта из config-path ─────────────
+    //
+    // Модуль объекта — не только у обработки: вид берётся из первого сегмента
+    // config-path (`Document.Заказ` → ДокументОбъект.Заказ), а путь вывода —
+    // из папки вида (`Documents/Заказ/Ext/ObjectModule.bsl`).
+
+    [Fact]
+    public void Project_Output_Path_Uses_Kind_From_ConfigPath()
+    {
+        using var p = new TempProject("""
+        { "version": 1, "modules": [
+            { "file": "Модуль.tbsl", "name": "МодульЗаказа", "kind": "object-module",
+              "config-path": "Document.Заказ" }
+        ] }
+        """);
+        p.Write("Модуль.tbsl", """
+        Функция Версия(): Строка Экспорт
+            Возврат "1.0";
+        КонецФункции
+        """);
+
+        var result = new ProjectPipeline().Run(p.ManifestPath);
+        Assert.False(result.HasErrors, string.Join("; ", result.Diagnostics));
+        var module = Assert.Single(result.Modules);
+        Assert.Equal("Documents/Заказ/Ext/ObjectModule.bsl", module.RelativePath);
+    }
+
+    [Fact]
+    public void Project_Output_Path_Uses_Russian_Kind_Segment()
+    {
+        // Первый сегмент config-path принимается и по-русски (как в 1С).
+        using var p = new TempProject("""
+        { "version": 1, "modules": [
+            { "file": "Модуль.tbsl", "name": "МодульОтчета", "kind": "object-module",
+              "config-path": "Отчет.Продажи" }
+        ] }
+        """);
+        p.Write("Модуль.tbsl", """
+        Функция Версия(): Строка Экспорт
+            Возврат "1.0";
+        КонецФункции
+        """);
+
+        var result = new ProjectPipeline().Run(p.ManifestPath);
+        Assert.False(result.HasErrors, string.Join("; ", result.Diagnostics));
+        Assert.Equal("Reports/Продажи/Ext/ObjectModule.bsl",
+            Assert.Single(result.Modules).RelativePath);
+    }
+
+    [Fact]
+    public void ThisObject_Is_Typed_As_DocumentObject_By_Kind()
+    {
+        const string source = """
+        Процедура Тест()
+            Х = ЭтотОбъект;
+        КонецПроцедуры
+        """;
+
+        var provider = new TypeInfoProvider(
+            Build(source, "МодульЗаказа"),
+            strict: true,
+            moduleKind: ModuleKind.ObjectModule,
+            objectModuleName: "Заказ",
+            objectKind: MetadataKind.ByKind("Document"));
+
+        Assert.Empty(provider.Diagnostics);
+        var platform = Assert.IsType<PlatformType>(provider.GetTypeAtPosition(2, 8));
+        Assert.Equal("ДокументОбъект.Заказ", platform.Name);
+    }
+
+    [Fact]
+    public void Project_Client_Directive_Message_Names_Metadata_Kind()
+    {
+        using var p = new TempProject("""
+        { "version": 1, "modules": [
+            { "file": "Модуль.tbsl", "name": "МодульЗаказа", "kind": "object-module",
+              "config-path": "Document.Заказ" }
+        ] }
+        """);
+        p.Write("Модуль.tbsl", """
+        &НаКлиенте
+        Процедура Клиент() КонецПроцедуры
+        """);
+
+        var result = new ProjectPipeline().Run(p.ManifestPath);
+
+        Assert.Contains(result.Diagnostics, d =>
+            d.Severity == DiagnosticSeverity.Error
+            && d.Message.Contains("недопустим в модуле объекта документа"));
     }
 }
 

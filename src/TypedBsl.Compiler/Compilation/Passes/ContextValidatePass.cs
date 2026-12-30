@@ -1,6 +1,7 @@
 ﻿using TypedBsl.Compiler.Ast;
 using TypedBsl.Compiler.Semantics;
 using TypedBsl.Compiler.Semantics.Analysis;
+using TypedBsl.Compiler.Semantics.Metadata;
 using TypedBsl.Compiler.Semantics.Query;
 
 namespace TypedBsl.Compiler.Compilation.Passes;
@@ -31,7 +32,7 @@ public sealed class ContextValidatePass : IAstPass
 
     public PassResult Run(ModuleAst module, PassContext context)
     {
-        var result = new ContextValidator(module, context.ModuleKind).Run();
+        var result = new ContextValidator(module, context.ModuleKind, ObjectKind(context, module)).Run();
         if (result.Diagnostics.Count == 0)
             return result;
         // Подавляются только диагностики с кодом правила (сейчас это
@@ -41,21 +42,39 @@ public sealed class ContextValidatePass : IAstPass
         return new PassResult(
             result.Module, LintSuppressions.Filter(result.Diagnostics, context.SourceText));
     }
+
+    /// <summary>
+    /// P-15/P-16: вид объекта метаданных — для текста диагностики («в модуле
+    /// объекта справочника», «в модуле менеджера документа»). Из манифеста
+    /// проекта (<c>ModuleInfo.MetadataObjectKind</c>). <c>null</c> — модуль не
+    /// объектный либо вид не известен.
+    /// </summary>
+    private static MetadataKind? ObjectKind(PassContext context, ModuleAst module)
+    {
+        if (!context.ModuleKind.IsMetadataObjectModule()) return null;
+        if (context.Project is null) return null;
+        if (module.ModuleName is not { Length: > 0 } name) return null;
+        return context.Project.ByName.TryGetValue(name, out var info)
+            ? info.MetadataObjectKind
+            : null;
+    }
 }
 
 internal sealed class ContextValidator
 {
     private readonly ModuleAst _module;
     private readonly ModuleKind _kind;
+    private readonly MetadataKind? _objectKind;
     private readonly Dictionary<string, MethodContext> _funcContexts
         = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<Diagnostic> _diagnostics = new();
     private MethodContext _currentContext = MethodContext.Server;
 
-    public ContextValidator(ModuleAst module, ModuleKind kind)
+    public ContextValidator(ModuleAst module, ModuleKind kind, MetadataKind? objectKind = null)
     {
         _module = module;
         _kind = kind;
+        _objectKind = objectKind;
     }
 
     public PassResult Run()
@@ -184,9 +203,17 @@ internal sealed class ContextValidator
     /// (см. главу 8 руководства, ручной диспетчер легаси-функций).
     /// </summary>
     private static string ModuleVarInCommonMessage(string name, ModuleKind kind)
-        => $"Переменная модуля '{name}' недопустима в {ModuleKindName(kind)}: " +
+        => $"Переменная модуля '{name}' недопустима в {CommonModuleKindName(kind)}: " +
            "1С не поддерживает переменные в общих модулях (общий модуль без состояния). " +
            "Храните значение в реквизите/структуре или передавайте параметром.";
+
+    /// <summary>Вид общего модуля для диагностики (только <c>server-common/client-common</c>).</summary>
+    private static string CommonModuleKindName(ModuleKind kind) => kind switch
+    {
+        ModuleKind.ServerCommon => "серверном общем модуле",
+        ModuleKind.ClientCommon => "клиентском общем модуле",
+        _ => "общем модуле",
+    };
 
     private const string AwaitOutsideAsyncMessage =
         "'Ждать' допустим только в 'Асинх' методе: добавьте 'Асинх' к объявлению " +
@@ -270,12 +297,17 @@ internal sealed class ContextValidator
         _ => "Unknown",
     };
 
-    private static string ModuleKindName(ModuleKind kind) => kind switch
+    /// <summary>
+    /// P-15/P-16: вид модуля в предложном падеже для диагностики. У модуля объекта
+    /// вид берётся из <c>config-path</c> («модуле объекта справочника»); без вида —
+    /// обработка, как в v0.8.0-beta.
+    /// </summary>
+    private string ModuleKindName(ModuleKind kind) => kind switch
     {
-        ModuleKind.ServerCommon => "серверном общем модуле",
-        ModuleKind.ClientCommon => "клиентском общем модуле",
-        ModuleKind.ObjectModule => "модуле объекта обработки",
-        _ => "модуле",
+        ModuleKind.ObjectModule => "модуле объекта "
+            + (_objectKind ?? MetadataKind.ByKind("DataProcessor")!).Genitive,
+        ModuleKind.ManagerModule => "модуле менеджера " + (_objectKind?.Genitive ?? "1С"),
+        _ => CommonModuleKindName(kind),
     };
 
     private void Error(SourceSpan span, string message, string? code = null)

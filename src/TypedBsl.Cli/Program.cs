@@ -439,6 +439,9 @@ static void PrintHelp()
     Console.WriteLine($"  --module-type <t>     {ModuleKindExtensions.ValidKindNames}");
     Console.WriteLine("                        (по умолчанию: server). Только режим одного файла.");
     Console.WriteLine("                        В режиме проекта kind берётся из манифеста/control comment.");
+    Console.WriteLine("                        object-module/manager-module — модули объекта и менеджера 1С");
+    Console.WriteLine("                        (вид и имя — из config-path манифеста: Document.Заказ).");
+
     Console.WriteLine("  --no-directives       Не выводить &НаКлиенте/&НаСервере (только один файл)");
     Console.WriteLine("  --strict              Считать несовпадение типов ошибкой (по умолчанию: предупреждение)");
     Console.WriteLine("  --lint                Включить проверки корректности (42 правила: функция без типа");

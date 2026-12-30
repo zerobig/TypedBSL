@@ -196,8 +196,8 @@ TypeScript, значение с таким типом типизация не п
 OneScript: раннер `typedbsl test` (`Тесты.tbsl`) держит в переменных модуля реестр
 кейсов и отбор прогона, поэтому в его шапке стоит
 `// typedbsl-lint-disable module-var-in-common-module`. В модулях форм (`server`,
-`client`, `form`) и в модуле объекта обработки (`object-module`) переменные модуля
-разрешены — как и на платформе.
+`client`, `form`), в модуле объекта (`object-module`) и в модуле менеджера
+(`manager-module`) переменные модуля разрешены — как и на платформе.
 
 Правила 37–40 (`SemanticAnalyzer.LintReliability.cs`, P4-14j) — надёжность,
 `Warning`:

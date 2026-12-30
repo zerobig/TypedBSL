@@ -682,25 +682,42 @@ public sealed partial class SemanticAnalyzer
     };
 
     /// <summary>
-    /// Префиксы платформенных типов-объектов, у которых бывает модуль объекта
-    /// (<c>ОбработкаОбъект</c> — вид <c>DataProcessor</c>). Из таблицы видов
-    /// (<see cref="MetadataKind.All"/>), чтобы не хардкодить имя в анализаторе.
+    /// P-1/P-15/P-16: префиксы платформенных типов, у которых бывает свой модуль
+    /// в проекте: объекты (<c>ОбработкаОбъект</c>, <c>ДокументОбъект</c>,
+    /// <c>СправочникОбъект</c>, ... — модуль <c>object-module</c>) и менеджеры
+    /// (<c>СправочникМенеджер</c>, <c>ДокументМенеджер</c>, ... — модуль
+    /// <c>manager-module</c>). Из таблицы видов (<see cref="MetadataKind.All"/>),
+    /// чтобы не хардкодить имена в анализаторе.
     /// </summary>
-    private static readonly HashSet<string> _objectTypePrefixes = new(
-        MetadataKind.All.Where(k => k.Kind == "DataProcessor").Select(k => k.Prefix + "Объект"),
-        StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, ModuleKind> _moduleTypePrefixes =
+        BuildModuleTypePrefixes();
+
+    private static Dictionary<string, ModuleKind> BuildModuleTypePrefixes()
+    {
+        var map = new Dictionary<string, ModuleKind>(StringComparer.OrdinalIgnoreCase);
+        foreach (var kind in MetadataKind.All)
+        {
+            if (kind.ObjectTypePrefix is { } objectPrefix)
+                map[objectPrefix] = ModuleKind.ObjectModule;
+            if (kind.ManagerTypePrefix is { } managerPrefix)
+                map[managerPrefix] = ModuleKind.ManagerModule;
+        }
+        return map;
+    }
 
     /// <summary>
-    /// Кэш «объект 1С + методы его модуля» (<c>ОбработкаОбъект.X</c>).
-    /// <c>null</c> — модуля объекта у этого объекта нет (поиск запомнен).
+    /// Кэш «объект 1С + методы его модуля» (<c>ОбработкаОбъект.X</c>,
+    /// <c>СправочникМенеджер.X</c>). <c>null</c> — модуля у этого типа нет
+    /// (поиск запомнен).
     /// </summary>
     private readonly Dictionary<string, PlatformType?> _objectModuleTypes =
         new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// P2-12: обогащает wildcard-RecordType (СправочникСсылка.X и т.п.)
-    /// реквизитами из metadata, а объект 1С (<c>ОбработкаОбъект.X</c>) — ещё и
-    /// методами его модуля объекта (<see cref="AddObjectModuleMethods"/>).
+    /// реквизитами из metadata, а объект/менеджер 1С (<c>ОбработкаОбъект.X</c>,
+    /// <c>СправочникМенеджер.X</c>) — ещё и методами его модуля
+    /// (<see cref="AddMetadataModuleMethods"/>).
     /// <c>null</c> metadata / не платформенный RecordType → возвращает как есть.
     /// </summary>
     private Type EnrichWithMetadata(Type wildcard)
@@ -710,7 +727,7 @@ public sealed partial class SemanticAnalyzer
         if (metadata is not null)
         {
             if (wildcard is PlatformType pt)
-                return AddObjectModuleMethods(metadata.Enrich(pt.Name, pt) ?? wildcard);
+                return AddMetadataModuleMethods(metadata.Enrich(pt.Name, pt) ?? wildcard);
 
             if (wildcard is NamedType nt)
             {
@@ -718,31 +735,33 @@ public sealed partial class SemanticAnalyzer
                     nt.QualifiedName,
                     Array.Empty<RecordField>(),
                     new Dictionary<string, FunctionType>(StringComparer.OrdinalIgnoreCase));
-                return AddObjectModuleMethods(metadata.Enrich(nt.QualifiedName, stub) ?? wildcard);
+                return AddMetadataModuleMethods(metadata.Enrich(nt.QualifiedName, stub) ?? wildcard);
             }
         }
 
-        return AddObjectModuleMethods(wildcard);
+        return AddMetadataModuleMethods(wildcard);
     }
 
     /// <summary>
-    /// P-1/P2-12: методы объекта 1С, объявленные в модуле объекта проекта
-    /// (<c>kind: object-module</c>, <c>Экспорт</c>). В XML-выгрузке их нет —
-    /// без слияния после обогащения метаданными (<c>HasUnknownFields = false</c>)
-    /// любой вызов своего метода даёт ложную ошибку «Платформенный тип … не имеет
-    /// метода»: и в самом модуле (<c>ЭтотОбъект.Инициализировать()</c>), и извне
-    /// (<c>Обработки.X.Создать().Инициализировать()</c>). Сигнатура — из
+    /// P-1/P2-12/P-15/P-16: методы объекта или менеджера 1С, объявленные в модуле
+    /// проекта (<c>kind: object-module</c> / <c>manager-module</c>, <c>Экспорт</c>).
+    /// В XML-выгрузке их нет — без слияния после обогащения метаданными
+    /// (<c>HasUnknownFields = false</c>) любой вызов своего метода даёт ложную
+    /// ошибку «Платформенный тип … не имеет метода»: и в самом модуле
+    /// (<c>ЭтотОбъект.Инициализировать()</c>, <c>МойМетод()</c>), и извне
+    /// (<c>Обработки.X.Создать().Инициализировать()</c>,
+    /// <c>Справочники.X.МойМетод()</c>). Сигнатура — из
     /// <see cref="ProjectSymbolTable"/> (аннотации параметров модуля);
     /// одноимённые платформенные методы приоритетнее, реквизиты не трогаются.
     /// </summary>
-    private Type AddObjectModuleMethods(Type type)
+    private Type AddMetadataModuleMethods(Type type)
     {
         if (type is not PlatformType pt || _projectContext is null) return type;
-        if (!IsObjectTypeName(pt.Name)) return type;
+        if (!IsMetadataModuleTypeName(pt.Name)) return type;
 
         if (_objectModuleTypes.TryGetValue(pt.Name, out var cached)) return cached ?? type;
 
-        var module = FindObjectModuleOf(pt);
+        var module = FindModuleOfType(pt);
         var exported = module is null
             ? null
             : _projectContext.Symbols?.ExportedSymbols(module.Name);
@@ -781,33 +800,52 @@ public sealed partial class SemanticAnalyzer
         return result ?? type;
     }
 
-    /// <summary>P-1: <c>ОбработкаОбъект.X</c> — платформенный тип объекта 1С, у которого бывает модуль объекта?</summary>
-    private static bool IsObjectTypeName(string typeName)
+    /// <summary>
+    /// P-1/P-15/P-16: <c>ОбработкаОбъект.X</c>, <c>СправочникОбъект.X</c>,
+    /// <c>СправочникМенеджер.X</c> — платформенный тип, у которого бывает свой
+    /// модуль в проекте (модуль объекта или менеджера)?
+    /// </summary>
+    private static bool IsMetadataModuleTypeName(string typeName)
+        => KindOfMetadataModuleType(typeName) is not null;
+
+    /// <summary>
+    /// Вид модуля, которому принадлежит платформенный тип
+    /// (<c>ДокументОбъект.X</c> → <c>object-module</c>,
+    /// <c>СправочникМенеджер.X</c> → <c>manager-module</c>).
+    /// <c>null</c> — у типа своего модуля не бывает.
+    /// </summary>
+    private static ModuleKind? KindOfMetadataModuleType(string typeName)
     {
         var dot = typeName.IndexOf('.');
-        return dot > 0 && _objectTypePrefixes.Contains(typeName[..dot]);
+        return dot > 0 && _moduleTypePrefixes.TryGetValue(typeName[..dot], out var kind)
+            ? kind
+            : null;
     }
 
     /// <summary>
-    /// P-1: модуль объекта проекта для платформенного типа объекта
-    /// (<c>ОбработкаОбъект.X</c> → модуль <c>kind: object-module</c> с именем
-    /// объекта <c>X</c>). <c>null</c> — тип не объект 1С или модуля объекта в
-    /// проекте нет. Общий для слияния методов (<see cref="AddObjectModuleMethods"/>)
-    /// и навигации (F12 в модуль объекта — <c>NavigationIndexBuilder</c>).
+    /// P-1/P-15/P-16: модуль проекта для платформенного типа объекта или менеджера
+    /// (<c>ДокументОбъект.X</c> → модуль <c>kind: object-module</c> с
+    /// <c>config-path: Document.X</c>; <c>СправочникМенеджер.X</c> → модуль
+    /// <c>kind: manager-module</c>). <c>null</c> — тип не объектный/менеджерский
+    /// или такого модуля в проекте нет. Общий для слияния методов
+    /// (<see cref="AddMetadataModuleMethods"/>) и навигации (F12 в модуль —
+    /// <c>NavigationIndexBuilder</c>).
     /// </summary>
-    internal ModuleInfo? FindObjectModuleOf(PlatformType type)
+    internal ModuleInfo? FindModuleOfType(PlatformType type)
     {
-        if (_projectContext is null || !IsObjectTypeName(type.Name)) return null;
-        var entityName = type.Name[(type.Name.IndexOf('.') + 1)..];
+        if (_projectContext is null) return null;
+        if (KindOfMetadataModuleType(type.Name) is not { } moduleKind) return null;
+
+        var expected = type.Name;
         return _projectContext.Modules.FirstOrDefault(m =>
-            m.Kind == ModuleKind.ObjectModule
-            && string.Equals(m.ObjectName, entityName, StringComparison.OrdinalIgnoreCase));
+            m.Kind == moduleKind
+            && string.Equals(m.ObjectTypeName, expected, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>
-    /// <see cref="PlatformMethod"/> для экспортного метода модуля объекта: имена
-    /// и значения по умолчанию — из AST объявления, типы — из символа
-    /// (<see cref="FunctionType"/>), чтобы completion/hover/signature help
+    /// <see cref="PlatformMethod"/> для экспортного метода модуля объекта или
+    /// менеджера: имена и значения по умолчанию — из AST объявления, типы — из
+    /// символа (<see cref="FunctionType"/>), чтобы completion/hover/signature help
     /// показывали <c>Инициализировать(ТипСхемы: Строка, ...)</c>.
     /// </summary>
     private static PlatformMethod BuildModuleMethodInfo(FuncDeclAst decl, FunctionType fn)

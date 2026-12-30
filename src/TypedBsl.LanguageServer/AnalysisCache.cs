@@ -3,6 +3,7 @@ using TypedBsl.Compiler.Ast;
 using TypedBsl.Compiler.Compilation;
 using TypedBsl.Compiler.Compilation.Project;
 using TypedBsl.Compiler.Semantics;
+using TypedBsl.Compiler.Semantics.Metadata;
 using TypedBsl.Compiler.Semantics.Query;
 using TypedBsl.Compiler.Semantics.Types;
 using TypedBsl.Compiler.Semantics.Analysis;
@@ -88,7 +89,8 @@ public sealed class AnalysisCache
             // Линтер в этом прогоне выключен, на диагностики не влияет.
             sourceText: doc.Source,
             moduleKind: module?.Kind ?? ModuleKind.Server,
-            objectModuleName: ObjectModuleName(module));
+            objectModuleName: ObjectModuleName(module),
+            objectKind: ObjectKind(module));
     }
 
     /// <summary>
@@ -138,7 +140,8 @@ public sealed class AnalysisCache
             objectModuleName: ObjectModuleName(module),
             // Внешняя декларация (.d.tbsl): тел нет, поэтому правила про тела
             // не считаются и в редакторе — как в CLI (PassContext.DeclarationsOnly).
-            declarationsOnly: module?.External ?? false);
+            declarationsOnly: module?.External ?? false,
+            objectKind: ObjectKind(module));
         var diagnostics = LintSuppressions.Filter(
             provider.Diagnostics.Where(d => LintRuleCodes.IsKnown(d.Code)).ToList(),
             doc.Source);
@@ -183,11 +186,19 @@ public sealed class AnalysisCache
     }
 
     /// <summary>
-    /// P-1: имя объекта 1С для модуля объекта обработки — чтобы редактор (hover,
+    /// P-1: имя объекта 1С для модуля объекта — чтобы редактор (hover,
     /// диагностики) типизировал неявный <c>ЭтотОбъект</c> так же, как компиляция.
     /// </summary>
     private static string? ObjectModuleName(ModuleInfo? module)
         => module is { Kind: ModuleKind.ObjectModule } ? module.ObjectName : null;
+
+    /// <summary>
+    /// P-15/P-16: вид объекта метаданных 1С (справочник, документ, ...) — чтобы
+    /// редактор типизировал <c>ЭтотОбъект</c> и подсказывал события так же, как
+    /// компиляция (<c>ДокументОбъект.X</c>, события <c>СправочникМенеджер</c>).
+    /// </summary>
+    private static MetadataKind? ObjectKind(ModuleInfo? module)
+        => module?.MetadataObjectKind;
 
     public void Invalidate(Uri uri)
     {

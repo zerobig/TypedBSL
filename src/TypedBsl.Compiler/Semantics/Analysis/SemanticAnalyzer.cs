@@ -3,6 +3,7 @@ using TypedBsl.Compiler.Ast;
 using TypedBsl.Compiler.Codegen;
 using TypedBsl.Compiler.Compilation;
 using TypedBsl.Compiler.Compilation.Project;
+using TypedBsl.Compiler.Semantics.Metadata;
 using TypedBsl.Compiler.Semantics.Platform;
 using TypedBsl.Compiler.Semantics.Query;
 using static TypedBsl.Compiler.Semantics.Types.TypeCompat;
@@ -205,10 +206,13 @@ public sealed partial class SemanticAnalyzer
         "Ключи", "Значения", "Очистить",
     };
 
-    // P-1: вид модуля (неявные объявления: `ЭтотОбъект` в модуле объекта
-    // обработки) и имя объекта 1С для этого вида (ModuleInfo.ObjectName).
+    // P-1/P-15: вид модуля (неявные объявления: `ЭтотОбъект` в модуле объекта),
+    // имя объекта 1С для этого вида (ModuleInfo.ObjectName) и вид объекта
+    // метаданных (ModuleInfo.MetadataObjectKind) — от него зависит тип `ЭтотОбъект`:
+    // `ДокументОбъект.X`, `СправочникОбъект.X`, по умолчанию `ОбработкаОбъект.X`.
     private readonly ModuleKind _moduleKind;
     private readonly string? _objectModuleName;
+    private readonly MetadataKind? _objectKind;
 
     /// <summary>
     /// Модуль — только объявления (<c>.d.tbsl</c>): тел у методов нет по
@@ -225,7 +229,8 @@ public sealed partial class SemanticAnalyzer
         bool lint = false,
         ModuleKind moduleKind = ModuleKind.Server,
         string? objectModuleName = null,
-        bool declarationsOnly = false)
+        bool declarationsOnly = false,
+        MetadataKind? objectKind = null)
     {
         _strict = strict;
         _projectContext = projectContext;
@@ -234,6 +239,7 @@ public sealed partial class SemanticAnalyzer
         _moduleKind = moduleKind;
         _objectModuleName = objectModuleName;
         _declarationsOnly = declarationsOnly;
+        _objectKind = objectKind;
     }
 
     public IReadOnlyList<Diagnostic> Analyze(ModuleAst module)
@@ -399,12 +405,17 @@ public sealed partial class SemanticAnalyzer
         = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// P-1: в модуле объекта обработки 1С доступна неявная переменная
-    /// <c>ЭтотОбъект</c> с типом <c>ОбработкаОбъект.&lt;Имя&gt;</c>. Объявляется
+    /// P-1/P-15: в модуле объекта 1С доступна неявная переменная <c>ЭтотОбъект</c>
+    /// с типом <c>&lt;Вид&gt;Объект.&lt;Имя&gt;</c> (<c>ОбработкаОбъект.X</c>,
+    /// <c>ДокументОбъект.X</c>, <c>СправочникОбъект.X</c> — вид из
+    /// <c>config-path</c>, см. <c>ModuleInfo.MetadataObjectKind</c>). Объявляется
     /// до fixpoint'а вывода типов возврата — иначе <c>Возврат ЭтотОбъект</c> и
     /// <c>ЭтотОбъект.Метаданные()</c> в экспортных функциях без аннотации дали бы
     /// Unknown. Пользовательские реквизиты и методы модуля — через
     /// <c>HasUnknownFields</c> специализированного типа: без ложных диагностик.
+    ///
+    /// В модуле менеджера (<see cref="ModuleKind.ManagerModule"/>) неявной
+    /// переменной нет: в 1С модуль менеджера <c>ЭтотОбъект</c> не объявляет.
     /// </summary>
     private void DeclareObjectModuleThis(ModuleAst module)
     {
@@ -415,7 +426,8 @@ public sealed partial class SemanticAnalyzer
             : _objectModuleName;
         if (string.IsNullOrEmpty(objectName)) return;
 
-        var resolved = PlatformTypeFactory.ResolveDataProcessorObject(objectName);
+        var kind = _objectKind ?? MetadataKind.ByKind("DataProcessor")!;
+        var resolved = PlatformTypeFactory.ResolveObjectType(kind, objectName);
         // Обогащение — как при доступе к членам (`TypeOf`): иначе у переменной
         // «сырой» тип без реквизитов из метаданных и без методов модуля объекта,
         // и `ЭтотОбъект.Метод(` не получает signature help/дополнения.

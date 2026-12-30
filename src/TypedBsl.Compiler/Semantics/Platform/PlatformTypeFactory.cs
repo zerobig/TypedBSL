@@ -53,23 +53,48 @@ public static class PlatformTypeFactory
     }
 
     /// <summary>
-    /// P-1: <c>ОбработкаОбъект.X</c> — объект обработки, тип неявной переменной
-    /// <c>ЭтотОбъект</c> в модуле объекта. Методы и реквизиты — из
-    /// platform-types.json (плейсхолдер <c>&lt;Имя обработки&gt;</c>);
-    /// пользовательские реквизиты/табличные части — через <c>HasUnknownFields</c>.
+    /// P-1/P-15: <c>&lt;Вид&gt;Объект.X</c> — объект 1С, тип неявной переменной
+    /// <c>ЭтотОбъект</c> в модуле объекта (<c>ДокументОбъект.Заказ</c>,
+    /// <c>СправочникОбъект.Товары</c>). Методы и реквизиты — из platform-types.json
+    /// (плейсхолдер вида); пользовательские реквизиты/табличные части — через
+    /// <c>HasUnknownFields</c>.
     ///
-    /// Отдельного билдера нет: префикс типа-объекта берётся из таблицы видов
-    /// (<see cref="MetadataKind"/>, вид <c>DataProcessor</c>), а специализация —
-    /// общая через <see cref="ResolvePlatformType"/>.
+    /// <c>null</c> — у вида нет семейства <c>Объект</c> (перечисление) либо имя
+    /// не годится в имя типа.
+    /// </summary>
+    public static PlatformType? ResolveObjectType(MetadataKind kind, string entityName)
+    {
+        if (!IsEntityName(entityName)) return null;
+        if (kind.ObjectTypePrefix is not { } prefix) return null;
+        return ResolvePlatformType($"{prefix}.{entityName}");
+    }
+
+    /// <summary>
+    /// P-16: <c>&lt;Вид&gt;Менеджер.X</c> — менеджер 1С, тип, в который вливаются
+    /// <c>Экспорт</c>-методы модуля менеджера (<c>СправочникМенеджер.Товары</c>).
+    /// Тот же тип, что у <c>Справочники.Товары</c>, — поэтому вызов
+    /// <c>Справочники.Товары.МойМетод()</c> типизируется без модуля объекта.
+    ///
+    /// <c>null</c> — у вида нет менеджера либо имя не годится в имя типа.
+    /// </summary>
+    public static PlatformType? ResolveManagerType(MetadataKind kind, string entityName)
+    {
+        if (!IsEntityName(entityName)) return null;
+        if (kind.ManagerTypePrefix is not { } prefix) return null;
+        return ResolvePlatformType($"{prefix}.{entityName}");
+    }
+
+    /// <summary>
+    /// P-1 (обратная совместимость v0.8.0-beta): <c>ОбработкаОбъект.X</c>.
+    /// Синоним <c>ResolveObjectType(MetadataKind.ByKind("DataProcessor")!, ...)</c>.
     /// </summary>
     public static PlatformType? ResolveDataProcessorObject(string entityName)
-    {
-        if (string.IsNullOrEmpty(entityName)) return null;
-        if (!char.IsLetter(entityName[0]) && entityName[0] != '_') return null;
-        var objectPrefix = MetadataKind.ByKind("DataProcessor")!
-            .TypePrefixes.First(p => p.EndsWith("Объект", StringComparison.Ordinal));
-        return ResolvePlatformType($"{objectPrefix}.{entityName}");
-    }
+        => ResolveObjectType(MetadataKind.ByKind("DataProcessor")!, entityName);
+
+    /// <summary>Годится ли имя сущности в имя платформенного типа (<c>СправочникСсылка.X</c>).</summary>
+    private static bool IsEntityName(string entityName)
+        => !string.IsNullOrEmpty(entityName)
+            && (char.IsLetter(entityName[0]) || entityName[0] == '_');
 
     /// <summary>
     /// <c>"СправочникСсылка.X"</c> → <c>PlatformType</c>. <c>null</c> — не

@@ -141,19 +141,32 @@ public sealed class ProjectPipeline
     }
 
     /// <summary>
-    /// P-1: путь вывода модуля в <c>--out-dir</c>. Обычные модули — как исходник
-    /// (<c>.tbsl</c> → <c>.bsl</c>), а модуль объекта обработки — в раскладке
-    /// выгрузки конфигурации 1С: <c>DataProcessors/&lt;Имя&gt;/Ext/ObjectModule.bsl</c>
-    /// (имя объекта — <see cref="ModuleInfo.ObjectName"/>). Модуль пакета — плоско
-    /// в корне вывода (<c>Zod.bsl</c>): в конфигурации 1С он живёт по имени, а не
-    /// в дереве пакета.
+    /// P-1/P-15/P-16: путь вывода модуля в <c>--out-dir</c>. Обычные модули — как
+    /// исходник (<c>.tbsl</c> → <c>.bsl</c>), а модуль объекта или менеджера — в
+    /// раскладке выгрузки конфигурации 1С:
+    /// <c>&lt;Каталог вида&gt;/&lt;Имя&gt;/Ext/ObjectModule.bsl</c> (обработка → тот
+    /// же <c>DataProcessors/…</c>, что и в v0.8.0-beta; вид — из <c>config-path</c>,
+    /// см. <see cref="ModuleInfo.MetadataObjectKind"/>) или
+    /// <c>&lt;Каталог вида&gt;/&lt;Имя&gt;/Ext/ManagerModule.bsl</c>. Модуль пакета —
+    /// плоско в корне вывода (<c>Zod.bsl</c>): в конфигурации 1С он живёт по имени,
+    /// а не в дереве пакета.
     /// </summary>
     private static string RelativeOutputPath(ModuleInfo module, string relSource)
-        => module.Kind == ModuleKind.ObjectModule
-            ? $"DataProcessors/{module.ObjectName}/Ext/ObjectModule.bsl"
-            : module.Package is not null
-                ? module.Name + ".bsl"
-                : Path.ChangeExtension(relSource, ".bsl");
+    {
+        if (module.Kind.IsMetadataObjectModule())
+        {
+            var folder = module.MetadataObjectKind?.Folder;
+            var fileName = module.Kind == ModuleKind.ObjectModule
+                ? "ObjectModule.bsl"
+                : "ManagerModule.bsl";
+            if (folder is not null)
+                return $"{folder}/{module.ObjectName}/Ext/{fileName}";
+        }
+
+        return module.Package is not null
+            ? module.Name + ".bsl"
+            : Path.ChangeExtension(relSource, ".bsl");
+    }
 
     // ───────────── per-module ─────────────
 

@@ -638,7 +638,11 @@ public sealed partial class SemanticAnalyzer
             && PlatformTypeFactory.IsManagerRoot(rootName))
         {
             var manager = PlatformTypeFactory.ResolveManager(rootName, m.Member);
-            if (manager is not null) return manager;
+            // P-16: `<Вид>Менеджер.X` — тип, в который вливаются экспортные методы
+            // модуля менеджера (`AddMetadataModuleMethods`). Без обогащения
+            // `Справочники.X.|` (completion/signature help) не видел своих методов:
+            // в позиции вызова их добавлял `TypeOfCall`, а в member access — нет.
+            if (manager is not null) return EnrichWithMetadata(manager);
         }
 
         // Системные перечисления: `ДопустимыйЗнак.Неотрицательный`. Имя

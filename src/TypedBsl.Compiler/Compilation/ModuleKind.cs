@@ -15,10 +15,17 @@ namespace TypedBsl.Compiler.Compilation;
 /// модули: директивы не эмитятся (платформа их не принимает), валидируется
 /// единственный разрешённый контекст.
 ///
-/// <see cref="ObjectModule"/> (P-1) — модуль объекта обработки
+/// <see cref="ObjectModule"/> (P-1) — модуль объекта 1С
 /// (<c>DataProcessors/&lt;Имя&gt;/Ext/ObjectModule.bsl</c>): директивы не
 /// эмитятся, разрешён только серверный контекст, доступна неявная переменная
-/// <c>ЭтотОбъект</c> типа <c>ОбработкаОбъект.&lt;Имя&gt;</c>.
+/// <c>ЭтотОбъект</c> типа <c>&lt;Вид&gt;Объект.&lt;Имя&gt;</c>. Вид объекта —
+/// из <c>config-path</c> (<c>Document.Заказ</c> → <c>ДокументОбъект.Заказ</c>),
+/// без него — обработка (обратная совместимость с v0.8.0-beta).
+///
+/// <see cref="ManagerModule"/> (P-16) — модуль менеджера 1С
+/// (<c>Catalogs/&lt;Имя&gt;/Ext/ManagerModule.bsl</c>): те же правила контекста,
+/// но неявной переменной <c>ЭтотОбъект</c> нет (в 1С модуль менеджера её не
+/// объявляет — у типа <c>&lt;Вид&gt;Менеджер.&lt;Имя&gt;</c> такого свойства нет).
 /// </summary>
 public enum ModuleKind
 {
@@ -35,16 +42,25 @@ public enum ModuleKind
     ClientCommon,
 
     /// <summary>
-    /// Модуль объекта обработки (P-1). Директивы не эмитятся, разрешён только
+    /// Модуль объекта 1С (P-1/P-15). Директивы не эмитятся, разрешён только
     /// Server; доступна неявная переменная <c>ЭтотОбъект</c>.
     /// </summary>
     ObjectModule,
+
+    /// <summary>
+    /// Модуль менеджера 1С (P-16). Директивы не эмитятся, разрешён только Server;
+    /// неявного <c>ЭтотОбъект</c> нет, а <c>Экспорт</c>-методы вливаются в тип
+    /// <c>&lt;Вид&gt;Менеджер.&lt;Имя&gt;</c> (как методы модуля объекта — в
+    /// <c>&lt;Вид&gt;Объект.&lt;Имя&gt;</c>).
+    /// </summary>
+    ManagerModule,
 }
 
 public static class ModuleKindExtensions
 {
     /// <summary>Принимаемые значения kind (CLI / manifest / control comment).</summary>
-    public const string ValidKindNames = "server|client|server-common|client-common|object-module|form";
+    public const string ValidKindNames =
+        "server|client|server-common|client-common|object-module|manager-module|form";
 
     /// <summary>
     /// Парсит значение kind из CLI-флага, манифеста или control comment.
@@ -60,6 +76,7 @@ public static class ModuleKindExtensions
             "server-common" => ModuleKind.ServerCommon,
             "client-common" => ModuleKind.ClientCommon,
             "object-module" => ModuleKind.ObjectModule,
+            "manager-module" => ModuleKind.ManagerModule,
             _ => (ModuleKind)(-1),
         };
         return kind is not (ModuleKind)(-1);
@@ -75,8 +92,17 @@ public static class ModuleKindExtensions
         ModuleKind.ServerCommon => "server-common",
         ModuleKind.ClientCommon => "client-common",
         ModuleKind.ObjectModule => "object-module",
+        ModuleKind.ManagerModule => "manager-module",
         _ => "server",
     };
+
+    /// <summary>
+    /// Модуль объекта метаданных 1С (<c>object-module</c>, <c>manager-module</c>):
+    /// вид объекта и его имя берутся из <c>config-path</c> манифеста, а сам модуль
+    /// ложится в раскладку выгрузки конфигурации.
+    /// </summary>
+    public static bool IsMetadataObjectModule(this ModuleKind kind)
+        => kind is ModuleKind.ObjectModule or ModuleKind.ManagerModule;
 
     public static MethodContext DefaultContext(this ModuleKind kind) => kind switch
     {
@@ -89,19 +115,21 @@ public static class ModuleKindExtensions
     {
         ModuleKind.ServerCommon or ModuleKind.ClientCommon => false,
         ModuleKind.ObjectModule => false,
+        ModuleKind.ManagerModule => false,
         _ => true,
     };
 
     /// <summary>
     /// Проверка, разрешён ли контекст в этом типе модуля. Server/Client (legacy) —
-    /// все разрешены. Общие модули — только свой единственный, модуль объекта
-    /// обработки — только Server (контекст формы в нём отсутствует).
+    /// все разрешены. Общие модули — только свой единственный, модули объекта и
+    /// менеджера — только Server (контекст формы в них отсутствует).
     /// </summary>
     public static bool IsContextAllowed(this ModuleKind kind, MethodContext ctx) => kind switch
     {
         ModuleKind.ServerCommon => ctx == MethodContext.Server,
         ModuleKind.ClientCommon => ctx == MethodContext.Client,
         ModuleKind.ObjectModule => ctx == MethodContext.Server,
+        ModuleKind.ManagerModule => ctx == MethodContext.Server,
         _ => true,
     };
 }

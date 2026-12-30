@@ -240,7 +240,33 @@ public sealed class LoadProjectPass : IProjectPass
             kind = cc.ModuleKind ?? ModuleKind.Server;
         }
 
+        ValidateMetadataObjectKind(kind, entry, displayFile, diagnostics);
+
         return (name, kind, sourceText, ast with { ModuleName = name });
+    }
+
+    /// <summary>
+    /// P-16: модуль менеджера без вида объекта. Вид берётся из первого сегмента
+    /// <c>config-path</c>/<c>target</c> (<c>Catalog.Товары</c> → справочник);
+    /// без него неясно, в какой тип менеджера вливать экспортные методы.
+    /// Только предупреждение: модуль компилируется как серверный, но методы
+    /// не будут видны как <c>Справочники.Товары.МойМетод()</c>.
+    /// Модули, переданные текстом (single-file <c>--module-type</c>), не
+    /// проверяются: пути конфигурации у них нет по определению.
+    /// </summary>
+    private static void ValidateMetadataObjectKind(
+        ModuleKind kind, ModuleEntry entry, string displayFile, List<Diagnostic> diagnostics)
+    {
+        if (kind != ModuleKind.ManagerModule) return;
+        if (ModuleInfo.MetadataObjectKindOf(kind, entry.ConfigPath, entry.Target) is not null) return;
+
+        diagnostics.Add(new Diagnostic(
+            SourceSpan.None,
+            $"Модуль менеджера '{displayFile}': вид объекта не распознан. " +
+            "Укажите 'config-path' вида '<Вид>.<Имя>' (например, 'Catalog.Товары') — " +
+            "иначе экспортные методы не попадут в '<Вид>Менеджер.<Имя>' и не будут " +
+            "видны из других модулей.",
+            DiagnosticSeverity.Warning));
     }
 
     /// <summary>

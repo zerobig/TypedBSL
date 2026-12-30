@@ -2,6 +2,7 @@
 using TypedBsl.Compiler.Compilation.Project;
 using TypedBsl.Compiler.Semantics;
 using TypedBsl.Compiler.Semantics.Analysis;
+using TypedBsl.Compiler.Semantics.Metadata;
 
 namespace TypedBsl.Compiler.Compilation.Passes;
 
@@ -32,10 +33,12 @@ public sealed class SemanticAnalyzePass : IAstPass
     public PassResult Run(ModuleAst module, PassContext context)
     {
         var project = _project ?? context.Project;
-        // P-1: вид модуля нужен семантике для неявных объявлений (`ЭтотОбъект`
-        // в модуле объекта обработки); имя объекта 1С — из манифеста
-        // (ModuleInfo.ObjectName), а в single-file-режиме — из имени модуля.
+        // P-1/P-15/P-16: вид модуля нужен семантике для неявных объявлений
+        // (`ЭтотОбъект` в модуле объекта); вид объекта метаданных и имя объекта
+        // 1С — из манифеста (ModuleInfo.MetadataObjectKind / ObjectName),
+        // а в single-file-режиме — из имени модуля и вида по умолчанию.
         var objectName = ObjectModuleObjectName(project, context, module);
+        var objectKind = ObjectModuleObjectKind(project, context, module);
         var analyzer = new SemanticAnalyzer(
             strict: context.IsStrict,
             projectContext: project,
@@ -43,7 +46,8 @@ public sealed class SemanticAnalyzePass : IAstPass
             lint: _lint,
             moduleKind: context.ModuleKind,
             objectModuleName: objectName,
-            declarationsOnly: context.DeclarationsOnly);
+            declarationsOnly: context.DeclarationsOnly,
+            objectKind: objectKind);
         // P4-14d: подавление lint-правил управляющими комментариями
         // (`// typedbsl-lint-disable-next-line self-assign` и т.п.). Нужен
         // исходник — есть только в PassContext; без него фильтр — no-op.
@@ -69,10 +73,10 @@ public sealed class SemanticAnalyzePass : IAstPass
     }
 
     /// <summary>
-    /// P-1: имя объекта 1С для модуля объекта обработки — <c>config-path</c>/
-    /// <c>target</c> из манифеста (<c>DataProcessor.Зод</c> → <c>Зод</c>), а без
-    /// манифеста (single-file-режим) — имя модуля. <c>null</c> — модуль не
-    /// объектный: неявных объявлений нет.
+    /// P-1/P-15/P-16: имя объекта 1С для модуля объекта — <c>config-path</c>/
+    /// <c>target</c> из манифеста (<c>DataProcessor.Зод</c> → <c>Зод</c>,
+    /// <c>Document.Заказ</c> → <c>Заказ</c>), а без манифеста (single-file-режим) —
+    /// имя модуля. <c>null</c> — модуль не объектный: неявных объявлений нет.
     /// </summary>
     private static string? ObjectModuleObjectName(
         ProjectContext? project, PassContext context, ModuleAst module)
@@ -85,5 +89,25 @@ public sealed class SemanticAnalyzePass : IAstPass
             return info.ObjectName;
 
         return module.ModuleName;
+    }
+
+    /// <summary>
+    /// P-15/P-16: вид объекта метаданных 1С для модуля объекта или менеджера —
+    /// из <c>config-path</c> манифеста (<c>Document.Заказ</c> → вид
+    /// <c>Document</c>). <c>null</c> — модуль не объектный либо вид не известен
+    /// (у модуля объекта тогда считается обработка — как в v0.8.0-beta).
+    /// </summary>
+    private static MetadataKind? ObjectModuleObjectKind(
+        ProjectContext? project, PassContext context, ModuleAst module)
+    {
+        if (context.ModuleKind is not (ModuleKind.ObjectModule or ModuleKind.ManagerModule))
+            return null;
+
+        if (project is not null
+            && module.ModuleName is { Length: > 0 } name
+            && project.ByName.TryGetValue(name, out var info))
+            return info.MetadataObjectKind;
+
+        return null;
     }
 }

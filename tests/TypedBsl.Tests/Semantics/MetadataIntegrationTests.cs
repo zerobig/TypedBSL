@@ -882,4 +882,78 @@ public class MetadataIntegrationTests
     """, withMetadata: true);
         Assert.Contains(diags, d => d.Severity == DiagnosticSeverity.Error);
     }
+
+    // ───────────── P2-14a: `ОпределяемыйТип` в реквизитах метаданных ─────────────
+
+    // Реквизит метаданных с определяемым типом: `<v8:Type>cfg:DefinedType.X</v8:Type>`
+    // вместо конкретного типа. Справочник «Файлы» + DefinedTypes/ПрисоединенныйФайл.xml
+    // (подтипы Строка и Число) — свой минимальный проект, чтобы не менять общие
+    // фикстуры.
+    private const string CatalogWithDefinedTypeXml = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses"
+                        xmlns:v8="http://v8.1c.ru/8.1/data/core" version="2.18">
+            <Catalog uuid="12121212-1111-1111-1111-111111111111">
+                <Properties><Name>Файлы</Name></Properties>
+                <ChildObjects>
+                    <Attribute uuid="12121212-2222-2222-2222-222222222222">
+                        <Properties>
+                            <Name>Содержимое</Name>
+                            <Type><v8:Type>cfg:DefinedType.ПрисоединенныйФайл</v8:Type></Type>
+                        </Properties>
+                    </Attribute>
+                </ChildObjects>
+            </Catalog>
+        </MetaDataObject>
+        """;
+
+    private static IReadOnlyList<Diagnostic> AnalyzeWithDefinedTypeAttribute(string source)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "dttest_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "Configuration.xml"), ConfigXml);
+            WriteFile(dir, "DefinedTypes/ПрисоединенныйФайл.xml", DefinedTypeXml);
+            WriteFile(dir, "Catalogs/Файлы.xml", CatalogWithDefinedTypeXml);
+
+            var parse = new BslParserService().Parse(source);
+            Assert.True(parse.Success, string.Join("; ", parse.Errors));
+            var module = new AstBuilder().Build(parse.Tree);
+
+            var ctx = new ProjectContext(isStrict: true, dir);
+            new LoadMetadataPass().Run(ctx);
+
+            var analyzer = new SemanticAnalyzer(strict: true, projectContext: ctx);
+            return analyzer.Analyze(module);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void Attribute_WithDefinedType_ResolvesToUnion()
+    {
+        // Содержимое: cfg:DefinedType.ПрисоединенныйФайл → union(Строка, Число).
+        var diags = AnalyzeWithDefinedTypeAttribute("""
+        Функция F(Ф: СправочникСсылка.Файлы): Строка | Число
+            Возврат Ф.Содержимое;
+        КонецФункции
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Attribute_WithDefinedType_RejectsIncompatible()
+    {
+        // «Любое» (Unknown) так себя не ведёт: union(Строка, Число) → Булево — Error.
+        var diags = AnalyzeWithDefinedTypeAttribute("""
+        Функция F(Ф: СправочникСсылка.Файлы): Булево
+            Возврат Ф.Содержимое;
+        КонецФункции
+        """);
+        Assert.Contains(diags, d => d.Severity == DiagnosticSeverity.Error);
+    }
 }

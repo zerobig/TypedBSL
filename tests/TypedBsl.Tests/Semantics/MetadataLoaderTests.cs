@@ -85,6 +85,41 @@ public class Semantic_MetadataLoaderTests
         Assert.Contains(enriched.Fields, f => f.Name == "Закрыт");
     }
 
+    // P2-14a: реквизит метаданных с определяемым типом (cfg:DefinedType.X)
+    // разворачивается в union подтипов через индекс метаданных.
+    [Fact]
+    public void MapTypeElement_DefinedType_ResolvesViaIndex()
+    {
+        var index = new MetadataIndex();
+        index.AddDefinedType("ПрисоединенныйФайл", new[] { "Строка", "Число" });
+
+        var xml = XDocument.Parse("""
+            <Type xmlns:v8="http://v8.1c.ru/8.1/data/core">
+                <v8:Type>cfg:DefinedType.ПрисоединенныйФайл</v8:Type>
+            </Type>
+            """);
+        var t = MetadataTypeMapper.MapTypeElement(xml.Root, index);
+
+        Assert.IsType<UnionType>(t);
+        var union = (UnionType)t;
+        Assert.Contains(union.Alternatives, a => a is PrimitiveType { Kind: PrimitiveKind.String });
+        Assert.Contains(union.Alternatives, a => a is PrimitiveType { Kind: PrimitiveKind.Number });
+    }
+
+    // Без индекса (или если определяемый тип не найден) — «Любое», без ошибок.
+    [Fact]
+    public void MapTypeElement_DefinedType_WithoutIndex_IsUnknown()
+    {
+        var xml = XDocument.Parse("""
+            <Type xmlns:v8="http://v8.1c.ru/8.1/data/core">
+                <v8:Type>cfg:DefinedType.ПрисоединенныйФайл</v8:Type>
+            </Type>
+            """);
+
+        Assert.IsType<UnknownType>(MetadataTypeMapper.MapTypeElement(xml.Root));
+        Assert.IsType<UnknownType>(MetadataTypeMapper.MapTypeElement(xml.Root, new MetadataIndex()));
+    }
+
     [Fact]
     public void ResolveDefinedType_ReturnsUnionOfSubtypes()
     {

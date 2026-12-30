@@ -1743,9 +1743,21 @@ public sealed partial class SemanticAnalyzer
             if (lEff is PrimitiveType { Kind: PrimitiveKind.Number }
                 && rEff is PrimitiveType { Kind: PrimitiveKind.Number })
                 return Type.Number;
+            // P2-18: арифметика дат — `Дата + Число` и `Число + Дата` → Дата
+            // (в 1С это обычный код: `ДатаОкончания = ДатаНачала + 3600`).
+            if (IsDateArithmetic(lEff, rEff)) return Type.Date;
             if (lEff is PrimitiveType { Kind: PrimitiveKind.String }
                 || rEff is PrimitiveType { Kind: PrimitiveKind.String })
                 return Type.String;
+            // P2-18: `Дата + Дата` — не число и не дата (в 1С падает в
+            // рантайме). Раньше выражение молча деградировало в «Любое».
+            if (IsDate(lEff) && IsDate(rEff))
+            {
+                Error(b.Span,
+                    $"Оператор '+' не применим к двум датам: '{lEff}' и '{rEff}'. " +
+                    "К дате прибавляется число секунд, разность дат — оператор '-'.");
+                return Type.Unknown;
+            }
 
             // TypeVar с bound, несовместимым с арифметикой (например, T: Point + 1).
             // Для non-TypeVar оставляем permissive-поведение (Unknown) — как было.
@@ -1762,10 +1774,25 @@ public sealed partial class SemanticAnalyzer
         if (lEff is PrimitiveType { Kind: PrimitiveKind.Number }
             && rEff is PrimitiveType { Kind: PrimitiveKind.Number })
             return Type.Number;
+        // P2-18: `Дата - Число` → Дата (сдвиг на секунды), `Дата - Дата` → Число
+        // (разница в секундах). `Число - Дата`, `Дата - Булево` и прочее — ошибка.
+        if (IsDate(lEff) && IsNumber(rEff)) return Type.Date;
+        if (IsDate(lEff) && IsDate(rEff)) return Type.Number;
         Error(b.Span, $"Оператор '{b.Op}' требует операнды Число, " +
                       $"получено '{lEff}' и '{rEff}'.");
         return Type.Unknown;
     }
+
+    /// <summary>
+    /// P2-18: арифметика дат — <c>Дата + Число</c>, <c>Число + Дата</c>,
+    /// <c>Дата - Число</c> → <c>Дата</c> (число — секунды, как в 1С).
+    /// </summary>
+    private static bool IsDateArithmetic(Type left, Type right)
+        => IsDate(left) && IsNumber(right) || IsNumber(left) && IsDate(right);
+
+    private static bool IsDate(Type t) => t is PrimitiveType { Kind: PrimitiveKind.Date };
+
+    private static bool IsNumber(Type t) => t is PrimitiveType { Kind: PrimitiveKind.Number };
 
     /// <summary>
     /// Тип <c>А ?? Б</c> (P3-21): левая часть без <c>Неопределено</c> плюс

@@ -26,7 +26,25 @@ public readonly record struct VersionRange(VersionRangeKind Kind, SemVer Version
         => TryParse(text, out var range)
             ? range
             : throw new FormatException(
-                $"Некорректный диапазон версии: '{text}' (ожидается 0.5.0, ^0.5.0 или ~0.5.0).");
+                $"Некорректный диапазон версии: '{text}' (ожидается 0.5.0, ^0.5.0 или ~0.5.0)." +
+                PathHint(text));
+
+    /// <summary>
+    /// Подсказка к ошибке разбора диапазона: если в спецификации написан путь
+    /// (<c>path:../lib</c>, <c>../lib</c>), напоминаем, что локальная
+    /// зависимость в манифесте — объект <c>{ "path": "…" }</c>, а флаг
+    /// <c>--path</c> есть только у команды <c>add</c>.
+    /// </summary>
+    public static string PathHint(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return "";
+        var looksLikePath = text.StartsWith("path:", StringComparison.OrdinalIgnoreCase)
+            || text.Contains('/') || text.Contains('\\');
+        return looksLikePath
+            ? " Локальная зависимость задаётся объектом: { \"path\": \"…\" } " +
+              "или командой typedbsl package add <имя> --path <каталог>."
+            : "";
+    }
 
     public static bool TryParse(string? text, out VersionRange range)
     {

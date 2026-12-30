@@ -97,7 +97,7 @@ public static class DependencyResolver
         {
             diagnostics.Add(Error(
                 $"Зависимость '{name}': некорректный диапазон версии '{requested}' " +
-                "(ожидается 0.5.0, ^0.5.0 или ~0.5.0)."));
+                "(ожидается 0.5.0, ^0.5.0 или ~0.5.0)." + VersionRange.PathHint(requested)));
             return;
         }
 

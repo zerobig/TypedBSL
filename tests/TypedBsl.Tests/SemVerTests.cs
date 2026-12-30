@@ -98,6 +98,31 @@ public class SemVerTests
     [InlineData("latest")]
     public void Rejects_Bad_Range(string? text) => Assert.False(VersionRange.TryParse(text, out _));
 
+    [Theory]
+    [InlineData("path:../lib")]
+    [InlineData("path:lib/zod-1c")]
+    [InlineData("../lib")]
+    [InlineData("lib\\zod-1c")]
+    public void Path_Like_Range_Error_Hints_Object_Form(string text)
+    {
+        var error = Assert.Throws<FormatException>(() => VersionRange.Parse(text));
+
+        Assert.Contains("Некорректный диапазон версии", error.Message);
+        Assert.Contains("{ \"path\": \"…\" }", error.Message);
+        Assert.Contains("--path", error.Message);
+    }
+
+    [Theory]
+    [InlineData("latest")]
+    [InlineData("~oops")]
+    [InlineData(">=1.0.0")]
+    public void Non_Path_Range_Error_Has_No_Path_Hint(string text)
+    {
+        var error = Assert.Throws<FormatException>(() => VersionRange.Parse(text));
+
+        Assert.DoesNotContain("--path", error.Message);
+    }
+
     [Fact]
     public void Range_ToString_Roundtrips()
     {

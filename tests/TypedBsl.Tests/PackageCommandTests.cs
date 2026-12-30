@@ -323,6 +323,37 @@ public class PackageCommandTests
     }
 
     [Fact]
+    public void Add_With_Relative_Path_Resolves_Against_Project_Directory()
+    {
+        using var env = new Env();
+        env.ManifestWithoutDependencies();
+        Directory.CreateDirectory(Path.Combine(env.Root, "lib", "zod-1c"));
+
+        // Относительный --path считается от каталога манифеста, а не от
+        // текущего каталога процесса (у теста это bin/Debug): при запуске с
+        // --project из другого каталога раньше в манифест попадал путь от
+        // текущего каталога — мусор вроде «../../repo/lib/zod-1c».
+        var (code, stdout, _) = env.Run("add", "zod-1c", "--path", "../lib/zod-1c");
+
+        Assert.Equal(PackageCommand.ExitOk, code);
+        Assert.Equal("../lib/zod-1c", env.ReadManifest().Dependencies!["zod-1c"].Path);
+        Assert.Contains("path:../lib/zod-1c", stdout.Replace('\\', '/'));
+    }
+
+    [Fact]
+    public void Add_With_Path_As_Version_Hints_Object_Form()
+    {
+        using var env = new Env();
+        env.ManifestWithoutDependencies();
+
+        var (code, _, err) = env.Run("add", "zod-1c@path:lib/zod-1c");
+
+        Assert.Equal(PackageCommand.ExitError, code);
+        Assert.Contains("Некорректный диапазон версии 'path:lib/zod-1c'", err);
+        Assert.Contains("{ \"path\": \"…\" }", err);
+    }
+
+    [Fact]
     public void Add_Unknown_Package_Returns_Error()
     {
         using var env = new Env();

@@ -194,6 +194,20 @@ public class DependencyResolverTests
     }
 
     [Fact]
+    public void Path_Like_Range_Is_Error_With_Object_Form_Hint()
+    {
+        using var p = new TempProject();
+
+        var result = DependencyResolver.Resolve(
+            Manifest("""{ "version": 2, "dependencies": { "lib": "path:../lib" }, "modules": [] }"""),
+            p.Root);
+
+        var error = Assert.Single(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+        Assert.Contains("некорректный диапазон версии 'path:../lib'", error.Message);
+        Assert.Contains("{ \"path\": \"…\" }", error.Message);
+    }
+
+    [Fact]
     public void Broken_Lock_Is_Reported_Once()
     {
         using var p = new TempProject();

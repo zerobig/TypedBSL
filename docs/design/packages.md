@@ -1,6 +1,8 @@
 ﻿# Менеджер пакетов TypedBSL: дизайн и план работ (v0.10.0-beta)
 
-Статус: **дизайн согласован, реализация не начата**.
+Статус: **реализовано в v0.10.0-beta** — чек-лист §8 закрыт целиком (шаги 1–11),
+   включая каталог `zerobig/TypedBSL.registry` и первые опубликованные пакеты;
+   осталось опубликовать тег `v0.10.0-beta` (за релизным процессом).
 Дата решений: 2026-12-29. Целевой релиз: **v0.10.0-beta**.
 
 Ключевые решения:
@@ -268,7 +270,7 @@ README.md                        ← как опубликовать пакет
 
 | Файл (новый, `tests/TypedBsl.Tests/`) | Что проверяет |
 |---|---|
-| `SemVerTests.cs` | разбор, сравнение, диапазоны `^`/`~`, точная, pre-release |
+| `SemVerTests.cs` | разбор, сравнение, диапазоны `^`/`~`, точная, pre-release, подсказка на путь (`PathHint`) |
 | `ContentHashTests.cs` | детерминизм, порядок путей, вложенные каталоги, кириллица |
 | `PackageLockTests.cs` | чтение/запись, `version`, неизвестные поля |
 | `PackageRegistryTests.cs` | `index.json`/`packages/*.json`, локальный каталог-фикстура, `--registry <dir>` |
@@ -392,7 +394,11 @@ README.md                        ← как опубликовать пакет
         у булева флага — предупреждение, неизвестный флаг — ошибка аргументов;
       - `add` без версии — последняя стабильная версия каталога и диапазон
         `^<версия>` (чтобы `update` мог её поднять); `--path` пишется в манифест
-        путём относительно каталога манифеста (проект переносят в репозитории) и
+        путём относительно каталога манифеста (проект переносят в репозитории;
+        сам `--path` тоже считается от каталога манифеста, а не от текущего
+        каталога процесса — иначе запуск с `--project` из другого каталога
+        писал бы в манифест путь от текущего каталога, `PackageCommandTests.
+        Add_With_Relative_Path_Resolves_Against_Project_Directory`) и
         установку не запускает — в lock path-зависимость не попадает;
         `version` манифеста поднимается до 2;
       - `list` — таблица «Имя / Запрошено / Зафиксировано / Последняя / Модули»
@@ -411,7 +417,13 @@ README.md                        ← как опубликовать пакет
         PR в каталог и его CI — шаг 8;
       - `RegistryClient.FindPackage` возвращает `null` и на 404 (файла нет), а не
         только для локального каталога: первая публикация не должна падать.
-      Тесты: `PackageCommandTests` (29: разбор аргументов, справка и коды выхода,
+      - в ошибку разбора диапазона добавлена подсказка `VersionRange.PathHint`:
+        если в спецификации написан путь (`path:../lib`, `../lib`), сообщение
+        напоминает объект `{ "path": "…" }` и `package add <имя> --path <каталог>`
+        (подключена в `PackageCommand`, `DependencyResolver`, `PackageInstaller`
+        и `VersionRange.Parse`; тесты `Add_With_Path_As_Version_Hints_Object_Form`,
+        `DependencyResolverTests.Path_Like_Range_Is_Error_With_Object_Form_Hint`).
+      Тесты: `PackageCommandTests` (31: разбор аргументов, справка и коды выхода,
       сквозные add/install/list/remove/update/search/info и publish на локальном
       временном git-репозитории, в том числе отказ публиковать версию с уже
       занятым номером и другим содержимым; каталог — локальный, архивы —
@@ -442,7 +454,7 @@ README.md                        ← как опубликовать пакет
       контекст потребителя), `PackageCacheDiscoveryTests` (2: проекты окна и
       didOpen), `ProjectsListTests` (+1: пакет и версия у модуля),
       `PackageLayoutTests` (9: `IsInsideCache`).
-- [ ] **8. Репозиторий каталога.** Создать `zerobig/TypedBSL.registry`:
+- [x] **8. Репозиторий каталога.** Создать `zerobig/TypedBSL.registry`:
       `index.json`, `packages/*.json`, `schemas/package-entry.schema.json`,
       `.github/workflows/validate.yml`, README (как опубликовать), шаблон PR.
       Заготовка готова (2026-12-30; локальный git-репозиторий `../TypedBSL.registry`
@@ -455,8 +467,14 @@ README.md                        ← как опубликовать пакет
       codeload + `unzip`, `TYPEDBSL_ARCHIVE_BASE=file://…` для проверки без сети),
       `scripts/self-test.mjs` (порт `ContentHash.cs`/`SemVer.cs` сверен с
       эталонами, посчитанными компилятором), README, шаблон PR, `.gitattributes`
-      (`eol=lf`). Осталось: создать репозиторий на GitHub и запушить.
-- [ ] **9. Первые пакеты.**
+      (`eol=lf`).
+      Сделано (30.12.2026): репозиторий создан и запушен
+      (`https://github.com/zerobig/TypedBSL.registry`, ветка `main`); `validate.mjs`
+      на 4 записях зелёный, `--verify-hashes` сверяет `contentHash` с архивами
+      codeload; PR #1 (`typedbsl-types-*` 0.1.1) и PR #2 (`zod-1c` 0.6.0) смержены
+      в `main`, `index.json` собирается `scripts/build-index.mjs`; клиент читает
+      каталог по `DefaultRegistryUrl` (`raw.githubusercontent.com/…/main/`).
+- [x] **9. Первые пакеты.**
       - `TypedBSL.types`: тег `v1.0.0`, `publish: false` примерам
         (`bsp/typedbsl.json`, `connector/typedbsl.json`), публикация
         `typedbsl-types-bsp`, `typedbsl-types-connector`, `typedbsl-types-s3-ssl`;
@@ -465,6 +483,35 @@ README.md                        ← как опубликовать пакет
       - **обязательный ручной прогон**: тестовый проект с
         `dependencies: { "zod-1c": "0.5.0" }` — компилируется, `typedbsl test`
         проходит, модули `Zod*` есть в `--out-dir`.
+      Сделано (30.12.2026): опубликованы `zod-1c` **0.6.0** (не 0.5.0: к релизу
+      менеджера пакетов библиотека получила `0.6.0`) и `typedbsl-types-bsp`/
+      `-connector`/`-s3-ssl` **0.1.1** (не 1.0.0 — версии идут от `0.x`;
+      `bsp`/`connector` в `TypedBSL.types` помечены `publish: false` для примеров).
+      Судьба `Zod_Схема` решена не по §9: модуль публикуется как есть
+      (`kind: object-module`, `config-path: DataProcessor.Zod_Схема`), а README
+      `zod-1c` требует создать обработку у потребителя — она и есть «второй
+      файл» пакета: в `--out-dir` попадают `DataProcessors/Zod_Схема/Ext/ObjectModule.bsl`
+      и остальные модули.
+      Ручной прогон на `zod-1c 0.6.0` (проект-потребитель с `Zod.СтрогийОбъект()`):
+      - `package add zod-1c` → `^0.6.0` в `dependencies`, `typedbsl.lock.json`
+        (коммит `da257bcc…`, `contentHash sha256:ee373c6b…`), распаковка в
+        `.typedbsl/packages/zod-1c/0.6.0` (53 файла); `install --locked` — «актуален»,
+        `install --force` переустанавливает, `install --offline` работает по кэшу,
+        `list` — `11 источн., 0 декл.`, `update` — «без изменений», `list --outdated`
+        — «все пакеты актуальны», `remove` чистит манифест, lock и `.typedbsl/packages`;
+      - сборка `--project` проходит без ошибок, в `--out-dir` — десять `Zod*.bsl`
+        и `DataProcessors/Zod_Схема/Ext/ObjectModule.bsl` (все 11 модулей пакета,
+        как в его манифесте); потребитель типизируется против `Zod` (facade) без
+        метаданных обработки;
+      - **`typedbsl test` в OneScript на этом проекте не проходит** — и не может:
+        `Zod` (facade) зовёт `Обработки.Zod_Схема.Создать()`, а `Обработки` —
+        глобальный контекст платформы, которого в OneScript нет (ошибка компиляции
+        сценария `Неизвестный символ: Обработки`). Это ограничение рантайма, а не
+        менеджера пакетов; в `docs/packages.md` и `tools/onescript/README.md`
+        записано явно (сами тесты `zod-1c` по этой же причине не включают
+        `Zod.tbsl`/`Zod_Схема.tbsl`). Рантайм-путь «модули пакета → `lib/*.os` →
+        кейс» проверен отдельным проектом с `path`-пакетом платформонезависимого
+        кода: `typedbsl test` зелёный (`Привет.Приветствие("пакет")`).
 - [x] **10. Документация.** README (раздел «Пакеты»), `docs/packages.md`
       (пользовательская: установка, `dependencies`, `.typedbsl/`, ограничения),
       `docs/release-notes/v0.10.0-beta.md`, абзац в главе `docs/guide` про
@@ -478,9 +525,15 @@ README.md                        ← как опубликовать пакет
       - ссылки из docs на корневой README — абсолютным GitHub-URL: файл вне
         корня VitePress, `../README.md` даёт битую ссылку при `docs:build`
         (`ignoreDeadLinks: false`).
-- [ ] **11. Релиз.** `dotnet test` целиком зелёный; `release.yml` — без
+- [x] **11. Релиз.** `dotnet test` целиком зелёный; `release.yml` — без
       изменений (опционально: `PackAsTool` → `dotnet tool install -g typedbsl`,
       отдельным шагом).
+      Проверки шага пройдены (30.12.2026): `dotnet test -c Debug` — 2478 тестов,
+      0 провалов (`TypedBsl.Tests` 2179, `TypedBsl.LanguageServer.Tests` 299);
+      `release.yml` правок не потребовал — тело релиза берётся из
+      `docs/release-notes/${RELEASE_TAG}.md`, файл `v0.10.0-beta.md` на месте.
+      Сам тег `v0.10.0-beta` и публикация релиза — за релизным процессом
+      (push тега → `release.yml`: CLI под 3 RID, `.vsix` под 4 платформы).
 
 ---
 

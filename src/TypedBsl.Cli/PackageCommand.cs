@@ -220,8 +220,12 @@ public static class PackageCommand
 
             // Путь в манифесте — относительно каталога манифеста: проект
             // переносят вместе с репозиторием, абсолютный путь сломался бы.
-            var relative = Path.GetRelativePath(projectDir, Path.GetFullPath(args.Path!))
-                .Replace('\\', '/');
+            // Сам --path тоже считается от каталога манифеста (как --path у
+            // publish): при запуске из другого каталога с --project путь от
+            // текущего каталога давал бы в манифесте мусор вроде
+            // «../../repo/lib/x».
+            var full = Path.GetFullPath(Path.Combine(projectDir, args.Path!));
+            var relative = Path.GetRelativePath(projectDir, full).Replace('\\', '/');
             dependency = PackageDependency.FromPath(relative);
             written = "path:" + relative;
         }
@@ -233,7 +237,7 @@ public static class PackageCommand
                 if (!VersionRange.TryParse(requested, out _))
                     throw new PackageException(
                         $"Некорректный диапазон версии '{requested}' в '{spec}' " +
-                        "(ожидается 0.5.0, ^0.5.0 или ~0.5.0).");
+                        "(ожидается 0.5.0, ^0.5.0 или ~0.5.0)." + VersionRange.PathHint(requested));
                 range = requested;
             }
             else

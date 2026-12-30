@@ -145,7 +145,7 @@ public sealed class PackageInstaller
             if (!VersionRange.TryParse(requested, out var range))
                 throw new PackageException(
                     $"Зависимость '{name}': некорректный диапазон версии '{requested}' " +
-                    "(ожидается 0.5.0, ^0.5.0 или ~0.5.0).");
+                    "(ожидается 0.5.0, ^0.5.0 или ~0.5.0)." + VersionRange.PathHint(requested));
 
             // package update: для выбранных пакетов lock не источник истины —
             // версия подбирается заново по каталогу в пределах диапазона.

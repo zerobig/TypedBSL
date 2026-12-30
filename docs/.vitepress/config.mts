@@ -16,7 +16,8 @@ export default defineConfig({
 
   cleanUrls: true,
   ignoreDeadLinks: false,
-  srcExclude: ['node_modules/**'],
+  // design/drafts/** — рабочие заметки (черновики дизайна), на сайт не выносятся
+  srcExclude: ['node_modules/**', 'design/drafts/**'],
 
   // README.md остаётся README.md (так удобнее смотреть на GitHub), а на сайте
   // превращается в index страницы раздела: /guide/, /guide/architecture/.

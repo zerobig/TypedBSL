@@ -29,7 +29,8 @@ public sealed class CompilerService
                     Column: e.Column + 1,
                     EndLine: e.Line,
                     EndColumn: e.Column + 2,
-                    Message: MapParseError(e)))
+                    Message: MapParseError(e),
+                    Code: TypedBsl.Compiler.Semantics.DiagnosticCodes.SyntaxError))
                 .ToList();
             return new CompileResult("", parseDiags);
         }
@@ -68,7 +69,8 @@ public sealed class CompilerService
             Column: d.Span.Column + 1,
             EndLine: d.Span.EndLine,
             EndColumn: d.Span.EndColumn + 1,
-            Message: d.Message);
+            Message: d.Message,
+            Code: d.Code);
 
     /// <summary>
     /// Переводит типичные ошибки ANTLR на человеческий язык.
@@ -98,4 +100,5 @@ public sealed record Diagnostic(
     int Column,
     int EndLine,
     int EndColumn,
-    string Message);
+    string Message,
+    string? Code = null);

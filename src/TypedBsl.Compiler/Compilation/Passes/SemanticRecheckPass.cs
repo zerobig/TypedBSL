@@ -40,7 +40,7 @@ public sealed class SemanticRecheckPass : IAstPass
         var recheckDiagnostics = new SemanticAnalyzer(strict: context.IsStrict)
             .Analyze(module)
             .Where(d => d.Severity == DiagnosticSeverity.Error)
-            .Select(d => new Diagnostic(d.Span, "[internal] " + d.Message, d.Severity))
+            .Select(d => new Diagnostic(d.Span, "[internal] " + d.Message, d.Severity, d.Code))
             .ToList();
 
         return new PassResult(module, recheckDiagnostics);

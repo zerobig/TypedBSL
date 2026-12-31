@@ -142,7 +142,7 @@ public sealed class CompilationPipeline
                 allDiagnostics.Add(new Diagnostic(
                     SourceSpan.None,
                     $"[internal] Pass '{pass.Name}' threw {ex.GetType().Name}: {ex.Message}",
-                    DiagnosticSeverity.Error));
+                    DiagnosticSeverity.Error, DiagnosticCodes.InternalError));
                 // Не break: продолжаем остальные pass'ы (lowering пропустится
                 // из-за Error, но семантические — соберут больше diagnostics).
                 continue;

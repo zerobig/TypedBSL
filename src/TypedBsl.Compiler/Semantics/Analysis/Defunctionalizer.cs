@@ -161,7 +161,8 @@ public sealed class Defunctionalizer
                         if (eipPrologue.Count > 0)
                             Error(c0.Span,
                                 "Вызов функционального параметра в условии 'ИначеЕсли' " +
-                                "с нетривиальными аргументами не поддерживается.");
+                                "с нетривиальными аргументами не поддерживается.",
+                                DiagnosticCodes.UnsupportedFeature);
                         newElseIfs.Add((newCond, ProcessBlock(b0, ctx)));
                     }
                     var elseB = i.ElseBody is null ? null : ProcessBlock(i.ElseBody, ctx);
@@ -181,7 +182,8 @@ public sealed class Defunctionalizer
                     if (condPrologue.Count > 0)
                         Error(w.Condition.Span,
                             "Вызов функционального параметра в условии 'Пока' " +
-                            "с нетривиальными аргументами не поддерживается.");
+                            "с нетривиальными аргументами не поддерживается.",
+                            DiagnosticCodes.UnsupportedFeature);
                     return w with { Condition = newCond, Body = ProcessBlock(w.Body, ctx) };
                 }
 
@@ -193,7 +195,8 @@ public sealed class Defunctionalizer
                     var newTo = ProcessExpr(f.To, ctx, toP);
                     if (fromP.Count > 0 || toP.Count > 0)
                         Error(f.Span,
-                            "Вызов функционального параметра в границах 'Для' не поддерживается.");
+                            "Вызов функционального параметра в границах 'Для' не поддерживается.",
+                            DiagnosticCodes.UnsupportedFeature);
                     return f with { From = newFrom, To = newTo, Body = ProcessBlock(f.Body, ctx) };
                 }
 
@@ -242,7 +245,8 @@ public sealed class Defunctionalizer
                     if (innerPrologue.Count > 0)
                         Error(lbl.Span,
                             "Вызов функционального параметра в теле помеченного оператора " +
-                            "не поддерживается.");
+                            "не поддерживается.",
+                            DiagnosticCodes.UnsupportedFeature);
                     return lbl with { Inner = inner };
                 }
 
@@ -271,7 +275,8 @@ public sealed class Defunctionalizer
                 if (ctx.Bindings.ContainsKey(id.Name))
                     Error(id.Span,
                         $"Функциональный параметр '{id.Name}' используется как значение. " +
-                        "Функциональные значения в качестве переменных не поддерживаются.");
+                        "Функциональные значения в качестве переменных не поддерживаются.",
+                        DiagnosticCodes.UnsupportedFeature);
                 return expr;
 
             case MemberAccessExprAst m:
@@ -309,7 +314,8 @@ public sealed class Defunctionalizer
                     {
                         Error(t.Span,
                             "Вызов функционального параметра в ветви тернарного оператора " +
-                            "не поддерживается.");
+                            "не поддерживается.",
+                            DiagnosticCodes.UnsupportedFeature);
                         return t;
                     }
                     prologue.AddRange(condP);
@@ -347,7 +353,8 @@ public sealed class Defunctionalizer
 
                     Error(lam.Span,
                         "[internal] INLINE лямбда дошла до ProcessExpr вне позиции аргумента HoF. " +
-                        "Проверьте escape-анализ или AST.");
+                        "Проверьте escape-анализ или AST.",
+                        DiagnosticCodes.InternalError);
                     return lam;
                 }
 
@@ -419,7 +426,8 @@ public sealed class Defunctionalizer
         {
             Error(call.Span,
                 $"Несовпадение числа аргументов в вызове '{hof.Name}': " +
-                $"ожидается {hof.Params.Count}, передано {call.Arguments.Count}");
+                $"ожидается {hof.Params.Count}, передано {call.Arguments.Count}",
+                DiagnosticCodes.WrongArgCount);
             return call;
         }
 
@@ -498,7 +506,8 @@ public sealed class Defunctionalizer
                     {
                         Error(arg.Span,
                             $"Лямбда захватывает функциональный параметр '{fv}'. " +
-                            "Вложенные функциональные значения не поддерживаются.");
+                            "Вложенные функциональные значения не поддерживаются.",
+                            DiagnosticCodes.UnsupportedFeature);
                         return call;
                     }
                 }
@@ -611,7 +620,8 @@ public sealed class Defunctionalizer
         {
             Error(lam.Span,
                 $"Несовпадение числа аргументов при вызове функционального параметра: " +
-                $"ожидается {lam.Params.Count}, передано {args.Count}");
+                $"ожидается {lam.Params.Count}, передано {args.Count}",
+                DiagnosticCodes.WrongArgCount);
             return lam.Body;
         }
 
@@ -735,8 +745,8 @@ public sealed class Defunctionalizer
         return sb.ToString();
     }
 
-    private void Error(SourceSpan span, string message)
-        => _diagnostics.Add(new Diagnostic(span, message));
+    private void Error(SourceSpan span, string message, string code)
+        => _diagnostics.Add(new Diagnostic(span, message, DiagnosticSeverity.Error, code));
 
     private sealed record SpecKey(string FunctionName, IReadOnlyList<int> LambdaIds);
     private sealed record LambdaBinding(

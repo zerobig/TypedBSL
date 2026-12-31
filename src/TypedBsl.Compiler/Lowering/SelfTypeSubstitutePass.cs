@@ -538,6 +538,7 @@ public sealed class SelfTypeSubstitutePass : IAstPass
             "'ЭтотТип' допустим только внутри Record'а — в его полях и методах " +
             "(укажите имя типа явно).";
         if (!diagnostics.Any(d => d.Span == span && d.Message == message))
-            diagnostics.Add(new Diagnostic(span, message));
+            diagnostics.Add(new Diagnostic(span, message, DiagnosticSeverity.Error,
+                DiagnosticCodes.SelfTypeOutsideRecord));
     }
 }

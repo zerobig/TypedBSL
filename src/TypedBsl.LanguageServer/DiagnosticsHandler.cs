@@ -3,6 +3,7 @@ using OmniSharp.Extensions.LanguageServer.Protocol.Document;
 using OmniSharp.Extensions.LanguageServer.Protocol.Models;
 using OmniSharp.Extensions.LanguageServer.Protocol.Server;
 using System.Collections.Concurrent;
+using TypedBsl.Compiler.Semantics;
 using TypedBsl.Compiler.Semantics.Query;
 using BslDiagnostic = TypedBsl.Compiler.Semantics.Diagnostic;
 using BslSeverity = TypedBsl.Compiler.Semantics.DiagnosticSeverity;
@@ -301,7 +302,7 @@ public sealed class DiagnosticsHandler : IDisposable
         });
     }
 
-    internal static OmniSharp.Extensions.LanguageServer.Protocol.Models.Diagnostic ToProtocolDiagnostic(
+    public static OmniSharp.Extensions.LanguageServer.Protocol.Models.Diagnostic ToProtocolDiagnostic(
         BslDiagnostic d, OmniSharp.Extensions.LanguageServer.Protocol.Models.Range range)
         => new()
         {
@@ -312,6 +313,9 @@ public sealed class DiagnosticsHandler : IDisposable
             Message = d.Message,
             Source = "typedbsl",
             Code = d.Code is null ? (DiagnosticCode?)null : new DiagnosticCode(d.Code),
+            CodeDescription = d.Code is null
+                ? null
+                : new CodeDescription { Href = new Uri(DiagnosticCodes.DocumentationUrlFor(d.Code)) },
         };
 
     /// <summary>
@@ -333,7 +337,7 @@ public sealed class DiagnosticsHandler : IDisposable
             result.Add(new BslDiagnostic(
                 new BslSpan(err.Line, err.Column, err.Line, err.Column + 1),
                 err.Message,
-                BslSeverity.Error));
+                BslSeverity.Error, DiagnosticCodes.SyntaxError));
         }
         if (provider is not null)
         {

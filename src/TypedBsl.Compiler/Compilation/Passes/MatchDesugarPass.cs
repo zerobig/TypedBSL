@@ -385,7 +385,7 @@ public sealed class MatchDesugarPass : IAstPass
                     c.Span,
                     "Выбор в этой позиции не поддерживается. " +
                     "Присвойте результат переменной: 'T = Выбор ... КонецВыбора;'",
-                    DiagnosticSeverity.Error));
+                    DiagnosticSeverity.Error, DiagnosticCodes.UnsupportedFeature));
                 return;
             case BinaryExprAst b:
                 CheckNoNestedCase(b.Left, diags);

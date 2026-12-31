@@ -487,7 +487,8 @@ public sealed class BslCodeGenerator
     {
         Error(lam.Span,
             "[internal] Лямбда дошла до кодогенератора. " +
-            "Проход Defunctionalizer должен был устранить все лямбды вне интринсиков.");
+            "Проход Defunctionalizer должен был устранить все лямбды вне интринсиков.",
+            DiagnosticCodes.InternalError);
         return "/*stray-lambda*/";
     }
 
@@ -495,7 +496,8 @@ public sealed class BslCodeGenerator
     {
         Error(expr.Span,
             $"[internal] {what} дошёл до кодогенератора. " +
-            $"Проход {pass} должен был развернуть его раньше.");
+            $"Проход {pass} должен был развернуть его раньше.",
+            DiagnosticCodes.InternalError);
         return "/*unlowered*/";
     }
 
@@ -540,7 +542,8 @@ public sealed class BslCodeGenerator
         {
             if (c.Arguments.Count < 3 || c.Arguments[2] is null)
             {
-                Error(c.Span, "Свернуть требует третий аргумент — начальное значение");
+                Error(c.Span, "Свернуть требует третий аргумент — начальное значение",
+                    DiagnosticCodes.WrongArgCount);
                 return "/*reduce-noinit*/";
             }
             initialArg = EmitExpr(c.Arguments[2]!, outerRenames);
@@ -552,7 +555,8 @@ public sealed class BslCodeGenerator
         {
             if (lambda.Params.Count < 2)
             {
-                Error(lambda.Span, "Свернуть требует лямбду с двумя параметрами: (acc, x)");
+                Error(lambda.Span, "Свернуть требует лямбду с двумя параметрами: (acc, x)",
+                    DiagnosticCodes.WrongArgCount);
                 return "/*reduce-params*/";
             }
             bodyRenames[lambda.Params[0].Name] = "__acc";
@@ -564,7 +568,8 @@ public sealed class BslCodeGenerator
         {
             if (lambda.Params.Count < 1)
             {
-                Error(lambda.Span, "Лямбда интринсика требует как минимум один параметр");
+                Error(lambda.Span, "Лямбда интринсика требует как минимум один параметр",
+                    DiagnosticCodes.WrongArgCount);
                 return "/*lambda-params*/";
             }
             bodyRenames[lambda.Params[0].Name] = "__el";
@@ -658,7 +663,8 @@ public sealed class BslCodeGenerator
             || c.Arguments[0] is not { } arrExpr
             || c.Arguments[1] is not { } fnExpr)
         {
-            Error(c.Span, "Интринсик требует как минимум два аргумента");
+            Error(c.Span, "Интринсик требует как минимум два аргумента",
+                DiagnosticCodes.WrongArgCount);
             return "/*runtime-badargs*/";
         }
 
@@ -670,7 +676,8 @@ public sealed class BslCodeGenerator
         {
             if (c.Arguments.Count < 3 || c.Arguments[2] is not { } initExpr)
             {
-                Error(c.Span, "Свернуть требует третий аргумент — начальное значение");
+                Error(c.Span, "Свернуть требует третий аргумент — начальное значение",
+                    DiagnosticCodes.WrongArgCount);
                 return "/*reduce-noinit*/";
             }
             initialArg = EmitExpr(initExpr, outerRenames);
@@ -1055,7 +1062,8 @@ public sealed class BslCodeGenerator
             || c.Arguments[0] is not { } objExpr
             || c.Arguments[1] is not { } nameExpr)
         {
-            Error(c.Span, "ЭтоТипЗнч требует два аргумента: (объект, имя типа)");
+            Error(c.Span, "ЭтоТипЗнч требует два аргумента: (объект, имя типа)",
+                DiagnosticCodes.WrongArgCount);
             return "Ложь";
         }
 
@@ -1072,7 +1080,7 @@ public sealed class BslCodeGenerator
     {
         if (c.Arguments.Count < 1 || c.Arguments[0] is not { } objExpr)
         {
-            Error(c.Span, "ИмяТипа требует один аргумент");
+            Error(c.Span, "ИмяТипа требует один аргумент", DiagnosticCodes.WrongArgCount);
             return "\"\"";
         }
 
@@ -1204,6 +1212,6 @@ public sealed class BslCodeGenerator
                 sb.AppendLine($"{ind}{cm.Text}");
     }
 
-    private void Error(SourceSpan span, string message)
-        => _diagnostics.Add(new Diagnostic(span, message));
+    private void Error(SourceSpan span, string message, string code)
+        => _diagnostics.Add(new Diagnostic(span, message, DiagnosticSeverity.Error, code));
 }

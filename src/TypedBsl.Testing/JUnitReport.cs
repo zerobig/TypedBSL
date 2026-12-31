@@ -188,8 +188,8 @@ public static class JUnitReport
     private static string Seconds(TimeSpan duration)
         => duration.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture);
 
-    /// <summary>Диагностика компилятора одной строкой — как печатает CLI.</summary>
+    /// <summary>Диагностика компилятора одной строкой — как печатает CLI
+    /// (P4-30: вместе с кодом — <c>Ошибка [unknown-type] (3:5): …</c>).</summary>
     private static string FormatDiagnostic(Compiler.Semantics.Diagnostic d)
-        => $"{(d.Severity == Compiler.Semantics.DiagnosticSeverity.Error ? "Ошибка" : "Предупреждение")} " +
-           $"({d.Span.Line}:{d.Span.Column}): {d.Message}";
+        => Compiler.Semantics.DiagnosticText.Line(d);
 }

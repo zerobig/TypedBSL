@@ -65,7 +65,7 @@ internal sealed class InlineArrayDesugarer
             if (!existing.Add(h.Name))
                 _diagnostics.Add(new Diagnostic(h.Span,
                     $"Сгенерированный хелпер '{h.Name}' конфликтует с существующей функцией модуля.",
-                    DiagnosticSeverity.Error));
+                    DiagnosticSeverity.Error, DiagnosticCodes.GeneratedNameConflict));
             else
                 newDecls.Add(h);
         }
@@ -423,6 +423,10 @@ internal sealed class InlineArrayDesugarer
             CompilerDirectives: Array.Empty<string>(), Context: ctx);
     }
 
+    /// <summary>Все диагностики этого прохода — «конструкция не поддерживается
+    /// в этой позиции» (spread/лямбда), см.
+    /// <see cref="DiagnosticCodes.UnsupportedFeature"/>.</summary>
     private void Error(SourceSpan span, string message)
-        => _diagnostics.Add(new Diagnostic(span, message, DiagnosticSeverity.Error));
+        => _diagnostics.Add(new Diagnostic(span, message, DiagnosticSeverity.Error,
+            DiagnosticCodes.UnsupportedFeature));
 }

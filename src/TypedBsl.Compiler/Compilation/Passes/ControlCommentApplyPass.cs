@@ -26,7 +26,8 @@ public sealed class ControlCommentApplyPass : IAstPass
 
         var result = ControlCommentParser.Parse(context.SourceText);
         var diagnostics = result.Warnings
-            .Select(w => new Diagnostic(SourceSpan.None, w, DiagnosticSeverity.Warning))
+            .Select(w => new Diagnostic(SourceSpan.None, w, DiagnosticSeverity.Warning,
+                DiagnosticCodes.ControlComment))
             .ToList();
 
         if (result.ModuleKind is { } kind)

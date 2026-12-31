@@ -235,7 +235,7 @@ public class OneScriptTestCommandTests
             Parsed(p.ManifestPath, "--strict"), stdout, stderr, oscriptPath: oscript);
 
         Assert.Equal(TestCommand.ExitCompileError, exit);
-        Assert.Contains("Ошибка (", stderr.ToString());
+        Assert.Contains("Ошибка [type-mismatch] (", stderr.ToString());
         Assert.DoesNotContain("пройден", stdout.ToString());
     }
 

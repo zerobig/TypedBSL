@@ -43,7 +43,8 @@ public static class DependencyResolver
             {
                 diagnostics.Add(Error(
                     $"Недопустимое имя пакета '{name}' в dependencies: имя становится " +
-                    "каталогом в .typedbsl/packages (годятся буквы, цифры, '-', '_', '.')."));
+                    "каталогом в .typedbsl/packages (годятся буквы, цифры, '-', '_', '.').",
+                    DiagnosticCodes.DependencyInvalid));
                 continue;
             }
 
@@ -80,7 +81,9 @@ public static class DependencyResolver
         catch (Exception ex)
         {
             broken = true;
-            diagnostics.Add(Error($"Не удалось загрузить typedbsl.lock.json: {ex.Message}"));
+            diagnostics.Add(Error(
+                $"Не удалось загрузить typedbsl.lock.json: {ex.Message}",
+                DiagnosticCodes.ManifestInvalid));
             return null;
         }
     }
@@ -97,7 +100,8 @@ public static class DependencyResolver
         {
             diagnostics.Add(Error(
                 $"Зависимость '{name}': некорректный диапазон версии '{requested}' " +
-                "(ожидается 0.5.0, ^0.5.0 или ~0.5.0)." + VersionRange.PathHint(requested)));
+                "(ожидается 0.5.0, ^0.5.0 или ~0.5.0)." + VersionRange.PathHint(requested),
+                DiagnosticCodes.DependencyInvalid));
             return;
         }
 
@@ -105,7 +109,8 @@ public static class DependencyResolver
         {
             diagnostics.Add(Error(
                 $"Зависимость '{name}' ({requested}) не зафиксирована в typedbsl.lock.json. " +
-                "Выполните: typedbsl package install"));
+                "Выполните: typedbsl package install",
+                DiagnosticCodes.DependencyNotLocked));
             return;
         }
 
@@ -113,7 +118,8 @@ public static class DependencyResolver
         {
             diagnostics.Add(Error(
                 $"Пакет '{name}': в typedbsl.lock.json некорректная версия '{locked.Version}'. " +
-                "Выполните: typedbsl package install"));
+                "Выполните: typedbsl package install",
+                DiagnosticCodes.DependencyNotLocked));
             return;
         }
 
@@ -122,7 +128,8 @@ public static class DependencyResolver
             diagnostics.Add(Error(
                 $"Пакет '{name}': в typedbsl.lock.json зафиксирована версия {lockedVersion}, " +
                 $"а в typedbsl.json запрошен диапазон {requested}. " +
-                "Выполните: typedbsl package install"));
+                "Выполните: typedbsl package install",
+                DiagnosticCodes.DependencyNotLocked));
             return;
         }
 
@@ -131,7 +138,8 @@ public static class DependencyResolver
         if (!File.Exists(manifestPath))
         {
             diagnostics.Add(Error(
-                $"Пакет '{name}' {locked.Version} не установлен. Выполните: typedbsl package install"));
+                $"Пакет '{name}' {locked.Version} не установлен. Выполните: typedbsl package install",
+                DiagnosticCodes.DependencyNotInstalled));
             return;
         }
 
@@ -152,14 +160,18 @@ public static class DependencyResolver
         var directory = Path.GetFullPath(Path.Combine(manifestDirectory, path));
         if (!Directory.Exists(directory))
         {
-            diagnostics.Add(Error($"Каталог пакета '{name}' не найден: {path}"));
+            diagnostics.Add(Error(
+                $"Каталог пакета '{name}' не найден: {path}",
+                DiagnosticCodes.DependencyNotInstalled));
             return;
         }
 
         var manifestPath = Path.Combine(directory, PackageLayout.ManifestFileName);
         if (!File.Exists(manifestPath))
         {
-            diagnostics.Add(Error($"В каталоге пакета '{name}' ({path}) нет typedbsl.json."));
+            diagnostics.Add(Error(
+                $"В каталоге пакета '{name}' ({path}) нет typedbsl.json.",
+                DiagnosticCodes.ManifestInvalid));
             return;
         }
 
@@ -181,7 +193,9 @@ public static class DependencyResolver
         catch (Exception ex)
         {
             manifest = null!;
-            diagnostics.Add(Error($"{what}: не удалось загрузить typedbsl.json: {ex.Message}"));
+            diagnostics.Add(Error(
+                $"{what}: не удалось загрузить typedbsl.json: {ex.Message}",
+                DiagnosticCodes.ManifestInvalid));
             return false;
         }
     }
@@ -203,9 +217,10 @@ public static class DependencyResolver
                 $"Пакет {package.DisplayName} объявляет свои зависимости ({string.Join(", ", own.Keys)}), " +
                 "но транзитивные зависимости не поддерживаются: добавьте нужные пакеты " +
                 "в dependencies своего typedbsl.json.",
-                DiagnosticSeverity.Warning));
+                DiagnosticSeverity.Warning, DiagnosticCodes.DependencyTransitive));
         }
     }
 
-    private static Diagnostic Error(string message) => new(SourceSpan.None, message, DiagnosticSeverity.Error);
+    private static Diagnostic Error(string message, string code)
+        => new(SourceSpan.None, message, DiagnosticSeverity.Error, code);
 }

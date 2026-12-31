@@ -98,7 +98,7 @@ public sealed class CommentCapturePass : IAstPass
                 diagnostics.Add(new Diagnostic(
                     new SourceSpan(firstLine, block[0].Column, lastLine, 0),
                     $"Блок комментариев в строке {firstLine} не привязан ни к одному узлу AST.",
-                    DiagnosticSeverity.Warning));
+                    DiagnosticSeverity.Warning, DiagnosticCodes.OrphanComment));
                 continue;
             }
 
@@ -135,7 +135,7 @@ public sealed class CommentCapturePass : IAstPass
                 new SourceSpan(firstLine, block[0].Column, lastLine, 0),
                 $"Блок комментариев в строке {firstLine} отделён пустой строкой от " +
                 $"следующего узла AST (строка {nn.Line}) и отброшен.",
-                DiagnosticSeverity.Warning));
+                DiagnosticSeverity.Warning, DiagnosticCodes.OrphanComment));
         }
 
         var byAnchorReadonly = byAnchor.ToDictionary(

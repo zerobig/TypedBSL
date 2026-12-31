@@ -304,7 +304,7 @@ public sealed class RecordMethodCallDesugarPass : IAstPass
                         $"Метод Record чужого модуля в клиентском контексте пока не поддерживается " +
                         $"('{info.RecordName}.{info.MemberName}'). " +
                         "Перенесите вызов в серверную функцию или используйте поле-функцию.",
-                        DiagnosticSeverity.Error));
+                        DiagnosticSeverity.Error, DiagnosticCodes.UnsupportedFeature));
                     return c;
                 }
 

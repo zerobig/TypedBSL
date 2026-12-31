@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using TypedBsl.Compiler.Ast;
 using TypedBsl.Compiler.Codegen;
 using TypedBsl.Compiler.Compilation.Project;
@@ -125,7 +125,7 @@ public sealed partial class SemanticAnalyzer
         if (_diagnostics.Any(d => d.Span == id.Span
                 && d.Message.StartsWith(message, StringComparison.Ordinal)))
             return;
-        TypeErrorOrWarn(id.Span, message);
+        TypeErrorOrWarn(id.Span, message, DiagnosticCodes.UndefinedName);
     }
 
     /// <summary>P4-9: запоминает span вхождения нетипизированного массива
@@ -788,7 +788,7 @@ public sealed partial class SemanticAnalyzer
             if (enumInfo.Properties.TryGetValue(m.Member, out var enumValueType))
                 return TypeConversion.FromName(enumValueType);
             TypeErrorOrWarn(MemberSpan(m),
-                $"Системное перечисление '{enumInfo.Name}' не имеет значения '{m.Member}'.");
+                $"Системное перечисление '{enumInfo.Name}' не имеет значения '{m.Member}'.", DiagnosticCodes.UnknownMember);
             return Type.Unknown;
         }
 
@@ -805,7 +805,7 @@ public sealed partial class SemanticAnalyzer
                 if (memberType is FunctionType memberFn) return memberFn;
                 TypeErrorOrWarn(MemberSpan(m),
                     $"'{modRef.Name}.{m.Member}' — это тип (Record), а не функция: " +
-                    $"значение создаётся через 'Новый {modRef.Name}.{m.Member}(...)'.");
+                    $"значение создаётся через 'Новый {modRef.Name}.{m.Member}(...)'.", DiagnosticCodes.NotCallable);
                 return Type.Unknown;
             }
 
@@ -813,7 +813,7 @@ public sealed partial class SemanticAnalyzer
             // в symbol table его нет — ошибка принадлежит самому модулю (P2-13).
             if (_projectContext?.ByName.ContainsKey(modRef.Name) == true)
                 Error(MemberSpan(m),
-                    $"Функция '{m.Member}' в модуле '{modRef.Name}' не экспортная.");
+                    $"Функция '{m.Member}' в модуле '{modRef.Name}' не экспортная.", DiagnosticCodes.NotExported);
             return Type.Unknown;
         }
 
@@ -863,7 +863,7 @@ public sealed partial class SemanticAnalyzer
             {
                 TypeErrorOrWarn(MemberSpan(m),
                     $"Доступ к члену '{m.Member}' на обобщённом параметре без bound. " +
-                    $"Добавьте bound (например, '<{tv.Name}: RecordName>').");
+                    $"Добавьте bound (например, '<{tv.Name}: RecordName>').", DiagnosticCodes.GenericWithoutBound);
                 return Type.Unknown;
             }
             target = tv.Bound;
@@ -874,7 +874,7 @@ public sealed partial class SemanticAnalyzer
             TypeErrorOrWarn(MemberSpan(m),
                 $"Доступ к члену '{m.Member}' на union-типе '{target}'. " +
                 "Сначала сузьте тип (narrowing через 'ЭтоТипЗнч' " +
-                "либо объявите конкретный тип).");
+                "либо объявите конкретный тип).", DiagnosticCodes.NeedsNarrowing);
             return Type.Unknown;
         }
 
@@ -891,12 +891,12 @@ public sealed partial class SemanticAnalyzer
                 TypeErrorOrWarn(MemberSpan(m),
                     $"Колонка '{m.Member}' табличной части '{tt.Name}' доступна " +
                     $"только через строку. Используйте '{tt.Name}[0].{m.Member}' " +
-                    $"или 'Для Каждого ... '.");
+                    $"или 'Для Каждого ... '.", DiagnosticCodes.InvalidMemberAccess);
                 return Type.Unknown;
             }
 
             TypeErrorOrWarn(MemberSpan(m),
-                $"Табличная часть '{tt.Name}' не имеет поля или метода '{m.Member}'.");
+                $"Табличная часть '{tt.Name}' не имеет поля или метода '{m.Member}'.", DiagnosticCodes.UnknownMember);
             return Type.Unknown;
         }
 
@@ -913,8 +913,8 @@ public sealed partial class SemanticAnalyzer
                 return qsMethod.Type;
 
             var qsMsg = $"Выборка запроса (схема '{qs.Row.Name}') не имеет поля '{m.Member}'.";
-            if (_strict) Error(MemberSpan(m), qsMsg);
-            else Warn(MemberSpan(m), qsMsg + NonStrictSuffix);
+            if (_strict) Error(MemberSpan(m), qsMsg, DiagnosticCodes.UnknownMember);
+            else Warn(MemberSpan(m), qsMsg + NonStrictSuffix, DiagnosticCodes.UnknownMember);
             return Type.Unknown;
         }
 
@@ -968,8 +968,8 @@ public sealed partial class SemanticAnalyzer
             if (field is not null) return field.Type;
 
             var msg = $"Record '{rt.Name}' не имеет поля '{m.Member}'.";
-            if (_strict) Error(MemberSpan(m), msg);
-            else Warn(MemberSpan(m), msg + NonStrictSuffix);
+            if (_strict) Error(MemberSpan(m), msg, DiagnosticCodes.UnknownMember);
+            else Warn(MemberSpan(m), msg + NonStrictSuffix, DiagnosticCodes.UnknownMember);
             return Type.Unknown;
         }
 
@@ -984,8 +984,8 @@ public sealed partial class SemanticAnalyzer
             if (pt.HasUnknownFields) return Type.Unknown;
 
             var msg = $"Платформенный тип '{pt.Name}' не имеет поля '{m.Member}'.";
-            if (_strict) Error(MemberSpan(m), msg);
-            else Warn(MemberSpan(m), msg + NonStrictSuffix);
+            if (_strict) Error(MemberSpan(m), msg, DiagnosticCodes.UnknownMember);
+            else Warn(MemberSpan(m), msg + NonStrictSuffix, DiagnosticCodes.UnknownMember);
             return Type.Unknown;
         }
 
@@ -1033,8 +1033,8 @@ public sealed partial class SemanticAnalyzer
             if (m.Member.Equals("Ключ", StringComparison.OrdinalIgnoreCase)) return kv.Key;
             if (m.Member.Equals("Значение", StringComparison.OrdinalIgnoreCase)) return kv.Value;
             var msg = $"Тип 'КлючИЗначение' не имеет поля '{m.Member}'.";
-            if (_strict) Error(MemberSpan(m), msg);
-            else Warn(MemberSpan(m), msg + NonStrictSuffix);
+            if (_strict) Error(MemberSpan(m), msg, DiagnosticCodes.UnknownMember);
+            else Warn(MemberSpan(m), msg + NonStrictSuffix, DiagnosticCodes.UnknownMember);
             return Type.Unknown;
         }
 
@@ -1049,8 +1049,8 @@ public sealed partial class SemanticAnalyzer
 
         var msg2 = $"Структура не имеет поля '{m.Member}'. " +
                    "Объявите переменную как 'Перем X: Структура' для динамического доступа.";
-        if (_strict) Error(MemberSpan(m), msg2);
-        else Warn(MemberSpan(m), msg2 + NonStrictSuffix);
+        if (_strict) Error(MemberSpan(m), msg2, DiagnosticCodes.UnknownMember);
+        else Warn(MemberSpan(m), msg2 + NonStrictSuffix, DiagnosticCodes.UnknownMember);
         return Type.Unknown;
     }
 
@@ -1099,8 +1099,8 @@ public sealed partial class SemanticAnalyzer
 
         var msg = $"В конфигурации нет {collection.Kind.Genitive} '{m.Member}' "
                 + $"(коллекция '{collection.Kind.Root}').";
-        if (_strict) Error(MemberSpan(m), msg);
-        else Warn(MemberSpan(m), msg + NonStrictSuffix);
+        if (_strict) Error(MemberSpan(m), msg, DiagnosticCodes.UnknownMember);
+        else Warn(MemberSpan(m), msg + NonStrictSuffix, DiagnosticCodes.UnknownMember);
         return collection.ElementType;
     }
 
@@ -1125,8 +1125,8 @@ public sealed partial class SemanticAnalyzer
         }
 
         var msg = $"{subject} (схема '{schemaName}') не имеет поля '{m.Member}'.";
-        if (_strict) Error(MemberSpan(m), msg);
-        else Warn(MemberSpan(m), msg + NonStrictSuffix);
+        if (_strict) Error(MemberSpan(m), msg, DiagnosticCodes.UnknownMember);
+        else Warn(MemberSpan(m), msg + NonStrictSuffix, DiagnosticCodes.UnknownMember);
         return Type.Unknown;
     }
 
@@ -1163,8 +1163,8 @@ public sealed partial class SemanticAnalyzer
             _ => $"Вид метаданных '{platformName}' не имеет члена '{member}'.",
         };
 
-        if (_strict) Error(span, msg);
-        else Warn(span, msg + NonStrictSuffix);
+        if (_strict) Error(span, msg, DiagnosticCodes.UnknownMember);
+        else Warn(span, msg + NonStrictSuffix, DiagnosticCodes.UnknownMember);
     }
 
     /// <summary>
@@ -1182,7 +1182,7 @@ public sealed partial class SemanticAnalyzer
     {
         if (library.MetadataKind is null)
             TypeErrorOrWarn(MemberSpan(m),
-                $"Библиотека значений '{library.Name}' не имеет значения '{m.Member}'.");
+                $"Библиотека значений '{library.Name}' не имеет значения '{m.Member}'.", DiagnosticCodes.UnknownMember);
         return TypeConversion.FromName(library.ValueType);
     }
 
@@ -1213,7 +1213,7 @@ public sealed partial class SemanticAnalyzer
             TypeErrorOrWarn(ix.Span,
                 $"Индексация union-типа '{target}'. " +
                 "Сначала сузьте тип (narrowing через 'ЭтоТипЗнч' " +
-                "либо объявите конкретный тип).");
+                "либо объявите конкретный тип).", DiagnosticCodes.NeedsNarrowing);
         }
         return Type.Unknown;
     }
@@ -1231,7 +1231,7 @@ public sealed partial class SemanticAnalyzer
             if (index < 0 || index >= tuple.Arity)
             {
                 TypeErrorOrWarn(ix.Span,
-                    $"Индекс {index} вне диапазона кортежа '{tuple}': элементов {tuple.Arity}.");
+                    $"Индекс {index} вне диапазона кортежа '{tuple}': элементов {tuple.Arity}.", DiagnosticCodes.InvalidIndex);
                 return Type.Unknown;
             }
             return tuple.Elements[index];
@@ -1255,7 +1255,7 @@ public sealed partial class SemanticAnalyzer
         {
             const string message = "Незавершённое обращение: после '.' ожидается имя члена.";
             if (!_diagnostics.Any(d => d.Span == c.Span && d.Message == message))
-                Error(c.Span, message);
+                Error(c.Span, message, DiagnosticCodes.InvalidDeclaration);
             return TypeOf(c.Target, scope);
         }
 
@@ -1277,7 +1277,7 @@ public sealed partial class SemanticAnalyzer
         {
             Error(c.Span,
                 $"Record '{recId.Name}' создаётся только через 'Новый {recId.Name}(...)', " +
-                "а не вызовом как функции.");
+                "а не вызовом как функции.", DiagnosticCodes.NotARecord);
             foreach (var a in c.Arguments)
                 if (a is not null) TypeOf(a, scope);
             return Type.Unknown;
@@ -1310,7 +1310,7 @@ public sealed partial class SemanticAnalyzer
             {
                 Error(c.Span,
                     $"В 'СтрШаблон' {c.Arguments.Count - 1} параметров, а плейсхолдеров " +
-                    $"%1…%{TemplateMaxArgs} не больше {TemplateMaxArgs}: лишние не подставятся.");
+                    $"%1…%{TemplateMaxArgs} не больше {TemplateMaxArgs}: лишние не подставятся.", DiagnosticCodes.WrongArgCount);
             }
             return CheckFunctionCallArgs(pf.Type, c.Arguments, scope, c.Span,
                 variadic: pf.Variadic, platform: PlatformCallInfo.From(pf));
@@ -1357,7 +1357,7 @@ public sealed partial class SemanticAnalyzer
                 {
                     TypeErrorOrWarn(c.Span,
                         $"Вызов '{m.Member}' на обобщённом параметре без bound. " +
-                        $"Добавьте bound (например, '<{tv.Name}: RecordName>').");
+                        $"Добавьте bound (например, '<{tv.Name}: RecordName>').", DiagnosticCodes.GenericWithoutBound);
                     return Type.Unknown;
                 }
                 objType = tv.Bound;
@@ -1368,7 +1368,7 @@ public sealed partial class SemanticAnalyzer
                 TypeErrorOrWarn(c.Span,
                     $"Вызов '{m.Member}' на union-типе '{objType}'. " +
                     "Сначала сузьте тип (narrowing через 'ЭтоТипЗнч' — P2-1.5, " +
-                    "либо объявите конкретный тип).");
+                    "либо объявите конкретный тип).", DiagnosticCodes.NeedsNarrowing);
                 foreach (var a in c.Arguments)
                     if (a is not null) TypeOf(a, scope);
                 return Type.Unknown;
@@ -1387,14 +1387,14 @@ public sealed partial class SemanticAnalyzer
                     TypeErrorOrWarn(c.Span,
                         $"Колонка '{m.Member}' табличной части '{tt.Name}' не является " +
                         $"функцией. Используйте строку: 'Товары.Добавить().{m.Member}' " +
-                        $"или 'Товары[0].{m.Member}'.");
+                        $"или 'Товары[0].{m.Member}'.", DiagnosticCodes.InvalidMemberAccess);
                     foreach (var a in c.Arguments)
                         if (a is not null) TypeOf(a, scope);
                     return Type.Unknown;
                 }
 
                 TypeErrorOrWarn(c.Span,
-                    $"Табличная часть '{tt.Name}' не имеет метода '{m.Member}'.");
+                    $"Табличная часть '{tt.Name}' не имеет метода '{m.Member}'.", DiagnosticCodes.UnknownMember);
                 foreach (var a in c.Arguments)
                     if (a is not null) TypeOf(a, scope);
                 return Type.Unknown;
@@ -1427,13 +1427,13 @@ public sealed partial class SemanticAnalyzer
                     // вернуть тип поля, а не «Record field … is not a function».
                     if (c.Arguments.Count == 0)
                         return field.Type;
-                    Error(c.Span, $"Поле '{m.Member}' — не функция, его нельзя вызвать.");
+                    Error(c.Span, $"Поле '{m.Member}' — не функция, его нельзя вызвать.", DiagnosticCodes.NotCallable);
                     return Type.Unknown;
                 }
 
                 var msg = $"Record '{rt.Name}' не имеет члена '{m.Member}'.";
-                if (_strict) Error(c.Span, msg);
-                else Warn(c.Span, msg + NonStrictSuffix);
+                if (_strict) Error(c.Span, msg, DiagnosticCodes.UnknownMember);
+                else Warn(c.Span, msg + NonStrictSuffix, DiagnosticCodes.UnknownMember);
                 foreach (var a in c.Arguments)
                     if (a is not null) TypeOf(a, scope);
                 return Type.Unknown;
@@ -1455,7 +1455,7 @@ public sealed partial class SemanticAnalyzer
 
                 if (platform.GetField(m.Member) is not null)
                 {
-                    Error(c.Span, $"Поле '{m.Member}' не является функцией и не может быть вызвано.");
+                    Error(c.Span, $"Поле '{m.Member}' не является функцией и не может быть вызвано.", DiagnosticCodes.NotCallable);
                     return Type.Unknown;
                 }
 
@@ -1468,8 +1468,8 @@ public sealed partial class SemanticAnalyzer
                 }
 
                 var msg = $"Платформенный тип '{platform.Name}' не имеет метода '{m.Member}'.";
-                if (_strict) Error(c.Span, msg);
-                else Warn(c.Span, msg + NonStrictSuffix);
+                if (_strict) Error(c.Span, msg, DiagnosticCodes.UnknownMember);
+                else Warn(c.Span, msg + NonStrictSuffix, DiagnosticCodes.UnknownMember);
                 foreach (var a in c.Arguments)
                     if (a is not null) TypeOf(a, scope);
                 return Type.Unknown;
@@ -1547,7 +1547,7 @@ public sealed partial class SemanticAnalyzer
                     if (fieldType is FunctionType ft)
                         return CheckFunctionCallArgs(ft, c.Arguments, scope, c.Span);
                     Error(c.Span,
-                        $"Поле '{m.Member}' не является функцией и не может быть вызвано.");
+                        $"Поле '{m.Member}' не является функцией и не может быть вызвано.", DiagnosticCodes.NotCallable);
                     return Type.Unknown;
                 }
 
@@ -1571,13 +1571,13 @@ public sealed partial class SemanticAnalyzer
                         $"Лямбда передана в '{m.Member}' на объекте типа '{objType}'. " +
                         "Межмодульная функция высшего порядка не поддерживается в single-file компиляции. " +
                         "Если '{m.Member}' — интринсик или локальная HoF, используйте " +
-                        "прямой вызов 'Метод(Объект, ...)'.");
+                        "прямой вызов 'Метод(Объект, ...)'.", DiagnosticCodes.UnsupportedFeature);
                 }
                 else
                 {
                     TypeErrorOrWarn(c.Span,
                         $"Структура не имеет метода '{m.Member}'. " +
-                        "Объявите переменную как 'Перем X: Структура' для динамического доступа.");
+                        "Объявите переменную как 'Перем X: Структура' для динамического доступа.", DiagnosticCodes.UnknownMember);
                 }
                 foreach (var a in c.Arguments)
                     if (a is not null) TypeOf(a, scope);
@@ -1590,7 +1590,7 @@ public sealed partial class SemanticAnalyzer
                     $"Лямбда передана в '{m.Member}' на объекте типа '{objType}'. " +
                     "Межмодульная функция высшего порядка не поддерживается в single-file компиляции. " +
                     "Если '{m.Member}' — интринсик или локальная HoF, используйте " +
-                    "прямой вызов 'Метод(Объект, ...)'.");
+                    "прямой вызов 'Метод(Объект, ...)'.", DiagnosticCodes.UnsupportedFeature);
                 foreach (var a in c.Arguments)
                     if (a is not null) TypeOf(a, scope);
                 return Type.Unknown;
@@ -1611,7 +1611,7 @@ public sealed partial class SemanticAnalyzer
             var fnMsg = $"Функция или процедура '{unknownFn.Name}' не найдена.";
             if (!_diagnostics.Any(d => d.Span == c.Span
                     && d.Message.StartsWith(fnMsg, StringComparison.Ordinal)))
-                TypeErrorOrWarn(c.Span, fnMsg);
+                TypeErrorOrWarn(c.Span, fnMsg, DiagnosticCodes.UndefinedName);
             foreach (var a in c.Arguments)
                 if (a is not null) TypeOf(a, scope);
             return Type.Unknown;
@@ -1706,7 +1706,7 @@ public sealed partial class SemanticAnalyzer
                     // Пропущенный аргумент: допустим только для optional-параметров.
                     if (i < ft.Parameters.Count - ft.OptionalCount)
                         Error(callSpan,
-                            $"Параметр {i + 1} не может быть пропущен — нет значения по умолчанию.");
+                            $"Параметр {i + 1} не может быть пропущен — нет значения по умолчанию.", DiagnosticCodes.MissingArgument);
                     continue;
                 }
 
@@ -1725,7 +1725,7 @@ public sealed partial class SemanticAnalyzer
                 if (IsUndefinedInPlatformOptional(argActual, i, platform)) continue;
                 if (!TypeCompat.IsCompatible(argExpected, argActual))
                     TypeErrorOrWarn(arg.Span, WithPlatformSignature(
-                        $"Аргумент {i + 1}: ожидается '{argExpected}', получено '{argActual}'.", platform));
+                        $"Аргумент {i + 1}: ожидается '{argExpected}', получено '{argActual}'.", platform), DiagnosticCodes.TypeMismatch);
             }
             return ft.Return;
         }
@@ -1748,7 +1748,7 @@ public sealed partial class SemanticAnalyzer
             {
                 if (i < ft.Parameters.Count - ft.OptionalCount)
                     Error(callSpan,
-                        $"Параметр {i + 1} не может быть пропущен — нет значения по умолчанию.");
+                        $"Параметр {i + 1} не может быть пропущен — нет значения по умолчанию.", DiagnosticCodes.MissingArgument);
                 continue;
             }
 
@@ -1779,7 +1779,7 @@ public sealed partial class SemanticAnalyzer
 
             TypeErrorOrWarn(arg.Span, WithPlatformSignature(
                 $"Аргумент {i + 1}: тип '{argActual}' не соответствует " +
-                $"обобщённому параметру '{argPattern}'.", platform));
+                $"обобщённому параметру '{argPattern}'.", platform), DiagnosticCodes.TypeMismatch);
         }
 
         // Второй проход для отложенных union-параметров.
@@ -1800,7 +1800,7 @@ public sealed partial class SemanticAnalyzer
                   "Укажите их явно или измените сигнатуру."
                 : $"Аргумент {i + 1}: тип '{argActual}' не соответствует " +
                   $"обобщённому параметру '{argPattern}'.";
-            TypeErrorOrWarn(arg.Span, WithPlatformSignature(message, platform));
+            TypeErrorOrWarn(arg.Span, WithPlatformSignature(message, platform), DiagnosticCodes.TypeMismatch);
         }
 
         return TypeUnifier.Substitute(ft.Return, subst);
@@ -1872,7 +1872,7 @@ public sealed partial class SemanticAnalyzer
                     var fnType = TypeOf(fArg, scope, expectedFn);
                     if (fnType is FunctionType ft && !IsCompatible(Type.Boolean, ft.Return))
                         TypeErrorOrWarn(fArg.Span,
-                            $"Предикат Фильтр должен возвращать Булево, получено '{ft.Return}'");
+                            $"Предикат Фильтр должен возвращать Булево, получено '{ft.Return}'", DiagnosticCodes.TypeMismatch);
                     return Type.Array(elementType);
                 }
             case IntrinsicKind.Reduce:
@@ -1885,7 +1885,7 @@ public sealed partial class SemanticAnalyzer
                     var fnType = TypeOf(fArg, scope, expectedFn);
                     if (fnType is FunctionType ft && !IsCompatible(initType, ft.Return))
                         TypeErrorOrWarn(fArg.Span,
-                            $"Функция Свернуть должна возвращать '{initType}', получено '{ft.Return}'");
+                            $"Функция Свернуть должна возвращать '{initType}', получено '{ft.Return}'", DiagnosticCodes.TypeMismatch);
                     return initType;
                 }
             case IntrinsicKind.ForEach:
@@ -1900,7 +1900,7 @@ public sealed partial class SemanticAnalyzer
                     if (fnType is FunctionType ft && !TypeCompat.IsCompatible(Type.Undefined, ft.Return))
                         TypeErrorOrWarn(fArg.Span,
                             $"ДляКаждого ожидает лямбду без возврата значения, " +
-                            $"получено '{ft.Return}'");
+                            $"получено '{ft.Return}'", DiagnosticCodes.TypeMismatch);
 
                     return Type.Undefined;
                 }
@@ -1927,7 +1927,7 @@ public sealed partial class SemanticAnalyzer
                                         $"Аргумент 2: '{id.Name}' — алиас типа, а не Record. " +
                                         "ЭтоТипЗнч проверяет конкретный Record — перечислите " +
                                         "альтернативы алиаса через 'Или' " +
-                                        "(ЭтоТипЗнч(X, A) Или ЭтоТипЗнч(X, B)).");
+                                        "(ЭтоТипЗнч(X, A) Или ЭтоТипЗнч(X, B)).", DiagnosticCodes.NotARecord);
                                 // Платформенный тип (в том числе примитив) — не Record:
                                 // у него нет маркера __typedbsl_type, поэтому ЭтоТипЗнч
                                 // для него бессмыслен. Подсказываем рабочую форму.
@@ -1938,11 +1938,11 @@ public sealed partial class SemanticAnalyzer
                                         "ЭтоТипЗнч проверяет только Record'ы (по маркеру типа " +
                                         "в структуре). Для платформенных типов используйте " +
                                         $"ТипЗнч(X) = Тип(\"{id.Name}\") — такую проверку " +
-                                        "компилятор понимает как сужение (narrowing).");
+                                        "компилятор понимает как сужение (narrowing).", DiagnosticCodes.NotARecord);
                                 else
                                     Error(id.Span,
                                         $"Аргумент 2: неизвестное имя '{id.Name}'. " +
-                                        "Ожидается имя Record'а или строковый литерал.");
+                                        "Ожидается имя Record'а или строковый литерал.", DiagnosticCodes.TypeMismatch);
                             }
                             else
                             {
@@ -1976,7 +1976,7 @@ public sealed partial class SemanticAnalyzer
                                     : "";
                                 TypeErrorOrWarn(nameArg.Span,
                                     $"Аргумент 2: ожидается 'Строка' или имя Record'а, " +
-                                    $"получено '{argType}'.{hint}");
+                                    $"получено '{argType}'.{hint}", DiagnosticCodes.TypeMismatch);
                             }
                         }
                     }
@@ -2047,7 +2047,7 @@ public sealed partial class SemanticAnalyzer
             TypeErrorOrWarn(b.Span,
                 $"Операция '{b.Op}' с обобщённым параметром без bound. " +
                 "Добавьте bound (например, '<T: Число>') " +
-                "или не используйте операцию в generic-функции.");
+                "или не используйте операцию в generic-функции.", DiagnosticCodes.GenericWithoutBound);
             return Type.Unknown;
         }
 
@@ -2079,7 +2079,7 @@ public sealed partial class SemanticAnalyzer
             {
                 Error(b.Span,
                     $"Оператор '+' не применим к двум датам: '{lEff}' и '{rEff}'. " +
-                    "К дате прибавляется число секунд, разность дат — оператор '-'.");
+                    "К дате прибавляется число секунд, разность дат — оператор '-'.", DiagnosticCodes.InvalidOperands);
                 return Type.Unknown;
             }
 
@@ -2089,7 +2089,7 @@ public sealed partial class SemanticAnalyzer
             {
                 Error(b.Span,
                     $"Оператор '+' требует операнды Число или Строка, " +
-                    $"получено '{lEff}' и '{rEff}'.");
+                    $"получено '{lEff}' и '{rEff}'.", DiagnosticCodes.InvalidOperands);
             }
             return Type.Unknown;
         }
@@ -2103,7 +2103,7 @@ public sealed partial class SemanticAnalyzer
         if (IsDate(lEff) && IsNumber(rEff)) return Type.Date;
         if (IsDate(lEff) && IsDate(rEff)) return Type.Number;
         Error(b.Span, $"Оператор '{b.Op}' требует операнды Число, " +
-                      $"получено '{lEff}' и '{rEff}'.");
+                      $"получено '{lEff}' и '{rEff}'.", DiagnosticCodes.InvalidOperands);
         return Type.Unknown;
     }
 

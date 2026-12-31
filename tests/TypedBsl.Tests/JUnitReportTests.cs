@@ -183,6 +183,22 @@ public class JUnitReportTests
     }
 
     [Fact]
+    public void Render_Compile_Error_Prints_Diagnostic_Code()
+    {
+        // P4-30: код диагностики — часть контракта, он же в JUnit-XML, поэтому
+        // правило CI `grep '[unknown-type]'` работает и по отчёту, и по логу.
+        var run = new TestProjectRun(
+            TestProjectRunStatus.CompileError, [], [
+                new Diagnostic(new SourceSpan(3, 5, 3, 6), "Неизвестный тип 'Х'",
+                    DiagnosticSeverity.Error, DiagnosticCodes.UnknownType) { File = "Модуль.tbsl" }
+            ], [], [], null);
+        var xml = JUnitReport.Render(run);
+
+        var error = Assert.Single(Parse(xml).Descendants("error"));
+        Assert.Equal("Ошибка [unknown-type] (Модуль.tbsl:3:5): Неизвестный тип 'Х'", error.Value);
+    }
+
+    [Fact]
     public void Render_Run_Error_Gives_Error_Suite()
     {
         var run = new TestProjectRun(
@@ -299,7 +315,7 @@ public class JUnitReportTests
         var doc = Parse(File.ReadAllText(junit));
         var error = Assert.Single(doc.Descendants("error"));
         Assert.Equal("Проект не скомпилировался", (string?)error.Attribute("message"));
-        Assert.Contains("Ошибка (", error.Value);
+        Assert.Matches(@"Ошибка \[[a-z][a-z0-9-]+\] \(", error.Value);
         Assert.Contains("Отчёт JUnit записан", stderr.ToString());
     }
 

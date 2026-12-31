@@ -68,7 +68,7 @@ internal sealed class InlineStructDesugarer
             if (!existing.Add(h.Name))
                 _diagnostics.Add(new Diagnostic(h.Span,
                     $"Сгенерированный хелпер '{h.Name}' конфликтует с существующей функцией модуля.",
-                    DiagnosticSeverity.Error));
+                    DiagnosticSeverity.Error, DiagnosticCodes.GeneratedNameConflict));
             else
                 newDecls.Add(h);
         }
@@ -354,8 +354,9 @@ internal sealed class InlineStructDesugarer
             foreach (var nf in rewritten.OfType<NamedStructFieldAst>())
             {
                 if (!seen.Add(nf.Key))
-                    Error(nf.Span,
-                        $"Дублирующийся ключ {nf.Key} в литерале структуры.");
+                    _diagnostics.Add(new Diagnostic(nf.Span,
+                        $"Дублирующийся ключ {nf.Key} в литерале структуры.",
+                        DiagnosticSeverity.Error, DiagnosticCodes.DuplicateStructKey));
             }
         }
 
@@ -484,6 +485,10 @@ internal sealed class InlineStructDesugarer
             CompilerDirectives: Array.Empty<string>(), Context: ctx);
     }
 
+    /// <summary>Все диагностики этого прохода — «конструкция не поддерживается
+    /// в этой позиции» (spread/лямбда), см.
+    /// <see cref="DiagnosticCodes.UnsupportedFeature"/>.</summary>
     private void Error(SourceSpan span, string message)
-        => _diagnostics.Add(new Diagnostic(span, message, DiagnosticSeverity.Error));
+        => _diagnostics.Add(new Diagnostic(span, message, DiagnosticSeverity.Error,
+            DiagnosticCodes.UnsupportedFeature));
 }

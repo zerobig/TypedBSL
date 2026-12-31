@@ -24,7 +24,9 @@
   комментарии над объявлением, а не только AST).
 - У каждой диагностики линтера есть стабильный код (`Diagnostic.Code`, kebab-case)
   из `Semantics/Analysis/LintRuleCodes.cs` — по нему работает подавление
-  управляющими комментариями (см. ниже).
+  управляющими комментариями (см. ниже). Сводный справочник кодов (правила
+  линтера + коды компилятора, как они видны в LSP/CLI) —
+  [`docs/diagnostics.md`](diagnostics.md).
 - Подавление: `Compilation/LintSuppressions.cs`, применяется в
   `SemanticAnalyzePass` (нужен `PassContext.SourceText`; без исходника — no-op).
   В LSP — в `AnalysisCache.GetLintDiagnostics` (`LintSuppressions.Filter` по

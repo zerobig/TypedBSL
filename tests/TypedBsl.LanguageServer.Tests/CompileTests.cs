@@ -115,7 +115,7 @@ public class CompileTests
         var result = await CompileAsync(new ProjectLoader(), new DocumentStore(), module);
 
         Assert.NotEmpty(result.Errors);
-        Assert.Contains(result.Errors, e => e.StartsWith("Ошибка (", StringComparison.Ordinal));
+        Assert.Contains(result.Errors, e => e.StartsWith("Ошибка [return-with-value] (", StringComparison.Ordinal));
         Assert.Equal("", result.Code);
     }
 

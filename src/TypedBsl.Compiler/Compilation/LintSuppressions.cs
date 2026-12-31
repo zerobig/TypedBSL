@@ -215,7 +215,7 @@ public sealed class LintSuppressions
                     new SourceSpan(line, column, line, column + 1),
                     $"Неизвестное правило линтера '{name}' в управляющем комментарии " +
                     $"(строка {line}). Коды правил — docs/lint-rules.md.",
-                    DiagnosticSeverity.Warning));
+                    DiagnosticSeverity.Warning, DiagnosticCodes.UnknownLintRule));
                 continue;
             }
             if (!result.Contains(canonical)) result.Add(canonical);

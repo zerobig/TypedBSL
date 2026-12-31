@@ -37,7 +37,8 @@ public sealed class LoadProjectPass : IProjectPass
         }
         catch (Exception ex)
         {
-            diagnostics.Add(Error($"Не удалось загрузить typedbsl.json: {ex.Message}"));
+            diagnostics.Add(Error($"Не удалось загрузить typedbsl.json: {ex.Message}",
+                DiagnosticCodes.ManifestInvalid));
             return new ProjectPassResult(diagnostics);
         }
 
@@ -46,7 +47,7 @@ public sealed class LoadProjectPass : IProjectPass
             diagnostics.Add(Error(
                 $"Неподдерживаемая версия typedbsl.json: {manifest.Version} " +
                 $"(поддерживаются: {ProjectManifest.MinVersion}–{ProjectManifest.CurrentVersion}). " +
-                "Обновите typedbsl."));
+                "Обновите typedbsl.", DiagnosticCodes.ManifestInvalid));
             return new ProjectPassResult(diagnostics);
         }
 
@@ -60,7 +61,8 @@ public sealed class LoadProjectPass : IProjectPass
             {
                 diagnostics.Add(Error(
                     $"Поле 'name' манифеста ('{manifest.Name}') не годится для имени " +
-                    "runtime-модуля: нужны буквы, цифры или '_'."));
+                    "runtime-модуля: нужны буквы, цифры или '_'.",
+                    DiagnosticCodes.ManifestInvalid));
                 return new ProjectPassResult(diagnostics);
             }
             context.SetRuntimeModuleSuffix(explicitSuffix);
@@ -92,7 +94,7 @@ public sealed class LoadProjectPass : IProjectPass
                 diagnostics.Add(new Diagnostic(
                     SourceSpan.None,
                     $"Путь к метаданным не найден: {manifest.Metadata}",
-                    DiagnosticSeverity.Warning));
+                    DiagnosticSeverity.Warning, DiagnosticCodes.MetadataPathNotFound));
             }
         }
 
@@ -115,14 +117,16 @@ public sealed class LoadProjectPass : IProjectPass
             var position = index + 1;
             if (string.IsNullOrEmpty(entry.File))
             {
-                diagnostics.Add(Error("Элемент манифеста с пустым 'file'."));
+                diagnostics.Add(Error("Элемент манифеста с пустым 'file'.",
+                    DiagnosticCodes.ManifestInvalid));
                 continue;
             }
 
             var filePath = Path.Combine(context.ManifestDirectory, entry.File);
             if (!File.Exists(filePath))
             {
-                diagnostics.Add(Error($"Файл модуля не найден: {entry.File}"));
+                diagnostics.Add(Error($"Файл модуля не найден: {entry.File}",
+                    DiagnosticCodes.ModuleNotFound));
                 continue;
             }
 
@@ -135,7 +139,7 @@ public sealed class LoadProjectPass : IProjectPass
                     $"Файл '{entry.File}' лежит во вложенном проекте " +
                     $"'{Path.GetFileName(nested)}' (там свой typedbsl.json): " +
                     "модуль попадает в два проекта — оставьте его только в одном манифесте.",
-                    DiagnosticSeverity.Warning));
+                    DiagnosticSeverity.Warning, DiagnosticCodes.NestedProject));
             }
 
             if (ParseModule(context, entry, filePath, entry.File, diagnostics) is not { } module)
@@ -152,7 +156,8 @@ public sealed class LoadProjectPass : IProjectPass
                 var firstFile = first > 0 ? manifest.Modules[first - 1].File : "?";
                 diagnostics.Add(Error(
                     $"Дублирующееся имя модуля '{name}': записи манифеста " +
-                    $"№{first} ('{firstFile}') и №{position} ('{entry.File}')."));
+                    $"№{first} ('{firstFile}') и №{position} ('{entry.File}').",
+                    DiagnosticCodes.ModuleDuplicateName));
                 continue;
             }
 
@@ -193,7 +198,8 @@ public sealed class LoadProjectPass : IProjectPass
         }
         catch (Exception ex)
         {
-            diagnostics.Add(Error($"Не удалось прочитать {displayFile}: {ex.Message}"));
+            diagnostics.Add(Error($"Не удалось прочитать {displayFile}: {ex.Message}",
+                DiagnosticCodes.ModuleNotFound));
             return null;
         }
 
@@ -201,7 +207,8 @@ public sealed class LoadProjectPass : IProjectPass
         if (!parse.Success)
         {
             foreach (var err in parse.Errors)
-                diagnostics.Add(Error($"Ошибка разбора в {displayFile}: {err}"));
+                diagnostics.Add(Error($"Ошибка разбора в {displayFile}: {err}",
+                    DiagnosticCodes.SyntaxError));
             // Имя из control comment (`// --module-name=X`) тоже делает модуль
             // «своим» для потребителей, хотя файл и не разобрался (P2-13).
             context.RegisterModuleName(ControlCommentParser.Parse(sourceText).ModuleName
@@ -214,14 +221,16 @@ public sealed class LoadProjectPass : IProjectPass
         var cc = ControlCommentParser.Parse(sourceText);
         foreach (var w in cc.Warnings)
             diagnostics.Add(new Diagnostic(
-                SourceSpan.None, $"{displayFile}: {w}", DiagnosticSeverity.Warning));
+                SourceSpan.None, $"{displayFile}: {w}", DiagnosticSeverity.Warning,
+                DiagnosticCodes.ControlComment));
 
         var name = entry.Name ?? cc.ModuleName;
         if (string.IsNullOrEmpty(name))
         {
             diagnostics.Add(Error(
                 $"Не задано имя модуля для '{displayFile}'. " +
-                "Добавьте 'name' в typedbsl.json или '--module-name=X' в управляющий комментарий."));
+                "Добавьте 'name' в typedbsl.json или '--module-name=X' в управляющий комментарий.",
+                DiagnosticCodes.ModuleNameMissing));
             return null;
         }
 
@@ -231,7 +240,8 @@ public sealed class LoadProjectPass : IProjectPass
             if (!ModuleKindExtensions.TryParse(entry.Kind, out kind))
             {
                 diagnostics.Add(Error(
-                    $"Неизвестный вид модуля '{entry.Kind}' в манифесте для '{displayFile}'."));
+                    $"Неизвестный вид модуля '{entry.Kind}' в манифесте для '{displayFile}'.",
+                    DiagnosticCodes.ModuleKindUnknown));
                 return null;
             }
         }
@@ -266,7 +276,7 @@ public sealed class LoadProjectPass : IProjectPass
             "Укажите 'config-path' вида '<Вид>.<Имя>' (например, 'Catalog.Товары') — " +
             "иначе экспортные методы не попадут в '<Вид>Менеджер.<Имя>' и не будут " +
             "видны из других модулей.",
-            DiagnosticSeverity.Warning));
+            DiagnosticSeverity.Warning, DiagnosticCodes.ManagerKindUnrecognized));
     }
 
     /// <summary>
@@ -279,12 +289,14 @@ public sealed class LoadProjectPass : IProjectPass
         if (ast.TopLevelStatements.Statements.Any(
                 s => s is not RegionStmtAst and not EndRegionStmtAst))
             diagnostics.Add(Error(
-                $"Внешний модуль '{displayFile}' не должен содержать исполняемого кода верхнего уровня."));
+                $"Внешний модуль '{displayFile}' не должен содержать исполняемого кода верхнего уровня.",
+                DiagnosticCodes.ExternalModuleHasCode));
         foreach (var f in ast.Declarations)
         {
             if (f.Body.Statements.Count > 0)
                 diagnostics.Add(Error(
-                    $"Внешний модуль '{displayFile}': метод '{f.Name}' должен иметь пустое тело."));
+                    $"Внешний модуль '{displayFile}': метод '{f.Name}' должен иметь пустое тело.",
+                    DiagnosticCodes.ExternalModuleHasCode));
         }
     }
 
@@ -322,7 +334,8 @@ public sealed class LoadProjectPass : IProjectPass
             diagnostics.Add(Error(
                 $"Пакет {package.DisplayName}: неподдерживаемая версия манифеста " +
                 $"{packageManifest.Version} (поддерживаются: {ProjectManifest.MinVersion}–" +
-                $"{ProjectManifest.CurrentVersion}). Обновите typedbsl."));
+                $"{ProjectManifest.CurrentVersion}). Обновите typedbsl.",
+                DiagnosticCodes.ManifestInvalid));
             return;
         }
 
@@ -338,7 +351,8 @@ public sealed class LoadProjectPass : IProjectPass
 
             if (string.IsNullOrEmpty(entry.File))
             {
-                diagnostics.Add(Error($"Пакет {package.DisplayName}: элемент манифеста с пустым 'file'."));
+                diagnostics.Add(Error($"Пакет {package.DisplayName}: элемент манифеста с пустым 'file'.",
+                    DiagnosticCodes.ManifestInvalid));
                 continue;
             }
 
@@ -349,7 +363,8 @@ public sealed class LoadProjectPass : IProjectPass
             if (!File.Exists(filePath))
             {
                 diagnostics.Add(Error(
-                    $"Пакет {package.DisplayName}: файл модуля не найден: {displayFile}"));
+                    $"Пакет {package.DisplayName}: файл модуля не найден: {displayFile}",
+                    DiagnosticCodes.ModuleNotFound));
                 continue;
             }
 
@@ -364,7 +379,8 @@ public sealed class LoadProjectPass : IProjectPass
                     : $"модулем пакета {existing.Package.DisplayName}";
                 diagnostics.Add(Error(
                     $"Модуль '{name}' пакета {package.DisplayName} конфликтует с {owner}: " +
-                    "имя модуля глобально в конфигурации потребителя — переименуйте один из них."));
+                    "имя модуля глобально в конфигурации потребителя — переименуйте один из них.",
+                    DiagnosticCodes.ModuleNameConflict));
                 continue;
             }
 
@@ -398,7 +414,8 @@ public sealed class LoadProjectPass : IProjectPass
         {
             if (string.IsNullOrEmpty(extra.Name))
             {
-                diagnostics.Add(Error("Модуль без имени: у модуля, переданного текстом, должно быть имя."));
+                diagnostics.Add(Error("Модуль без имени: у модуля, переданного текстом, должно быть имя.",
+                    DiagnosticCodes.ModuleNameMissing));
                 continue;
             }
 
@@ -406,7 +423,8 @@ public sealed class LoadProjectPass : IProjectPass
             {
                 diagnostics.Add(Error(
                     $"Имя модуля '{extra.Name}' уже занято ({existing.FilePath}): " +
-                    "переданный текстом модуль должен иметь своё имя."));
+                    "переданный текстом модуль должен иметь своё имя.",
+                    DiagnosticCodes.ModuleNameConflict));
                 continue;
             }
 
@@ -414,7 +432,8 @@ public sealed class LoadProjectPass : IProjectPass
             if (!parse.Success)
             {
                 foreach (var err in parse.Errors)
-                    diagnostics.Add(Error($"Ошибка разбора в {extra.Name}: {err}"));
+                    diagnostics.Add(Error($"Ошибка разбора в {extra.Name}: {err}",
+                        DiagnosticCodes.SyntaxError));
                 continue;
             }
 
@@ -431,8 +450,8 @@ public sealed class LoadProjectPass : IProjectPass
         }
     }
 
-    private static Diagnostic Error(string message)
-        => new(SourceSpan.None, message, DiagnosticSeverity.Error);
+    private static Diagnostic Error(string message, string code)
+        => new(SourceSpan.None, message, DiagnosticSeverity.Error, code);
 
     /// <summary>
     /// Ближайший вложенный проект файла: каталог между

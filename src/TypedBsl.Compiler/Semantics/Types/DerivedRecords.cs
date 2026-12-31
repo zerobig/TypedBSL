@@ -60,7 +60,8 @@ public static class DerivedRecords
     /// Строит производный Record. Вызывать только после <see cref="IsConstructor"/>.
     /// <paramref name="resolve"/> — резолвер аргумента-типа;
     /// <paramref name="onError"/> — диагностика (severity выбирает вызывающий:
-    /// strict → Error, иначе Warning).
+    /// strict → Error, иначе Warning); аргументы — span, сообщение, код
+    /// (<see cref="DiagnosticCodes"/>).
     ///
     /// Возвращает <see cref="Type.Unknown"/>, если производный тип не построен:
     /// после диагностики (ошибка в аннотации) либо молча — для «Любое» и
@@ -70,7 +71,7 @@ public static class DerivedRecords
     public static Type Resolve(
         NamedTypeRef named,
         Func<TypeRef, Type> resolve,
-        Action<SourceSpan, string> onError)
+        Action<SourceSpan, string, string> onError)
         => named.Name.ToString().Equals(Extend, StringComparison.OrdinalIgnoreCase)
             ? ResolveExtend(named, resolve, onError)
             : ResolveFieldSelection(named, resolve, onError);
@@ -79,7 +80,7 @@ public static class DerivedRecords
     private static Type ResolveFieldSelection(
         NamedTypeRef named,
         Func<TypeRef, Type> resolve,
-        Action<SourceSpan, string> onError)
+        Action<SourceSpan, string, string> onError)
     {
         var args = named.TypeArgsOrEmpty;
         var isOnly = named.Name.ToString().Equals(OnlyFields, StringComparison.OrdinalIgnoreCase);
@@ -87,7 +88,8 @@ public static class DerivedRecords
 
         if (args.Count == 0)
         {
-            onError(named.Span, $"'{ctor}' требует Record и имя поля: {ctor}<Point, \"А\">.");
+            onError(named.Span, $"'{ctor}' требует Record и имя поля: {ctor}<Point, \"А\">.",
+                DiagnosticCodes.WrongArgCount);
             return Type.Unknown;
         }
 
@@ -97,7 +99,8 @@ public static class DerivedRecords
         if (args.Count < 2)
         {
             onError(named.Span,
-                $"'{ctor}' требует хотя бы одно имя поля: {ctor}<{source.Name}, \"А\">.");
+                $"'{ctor}' требует хотя бы одно имя поля: {ctor}<{source.Name}, \"А\">.",
+                DiagnosticCodes.WrongArgCount);
             return Type.Unknown;
         }
 
@@ -108,7 +111,8 @@ public static class DerivedRecords
             if (args[i] is not StringLiteralTypeRef lit)
             {
                 onError(args[i].Span,
-                    $"Аргумент '{ctor}' — имя поля строковым литералом (например, \"А\"), а не тип.");
+                    $"Аргумент '{ctor}' — имя поля строковым литералом (например, \"А\"), а не тип.",
+                    DiagnosticCodes.InvalidDeclaration);
                 ok = false;
                 continue;
             }
@@ -116,7 +120,8 @@ public static class DerivedRecords
             var field = source.GetField(lit.Value);
             if (field is null)
             {
-                onError(lit.Span, $"Record '{source.Name}' не имеет поля '{lit.Value}'.");
+                onError(lit.Span, $"Record '{source.Name}' не имеет поля '{lit.Value}'.",
+                    DiagnosticCodes.UnknownMember);
                 ok = false;
                 continue;
             }
@@ -150,14 +155,15 @@ public static class DerivedRecords
     private static Type ResolveExtend(
         NamedTypeRef named,
         Func<TypeRef, Type> resolve,
-        Action<SourceSpan, string> onError)
+        Action<SourceSpan, string, string> onError)
     {
         var args = named.TypeArgsOrEmpty;
         if (args.Count < 2)
         {
             onError(named.Span,
                 "'Расширить' требует Record и поля расширения: " +
-                "Расширить<Point, {Цвет: Строка}> или Расширить<Point, Размер>.");
+                "Расширить<Point, {Цвет: Строка}> или Расширить<Point, Размер>.",
+                DiagnosticCodes.WrongArgCount);
             return Type.Unknown;
         }
 
@@ -190,7 +196,8 @@ public static class DerivedRecords
                 default:
                     onError(args[i].Span,
                         "Аргумент 'Расширить' должен быть Record'ом или структурой {...}, " +
-                        $"а не '{argType}'.");
+                        $"а не '{argType}'.",
+                        DiagnosticCodes.TypeMismatch);
                     ok = false;
                     continue;
             }
@@ -201,7 +208,8 @@ public static class DerivedRecords
                 {
                     onError(args[i].Span,
                         $"Поле '{f.Name}' уже есть в '{source.Name}': 'Расширить' добавляет только новые поля. " +
-                        $"Для замены типа — Расширить<БезПолей<{source.Name}, \"{f.Name}\">, {{...}}>.");
+                        $"Для замены типа — Расширить<БезПолей<{source.Name}, \"{f.Name}\">, {{...}}>.",
+                        DiagnosticCodes.DuplicateName);
                     ok = false;
                     continue;
                 }
@@ -225,7 +233,7 @@ public static class DerivedRecords
         TypeRef arg,
         string ctor,
         Func<TypeRef, Type> resolve,
-        Action<SourceSpan, string> onError,
+        Action<SourceSpan, string, string> onError,
         out RecordType source)
     {
         source = null!;
@@ -237,7 +245,8 @@ public static class DerivedRecords
         }
         if (resolved is UnknownType or TypeVarType) return false;
 
-        onError(arg.Span, $"Первый аргумент '{ctor}' должен быть Record'ом, а не '{resolved}'.");
+        onError(arg.Span, $"Первый аргумент '{ctor}' должен быть Record'ом, а не '{resolved}'.",
+            DiagnosticCodes.NotARecord);
         return false;
     }
 

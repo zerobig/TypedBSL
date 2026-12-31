@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using TypedBsl.Compiler.Ast;
 using TypedBsl.Compiler.Codegen;
 using TypedBsl.Compiler.Compilation;
@@ -22,7 +22,7 @@ public sealed partial class SemanticAnalyzer
             var msg = UnknownTypeMessage(nt.QualifiedName);
             // Дедуп: params резолвятся дважды (CollectModuleDeclarations + CheckFunction).
             if (!_diagnostics.Any(d => d.Span == span && d.Message == msg))
-                Error(span, msg);
+                Error(span, msg, DiagnosticCodes.UnknownType);
             return Type.Unknown;
         }
         return resolved;
@@ -979,7 +979,7 @@ public sealed partial class SemanticAnalyzer
         {
             TypeErrorOrWarn(u.Span,
                 $"Унарная операция '{u.Op}' с обобщённым параметром без bound. " +
-                "Добавьте bound (например, '<T: Число>').");
+                "Добавьте bound (например, '<T: Число>').", DiagnosticCodes.GenericWithoutBound);
             return Type.Unknown;
         }
 
@@ -1084,24 +1084,24 @@ public sealed partial class SemanticAnalyzer
                         Error(tp.Span,
                             $"'{tp.TypeName}' — алиас типа, а не Record: паттерн должен быть " +
                             "конкретным Record'ом — перечислите альтернативы алиаса " +
-                            "(Когда A =>, Когда B =>).");
+                            "(Когда A =>, Когда B =>).", DiagnosticCodes.NotARecord);
                     else
                         Error(tp.Span,
                             $"Pattern '{tp.TypeName}' должен быть Record, платформенным или " +
-                            "primitive-типом (Число, Строка, Булево, Дата, Неопределено, Null)");
+                            "primitive-типом (Число, Строка, Булево, Дата, Неопределено, Null)", DiagnosticCodes.InvalidPattern);
                     return null;
                 }
 
                 if (!IsCasePatternCompatible(selectorType, guardType))
                 {
                     Error(tp.Span,
-                        $"Паттерн '{tp.TypeName}' несовместим с типом селектора '{selectorType}'");
+                        $"Паттерн '{tp.TypeName}' несовместим с типом селектора '{selectorType}'", DiagnosticCodes.InvalidPattern);
                     return null;
                 }
 
                 if (!IsCaseBranchReachable(guardType, selectorType, coveredAlts, coveredNonUnion))
                 {
-                    Error(tp.Span, $"Недостижимый паттерн '{tp.TypeName}': уже покрыт предыдущей веткой");
+                    Error(tp.Span, $"Недостижимый паттерн '{tp.TypeName}': уже покрыт предыдущей веткой", DiagnosticCodes.UnreachablePattern);
                     return null;
                 }
 
@@ -1124,7 +1124,7 @@ public sealed partial class SemanticAnalyzer
                 var litType = TypeOfLiteral(lp.Value);
                 if (!IsCasePatternCompatible(selectorType, litType))
                 {
-                    Error(lp.Span, $"Литерал несовместим с типом селектора '{selectorType}'");
+                    Error(lp.Span, $"Литерал несовместим с типом селектора '{selectorType}'", DiagnosticCodes.InvalidPattern);
                     return null;
                 }
                 // Reachability: тот же literal уже покрыт выше.
@@ -1136,7 +1136,7 @@ public sealed partial class SemanticAnalyzer
                 };
                 if (coveredLiterals.Contains(litKey))
                 {
-                    Error(lp.Span, "Недостижимый литерал: уже покрыт предыдущей веткой");
+                    Error(lp.Span, "Недостижимый литерал: уже покрыт предыдущей веткой", DiagnosticCodes.UnreachablePattern);
                     return null;
                 }
                 if (covers) coveredLiterals.Add(litKey);
@@ -1248,7 +1248,7 @@ public sealed partial class SemanticAnalyzer
                 var names = uncovered.Select(a => TypeText.Format(a, _currentModuleName)).ToList();
                 Error(span,
                     $"Выбор без Иначе: не покрыты {string.Join(", ", names)}. " +
-                    "Добавьте ветки или Иначе.",
+                    "Добавьте ветки или Иначе.", DiagnosticCodes.NonExhaustiveMatch,
                     // P5-46: те же имена — данные правки «вставить ветки».
                     fix: new DiagnosticFix(DiagnosticFixKinds.CaseExhaustive, names));
             }
@@ -1257,7 +1257,7 @@ public sealed partial class SemanticAnalyzer
         if (!coveredNonUnion)
             Error(span,
                 "Выбор без Иначе требует, чтобы type-паттерн покрывал тип селектора " +
-                "(либо добавьте Иначе для literal/partial matching).");
+                "(либо добавьте Иначе для literal/partial matching).", DiagnosticCodes.NonExhaustiveMatch);
     }
 
     /// <summary>
@@ -1356,7 +1356,7 @@ public sealed partial class SemanticAnalyzer
                 if (rt.IsGeneric && n.TypeArgsOrEmpty.Count == 0)
                 {
                     TypeErrorOrWarnOnce(n.TypeNameSpan ?? n.Span,
-                        $"Record '{rt.Name}' ожидает параметров типа: {rt.TypeParams!.Count}, передано: 0.");
+                        $"Record '{rt.Name}' ожидает параметров типа: {rt.TypeParams!.Count}, передано: 0.", DiagnosticCodes.WrongArgCount);
                     foreach (var a in n.Arguments)
                         if (a is not null) TypeOf(a, scope);
                     return rt;
@@ -1389,7 +1389,7 @@ public sealed partial class SemanticAnalyzer
                 Error(n.Span,
                     $"Недостаточно аргументов для Record '{rt.Name}': " +
                     $"всего полей {rt.Fields.Count}, обязательно {required}, " +
-                    $"передано {n.Arguments.Count}.");
+                    $"передано {n.Arguments.Count}.", DiagnosticCodes.WrongArgCount);
             }
             var ctorType = new FunctionType(
                 rt.Fields.Select(f => f.Type).ToArray(), rt, optionalCount);
@@ -1421,7 +1421,7 @@ public sealed partial class SemanticAnalyzer
                         ? $"'{typeName}' — union-алиас типа: 'Новый' по алиасу невозможен. " +
                           "Создайте конкретный Record из альтернатив алиаса."
                         : $"'{typeName}' — алиас типа: 'Новый' по алиасу невозможен. " +
-                          "Напишите конкретный тип явно.");
+                          "Напишите конкретный тип явно.", DiagnosticCodes.NotARecord);
             foreach (var a in n.Arguments)
                 if (a is not null) TypeOf(a, scope);
             return Type.Unknown;
@@ -1474,14 +1474,14 @@ public sealed partial class SemanticAnalyzer
         {
             TypeErrorOrWarnOnce(n.TypeNameSpan ?? n.Span,
                 $"Тип '{name}' не имеет параметров типа: аргументы '<...>' в 'Новый' " +
-                "поддерживаются только у ТаблицаЗначений, ДеревоЗначений, Массив и Соответствие.");
+                "поддерживаются только у ТаблицаЗначений, ДеревоЗначений, Массив и Соответствие.", DiagnosticCodes.WrongArgCount);
             return new NamedType(name);
         }
 
         if (n.TypeArgsOrEmpty.Count != expected)
         {
             TypeErrorOrWarnOnce(n.TypeNameSpan ?? n.Span,
-                $"Тип '{name}' ожидает параметров типа: {expected}, передано: {n.TypeArgsOrEmpty.Count}.");
+                $"Тип '{name}' ожидает параметров типа: {expected}, передано: {n.TypeArgsOrEmpty.Count}.", DiagnosticCodes.WrongArgCount);
             return new NamedType(name);
         }
 
@@ -1518,7 +1518,7 @@ public sealed partial class SemanticAnalyzer
                 if (i < ft.Parameters.Count - ft.OptionalCount)
                     Error(n.Span,
                         $"Параметр {i + 1} конструктора '{info.Name}' не может быть " +
-                        "пропущен — нет значения по умолчанию.");
+                        "пропущен — нет значения по умолчанию.", DiagnosticCodes.MissingArgument);
                 continue;
             }
             if (i >= ft.Parameters.Count) continue;   // лишние аргументы не проверяем
@@ -1529,7 +1529,7 @@ public sealed partial class SemanticAnalyzer
             if (!TypeCompat.IsCompatible(expected, actual))
                 TypeErrorOrWarn(n.Arguments[i]!.Span,
                     $"Аргумент {i + 1}: ожидается '{expected}', получено '{actual}'. " +
-                    $"Сигнатура: {ctor.Signature}.");
+                    $"Сигнатура: {ctor.Signature}.", DiagnosticCodes.TypeMismatch);
         }
     }
 
@@ -1597,7 +1597,7 @@ public sealed partial class SemanticAnalyzer
                 {
                     TypeErrorOrWarn(p.Span,
                         $"Параметр лямбды {i + 1} имеет тип '{t}', " +
-                        $"но контекст ожидает '{expected.Parameters[i]}'");
+                        $"но контекст ожидает '{expected.Parameters[i]}'", DiagnosticCodes.TypeMismatch);
                 }
             }
             else if (expected is not null && i < expected.Parameters.Count)
@@ -1642,7 +1642,7 @@ public sealed partial class SemanticAnalyzer
             && !TypeCompat.IsCompatible(returnExpected, bodyType))
         {
             TypeErrorOrWarn(lam.Body.Span,
-                $"Тело лямбды возвращает '{bodyType}', а ожидается '{returnExpected}'.");
+                $"Тело лямбды возвращает '{bodyType}', а ожидается '{returnExpected}'.", DiagnosticCodes.TypeMismatch);
         }
 
         return new FunctionType(paramTypes, LiteralType.Widen(bodyType));
@@ -1659,7 +1659,7 @@ public sealed partial class SemanticAnalyzer
             if (arr.Elements.Any(e => e.IsSpread))
             {
                 TypeErrorOrWarn(arr.Span,
-                    "Многоточие '...' в литерале кортежа не поддерживается.");
+                    "Многоточие '...' в литерале кортежа не поддерживается.", DiagnosticCodes.UnsupportedFeature);
                 foreach (var el in arr.Elements) TypeOf(el.Value, scope);
                 return tuple;
             }
@@ -1668,7 +1668,7 @@ public sealed partial class SemanticAnalyzer
             {
                 TypeErrorOrWarn(arr.Span,
                     $"Кортеж '{tuple}' ожидает {tuple.Arity} элементов, " +
-                    $"передано {arr.Elements.Count}.");
+                    $"передано {arr.Elements.Count}.", DiagnosticCodes.WrongArgCount);
                 foreach (var el in arr.Elements) TypeOf(el.Value, scope);
                 return tuple;
             }
@@ -1680,7 +1680,7 @@ public sealed partial class SemanticAnalyzer
                 if (!IsCompatible(tuple.Elements[i], actual))
                     TypeErrorOrWarn(el.Span,
                         $"Элемент кортежа {i + 1}: ожидается '{tuple.Elements[i]}', " +
-                        $"получено '{actual}'.");
+                        $"получено '{actual}'.", DiagnosticCodes.WrongArgCount);
             }
             return tuple;
         }
@@ -1705,7 +1705,7 @@ public sealed partial class SemanticAnalyzer
                 if (!IsCompatible(literalArray.Element, actual))
                     TypeErrorOrWarn(el.Span,
                         $"Элемент массива {i + 1}: ожидается '{literalArray.Element}', " +
-                        $"получено '{actual}'.");
+                        $"получено '{actual}'.", DiagnosticCodes.TypeMismatch);
             }
             return literalArray;
         }
@@ -1741,8 +1741,8 @@ public sealed partial class SemanticAnalyzer
 
             var message = "Массив содержит элементы несовместимых типов: " +
                           string.Join(", ", types.Select(x => $"'{x}'"));
-            if (_strict) Error(span, message);
-            else Warn(span, message + NonStrictSuffix);
+            if (_strict) Error(span, message, DiagnosticCodes.TypeMismatch);
+            else Warn(span, message + NonStrictSuffix, DiagnosticCodes.TypeMismatch);
             return Type.Unknown;
         }
         return elementType;
@@ -1811,7 +1811,7 @@ public sealed partial class SemanticAnalyzer
 
                         default:
                             Error(sf.Span,
-                                $"Spread-оператор ожидает Структуру, получено '{spread}'");
+                                $"Spread-оператор ожидает Структуру, получено '{spread}'", DiagnosticCodes.InvalidOperands);
                             hasUnknown = true;
                             break;
                     }
@@ -1835,7 +1835,7 @@ public sealed partial class SemanticAnalyzer
                 if (rf is null) { known = false; break; }
                 if (!IsCompatible(rf.Type, n.Value))
                     TypeErrorOrWarn(n.Node.Value.Span,
-                        $"Нельзя присвоить '{n.Value}' в поле '{n.Key}' типа '{rf.Type}'");
+                        $"Нельзя присвоить '{n.Value}' в поле '{n.Key}' типа '{rf.Type}'", DiagnosticCodes.TypeMismatch);
             }
             if (known) return spreadRecord;
         }
@@ -2001,7 +2001,7 @@ public sealed partial class SemanticAnalyzer
             if (!_projectContext.ByName.ContainsKey(moduleName))
                 return Type.Unknown;
             Error(c.Span,
-                $"Функция '{funcName}' в модуле '{moduleName}' не экспортная.");
+                $"Функция '{funcName}' в модуле '{moduleName}' не экспортная.", DiagnosticCodes.NotExported);
             return Type.Unknown;
         }
 
@@ -2020,7 +2020,7 @@ public sealed partial class SemanticAnalyzer
         {
             Error(c.Span,
                 "Межмодульная функция высшего порядка с лямбдой пока не поддерживается. " +
-                $"Модуль '{moduleName}' не может вызвать лямбду, определённую в текущем модуле.");
+                $"Модуль '{moduleName}' не может вызвать лямбду, определённую в текущем модуле.", DiagnosticCodes.UnsupportedFeature);
             foreach (var a in c.Arguments)
                 if (a is not null) TypeOf(a, scope);
             return Type.Unknown;
@@ -2081,22 +2081,22 @@ public sealed partial class SemanticAnalyzer
             f => f.Name.Equals(funcName, StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <param name="code">P4-14d: код lint-правила (<see cref="LintRuleCodes"/>) —
-    /// нужен управляющим комментариям <c>// typedbsl-lint-disable…</c>.
-    /// <c>null</c> — обычная диагностика семантики (не подавляется).</param>
-    private void Error(SourceSpan span, string message, string? code = null, DiagnosticFix? fix = null)
+    /// <param name="code">Код диагностики (<see cref="DiagnosticCodes"/> для
+    /// семантики, <see cref="LintRuleCodes"/> для правил линтера) — P4-30: код
+    /// обязателен, это публичный контракт (LSP <c>code</c>, CLI, CI).</param>
+    private void Error(SourceSpan span, string message, string code, DiagnosticFix? fix = null)
         => _diagnostics.Add(new Diagnostic(span, message, DiagnosticSeverity.Error, code) { Fix = fix });
 
     /// <param name="code">См. <see cref="Error"/>.</param>
-    private void Warn(SourceSpan span, string message, string? code = null, DiagnosticFix? fix = null)
+    private void Warn(SourceSpan span, string message, string code, DiagnosticFix? fix = null)
         => _diagnostics.Add(new Diagnostic(span, message, DiagnosticSeverity.Warning, code) { Fix = fix });
 
     private const string NonStrictSuffix = " (нестрогий режим: --strict сделает это ошибкой)";
 
-    private void TypeErrorOrWarn(SourceSpan span, string message, DiagnosticFix? fix = null)
+    private void TypeErrorOrWarn(SourceSpan span, string message, string code, DiagnosticFix? fix = null)
     {
-        if (_strict) Error(span, message, fix: fix);
-        else Warn(span, message + NonStrictSuffix, fix: fix);
+        if (_strict) Error(span, message, code, fix);
+        else Warn(span, message + NonStrictSuffix, code, fix);
     }
 
     /// <summary>
@@ -2105,10 +2105,10 @@ public sealed partial class SemanticAnalyzer
     /// CheckFunction), без дедупа одна ошибка в аннотации давала бы две
     /// диагностики.
     /// </summary>
-    private void TypeErrorOrWarnOnce(SourceSpan span, string message)
+    private void TypeErrorOrWarnOnce(SourceSpan span, string message, string code)
     {
         var effective = _strict ? message : message + NonStrictSuffix;
         if (!_diagnostics.Any(d => d.Span == span && d.Message == effective))
-            TypeErrorOrWarn(span, message);
+            TypeErrorOrWarn(span, message, code);
     }
 }

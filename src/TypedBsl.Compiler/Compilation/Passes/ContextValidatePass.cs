@@ -92,7 +92,8 @@ internal sealed class ContextValidator
                 {
                     Error(f.Span,
                         $"Контекст {ContextName(f.Context)} недопустим в " +
-                        $"{ModuleKindName(kind)}: разрешён только {ContextName(allowed)}.");
+                        $"{ModuleKindName(kind)}: разрешён только {ContextName(allowed)}.",
+                        DiagnosticCodes.DirectiveNotAllowed);
                 }
             }
         }
@@ -149,16 +150,17 @@ internal sealed class ContextValidator
         switch (node)
         {
             case WaitStmtAst ws:
-                Error(ws.Span, WaitNotSupported(ctx));
+                Error(ws.Span, WaitNotSupported(ctx), DiagnosticCodes.WaitNotSupported);
                 break;
             case WaitExprAst w:
-                Error(w.Span, WaitNotSupported(ctx));
+                Error(w.Span, WaitNotSupported(ctx), DiagnosticCodes.WaitNotSupported);
                 break;
             case IdentifierExprAst id
                 when id.Name.Equals("ЭтотОбъект", StringComparison.OrdinalIgnoreCase):
                 Error(id.Span,
                     $"'ЭтотОбъект' недоступен в контексте {ContextName(ctx)}: " +
-                    "контекст формы отсутствует.");
+                    "контекст формы отсутствует.",
+                    DiagnosticCodes.ThisObjectUnavailable);
                 break;
         }
 
@@ -184,10 +186,10 @@ internal sealed class ContextValidator
             switch (node)
             {
                 case WaitStmtAst ws:
-                    Error(ws.Span, AwaitOutsideAsyncMessage);
+                    Error(ws.Span, AwaitOutsideAsyncMessage, DiagnosticCodes.AwaitOutsideAsync);
                     break;
                 case WaitExprAst w:
-                    Error(w.Span, AwaitOutsideAsyncMessage);
+                    Error(w.Span, AwaitOutsideAsyncMessage, DiagnosticCodes.AwaitOutsideAsync);
                     break;
             }
         }
@@ -254,7 +256,8 @@ internal sealed class ContextValidator
 
         Error(c.Span,
             $"Нельзя вызвать '{id.Name}' ({ContextName(calleeCtx)}) " +
-            $"из контекста {ContextName(_currentContext)}.");
+            $"из контекста {ContextName(_currentContext)}.",
+            DiagnosticCodes.CrossContextCall);
     }
 
     // ───────────── compatibility table ─────────────
@@ -310,7 +313,7 @@ internal sealed class ContextValidator
         _ => CommonModuleKindName(kind),
     };
 
-    private void Error(SourceSpan span, string message, string? code = null)
+    private void Error(SourceSpan span, string message, string code)
         => _diagnostics.Add(new Diagnostic(span, message, DiagnosticSeverity.Error, code));
 
 }

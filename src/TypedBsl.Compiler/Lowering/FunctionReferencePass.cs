@@ -366,7 +366,7 @@ internal sealed class FunctionReferenceRewriter
         {
             _diagnostics.Add(new Diagnostic(id.Span,
                 $"Процедуру '{fn.Name}' нельзя использовать как значение — нужна функция.",
-                DiagnosticSeverity.Error));
+                DiagnosticSeverity.Error, DiagnosticCodes.ProcedureAsValue));
             return id;
         }
 
@@ -378,7 +378,7 @@ internal sealed class FunctionReferenceRewriter
                 $"Ссылка на функцию '{fn.Name}' ({DirectiveName(fn.Context)}) из контекста " +
                 $"{DirectiveName(ctx)} не поддерживается: вызов через диспетчер возможен " +
                 "только внутри одного контекста.",
-                DiagnosticSeverity.Error));
+                DiagnosticSeverity.Error, DiagnosticCodes.CrossContextCall));
             return id;
         }
 
@@ -415,7 +415,7 @@ internal sealed class FunctionReferenceRewriter
             _diagnostics.Add(new Diagnostic(m.Span,
                 $"Ссылка на функцию '{moduleName}.{m.Member}' не поддерживается: " +
                 $"в модуле '{moduleName}' нет экспортной функции с таким именем.",
-                DiagnosticSeverity.Error));
+                DiagnosticSeverity.Error, DiagnosticCodes.UnknownMember));
             return null;
         }
 
@@ -423,7 +423,7 @@ internal sealed class FunctionReferenceRewriter
         {
             _diagnostics.Add(new Diagnostic(m.Span,
                 $"Процедуру '{moduleName}.{fn.Name}' нельзя использовать как значение — нужна функция.",
-                DiagnosticSeverity.Error));
+                DiagnosticSeverity.Error, DiagnosticCodes.ProcedureAsValue));
             return null;
         }
 
@@ -435,7 +435,7 @@ internal sealed class FunctionReferenceRewriter
                 $"Ссылка на функцию '{moduleName}.{fn.Name}' ({DirectiveName(fn.Context)}) из контекста " +
                 $"{DirectiveName(ctx)} не поддерживается: вызов через диспетчер возможен " +
                 "только внутри одного контекста.",
-                DiagnosticSeverity.Error));
+                DiagnosticSeverity.Error, DiagnosticCodes.CrossContextCall));
             return null;
         }
 
@@ -450,7 +450,7 @@ internal sealed class FunctionReferenceRewriter
                 $"'{moduleName}.{fn.Name}' пока не поддерживается: лямбда-делегат " +
                 "материализуется в текущем модуле, а его диспетчер локальный. " +
                 "Перенесите вызов в общий модуль.",
-                DiagnosticSeverity.Error));
+                DiagnosticSeverity.Error, DiagnosticCodes.UnsupportedFeature));
             return null;
         }
 

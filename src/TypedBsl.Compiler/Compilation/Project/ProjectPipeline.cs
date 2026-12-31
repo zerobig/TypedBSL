@@ -36,7 +36,7 @@ public sealed class ProjectPipeline
                 new Diagnostic(
                     SourceSpan.None,
                     $"Манифест не найден: {manifestPath}",
-                    DiagnosticSeverity.Error),
+                    DiagnosticSeverity.Error, DiagnosticCodes.ManifestNotFound),
             });
 
         var ctx = new ProjectContext(isStrict, manifestDir, sourceModules);
@@ -153,7 +153,7 @@ public sealed class ProjectPipeline
                     $"Два модуля пишутся в один файл вывода '{relBsl}': модуль '{owner.Name}' " +
                     $"({RelativeSourcePath(owner, ctx)}) и модуль '{m.Name}' ({relSource}). " +
                     FlatHint(m, owner),
-                    DiagnosticSeverity.Error) with { File = relSource });
+                    DiagnosticSeverity.Error, DiagnosticCodes.OutputFileConflict) with { File = relSource });
                 continue;
             }
             outputOwners[relBsl] = m;
@@ -276,7 +276,7 @@ public sealed class ProjectPipeline
                     SourceSpan.None,
                     $"[internal] Pass '{pass.Name}' in module '{module.Name}' " +
                     $"threw {ex.GetType().Name}: {ex.Message}",
-                    DiagnosticSeverity.Error));
+                    DiagnosticSeverity.Error, DiagnosticCodes.InternalError));
                 continue;
             }
             finally

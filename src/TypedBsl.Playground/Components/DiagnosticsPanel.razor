@@ -12,6 +12,10 @@ else
                     @onclick="() => OnSelect.InvokeAsync(d)">
                     <span class="diag-loc">@d.Line:@d.Column</span>
                     <span class="diag-severity">@d.Severity</span>
+                    @if (d.Code is not null)
+                    {
+                        <span class="diag-code">@d.Code</span>
+                    }
                     <span class="diag-msg">@d.Message</span>
                 </li>
             }

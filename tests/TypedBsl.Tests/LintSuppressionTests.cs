@@ -151,8 +151,10 @@ public class LintSuppressionTests
     [Fact]
     public void Semantic_Errors_Are_Not_Suppressed()
     {
-        // Семантические ошибки (без кода линтера) не подавляются даже
-        // «глухим» `// typedbsl-lint-disable` без списка правил.
+        // Семантические ошибки не подавляются даже «глухим»
+        // `// typedbsl-lint-disable` без списка правил: подавляются только
+        // правила линтера (P4-30: у семантической ошибки свой код, но он
+        // не правило линтера).
         var diags = Analyze("""
         Процедура П()
             // typedbsl-lint-disable
@@ -160,7 +162,10 @@ public class LintSuppressionTests
             // typedbsl-lint-enable
         КонецПроцедуры
         """, strict: true);
-        Assert.Contains(diags, d => d.Severity == DiagnosticSeverity.Error && d.Code is null);
+        Assert.Contains(diags, d =>
+            d.Severity == DiagnosticSeverity.Error &&
+            d.Code == DiagnosticCodes.TypeMismatch &&
+            !LintRuleCodes.IsKnown(d.Code));
     }
 
     [Fact]

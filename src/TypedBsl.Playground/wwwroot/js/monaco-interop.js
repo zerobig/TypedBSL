@@ -45,6 +45,7 @@ window.typedbslMonaco = {
                     ? monaco.MarkerSeverity.Warning
                     : monaco.MarkerSeverity.Info,
             message: m.message,
+            code: m.code || undefined,
             startLineNumber: m.line,
             startColumn: m.column,
             endLineNumber: m.endLine || m.line,

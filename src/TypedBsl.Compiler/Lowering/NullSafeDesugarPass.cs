@@ -62,8 +62,11 @@ internal sealed class NullSafer
         }, _diagnostics.ToArray());
     }
 
+    /// <summary>Все диагностики этого прохода — «<c>??</c> не поддерживается в
+    /// этой позиции», см. <see cref="DiagnosticCodes.UnsupportedFeature"/>.</summary>
     private void Error(SourceSpan span, string message)
-        => _diagnostics.Add(new Diagnostic(span, message, DiagnosticSeverity.Error));
+        => _diagnostics.Add(new Diagnostic(span, message, DiagnosticSeverity.Error,
+            DiagnosticCodes.UnsupportedFeature));
 
     private static string InCondition(string what) =>
         $"Выражение с '??' в условии '{what}' требует временной переменной — " +

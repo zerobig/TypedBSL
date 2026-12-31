@@ -179,7 +179,10 @@ public sealed class CompileHandler : IJsonRpcRequestHandler<CompileParams, Compi
         if (!parse.Success)
         {
             foreach (var error in parse.Errors)
-                result.Errors.Add($"Ошибка разбора {error}");
+                result.Errors.Add(DiagnosticText.Line(new Diagnostic(
+                    new Compiler.Ast.SourceSpan(error.Line, error.Column, error.Line, error.Column),
+                    $"Ошибка разбора {error}", DiagnosticSeverity.Error,
+                    DiagnosticCodes.SyntaxError)));
             return result;
         }
 
@@ -223,8 +226,7 @@ public sealed class CompileHandler : IJsonRpcRequestHandler<CompileParams, Compi
     {
         foreach (var d in diagnostics)
         {
-            var severity = d.Severity == DiagnosticSeverity.Error ? "Ошибка" : "Предупреждение";
-            var text = $"{severity} ({d.Span.Line}:{d.Span.Column}): {d.Message}";
+            var text = DiagnosticText.Line(d);
             if (d.Severity == DiagnosticSeverity.Error)
                 result.Errors.Add(text);
             else

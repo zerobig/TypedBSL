@@ -53,7 +53,8 @@ public static class TypeProjections
     /// <summary>
     /// Строит проекцию. Вызывать только после <see cref="IsProjection"/>.
     /// <paramref name="resolve"/> — резолвер аргумента-типа,
-    /// <paramref name="onError"/> — диагностика (severity выбирает вызывающий).
+    /// <paramref name="onError"/> — диагностика (severity выбирает вызывающий);
+    /// аргументы — span, сообщение, код (<see cref="DiagnosticCodes"/>).
     ///
     /// Возвращает <see cref="Type.Unknown"/> для «Любое» и generic-параметра
     /// (динамика, без диагностики — gradual, как у производных Record'ов).
@@ -61,7 +62,7 @@ public static class TypeProjections
     public static Type Resolve(
         NamedTypeRef named,
         Func<TypeRef, Type> resolve,
-        Action<SourceSpan, string> onError)
+        Action<SourceSpan, string, string> onError)
         => named.Name.ToString().Equals(Inner, StringComparison.OrdinalIgnoreCase)
             ? ResolveInner(named, resolve, onError)
             : ResolveFieldsIn(named, resolve, onError);
@@ -71,13 +72,14 @@ public static class TypeProjections
     private static Type ResolveInner(
         NamedTypeRef named,
         Func<TypeRef, Type> resolve,
-        Action<SourceSpan, string> onError)
+        Action<SourceSpan, string, string> onError)
     {
         var args = named.TypeArgsOrEmpty;
         if (args.Count != 1)
         {
             onError(named.Span,
-                $"'Внутри' требует ровно один аргумент: Внутри<Обёртка<T>> (передано: {args.Count}).");
+                $"'Внутри' требует ровно один аргумент: Внутри<Обёртка<T>> (передано: {args.Count}).",
+                DiagnosticCodes.WrongArgCount);
             return Type.Unknown;
         }
 
@@ -96,7 +98,8 @@ public static class TypeProjections
             default:
                 onError(args[0].Span,
                     "'Внутри' применимо к типу с одним параметром типа " +
-                    $"(например, Внутри<Схема<Число>>), а не к '{argType}'.");
+                    $"(например, Внутри<Схема<Число>>), а не к '{argType}'.",
+                    DiagnosticCodes.TypeMismatch);
                 return Type.Unknown;
         }
     }
@@ -106,14 +109,15 @@ public static class TypeProjections
     private static Type ResolveFieldsIn(
         NamedTypeRef named,
         Func<TypeRef, Type> resolve,
-        Action<SourceSpan, string> onError)
+        Action<SourceSpan, string, string> onError)
     {
         var args = named.TypeArgsOrEmpty;
         if (args.Count != 2)
         {
             onError(named.Span,
                 "'ПоляВ' требует ровно два аргумента: ПоляВ<Обёртка, Record> " +
-                $"(передано: {args.Count}).");
+                $"(передано: {args.Count}).",
+                DiagnosticCodes.WrongArgCount);
             return Type.Unknown;
         }
 
@@ -129,7 +133,8 @@ public static class TypeProjections
             default:
                 onError(args[0].Span,
                     "Первый аргумент 'ПоляВ' — имя обёртки с одним параметром типа " +
-                    $"(например, ПоляВ<Необязательно, Товар>), а не '{wrapperType}'.");
+                    $"(например, ПоляВ<Необязательно, Товар>), а не '{wrapperType}'.",
+                    DiagnosticCodes.TypeMismatch);
                 return Type.Unknown;
         }
 
@@ -138,7 +143,8 @@ public static class TypeProjections
         if (sourceType is not RecordType source)
         {
             onError(args[1].Span,
-                $"'ПоляВ' применимо только к Record'у, а '{sourceType}' — не Record.");
+                $"'ПоляВ' применимо только к Record'у, а '{sourceType}' — не Record.",
+                DiagnosticCodes.NotARecord);
             return Type.Unknown;
         }
 
@@ -154,7 +160,7 @@ public static class TypeProjections
         RecordType source,
         RecordType wrapper,
         HashSet<string> chain,
-        Action<SourceSpan, string> onError)
+        Action<SourceSpan, string, string> onError)
     {
         var fields = new List<RecordField>(source.Fields.Count);
         foreach (var f in source.Fields)
@@ -168,7 +174,7 @@ public static class TypeProjections
         Type fieldType,
         RecordType wrapper,
         HashSet<string> chain,
-        Action<SourceSpan, string> onError)
+        Action<SourceSpan, string, string> onError)
     {
         var inner = fieldType;
 

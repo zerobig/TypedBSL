@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using TypedBsl.Compiler.Ast;
 using TypedBsl.Compiler.Codegen;
 using TypedBsl.Compiler.Compilation;
@@ -553,12 +553,12 @@ public sealed partial class SemanticAnalyzer
             {
                 Error(a.Span,
                     "Ожидается ключевое слово 'Псевдоним' перед именем алиаса типа " +
-                    "(например: Псевдоним Схема = A | B;).");
+                    "(например: Псевдоним Схема = A | B;).", DiagnosticCodes.InvalidDeclaration);
                 continue;
             }
             if (recordNames.Contains(a.Name))
             {
-                Error(a.Span, $"Имя типа '{a.Name}' уже занято Record'ом.");
+                Error(a.Span, $"Имя типа '{a.Name}' уже занято Record'ом.", DiagnosticCodes.DuplicateName);
                 continue;
             }
             // P-6: `ЭтотТип` — зарезервированное имя Self-типа Record'а.
@@ -566,20 +566,20 @@ public sealed partial class SemanticAnalyzer
             {
                 Error(a.Span,
                     $"Имя типа '{a.Name}' зарезервировано за Self-типом Record'а " +
-                    "(ЭтотТип внутри объявления Record'а).");
+                    "(ЭтотТип внутри объявления Record'а).", DiagnosticCodes.SelfTypeOutsideRecord);
                 continue;
             }
             // P3-12: те же правила параметров типа, что и у generic-Record'а.
             var seenTypeParams = new HashSet<string>(StringComparer.Ordinal);
             foreach (var tp in a.GenericParamsOrEmpty)
                 if (!seenTypeParams.Add(tp))
-                    Error(a.Span, $"Дублирующийся параметр типа '{tp}' в алиасе '{a.Name}'.");
+                    Error(a.Span, $"Дублирующийся параметр типа '{tp}' в алиасе '{a.Name}'.", DiagnosticCodes.DuplicateName);
 
             aliasGenerics.TryGetValue(a.Name, out var aliasGen);
             if (!_moduleAliases.TryAdd(
                     a.Name, new TypeAlias(a.Name, Type.Unknown, a.GenericParams, aliasGen.Bounds)))
             {
-                Error(a.Span, $"Дублирующийся тип '{a.Name}'.");
+                Error(a.Span, $"Дублирующийся тип '{a.Name}'.", DiagnosticCodes.DuplicateName);
                 continue;
             }
             aliasList.Add(a);
@@ -597,7 +597,7 @@ public sealed partial class SemanticAnalyzer
             {
                 Error(r.Span,
                     $"Имя Record'а '{r.Name}' зарезервировано за Self-типом " +
-                    "(ЭтотТип внутри объявления Record'а).");
+                    "(ЭтотТип внутри объявления Record'а).", DiagnosticCodes.SelfTypeOutsideRecord);
             }
             if (r.IsAlias) continue;
             var validFields = new List<ParamAst>();
@@ -610,7 +610,7 @@ public sealed partial class SemanticAnalyzer
                 if (f.Type is null)
                 {
                     Error(f.Span,
-                        $"Поле '{f.Name}' в Record '{r.Name}' должно иметь явный тип.");
+                        $"Поле '{f.Name}' в Record '{r.Name}' должно иметь явный тип.", DiagnosticCodes.MissingFieldType);
                     continue;
                 }
                 if (f.DefaultValue is not null) seenDefault = true;
@@ -618,11 +618,11 @@ public sealed partial class SemanticAnalyzer
                 {
                     Error(f.Span,
                         $"Поле '{f.Name}' без значения по умолчанию не может идти после поля " +
-                        "со значением по умолчанию: конструктор Record'а позиционный.");
+                        "со значением по умолчанию: конструктор Record'а позиционный.", DiagnosticCodes.RecordFieldOrder);
                 }
                 if (!seenFieldNames.Add(f.Name))
                 {
-                    Error(f.Span, $"Дублирующееся поле '{f.Name}' в Record '{r.Name}'.");
+                    Error(f.Span, $"Дублирующееся поле '{f.Name}' в Record '{r.Name}'.", DiagnosticCodes.DuplicateName);
                     continue;
                 }
                 validFields.Add(f);
@@ -637,13 +637,13 @@ public sealed partial class SemanticAnalyzer
                     if (seenFieldNames.Contains(m.Name))
                     {
                         Error(m.Span,
-                            $"Record '{r.Name}': имя '{m.Name}' занято и полем, и методом.");
+                            $"Record '{r.Name}': имя '{m.Name}' занято и полем, и методом.", DiagnosticCodes.DuplicateName);
                         continue;
                     }
                     if (!methodNames.Add(m.Name))
                     {
                         Error(m.Span,
-                            $"Дублирующийся метод '{m.Name}' в Record '{r.Name}'.");
+                            $"Дублирующийся метод '{m.Name}' в Record '{r.Name}'.", DiagnosticCodes.DuplicateName);
                         continue;
                     }
                     validMethods.Add(m);
@@ -658,14 +658,14 @@ public sealed partial class SemanticAnalyzer
             {
                 foreach (var m in validMethods)
                     if (RecordMethodGenerics.HasCollision(r, m))
-                        Error(m.Span, RecordMethodGenerics.CollisionMessage(r, m));
+                        Error(m.Span, RecordMethodGenerics.CollisionMessage(r, m), DiagnosticCodes.DuplicateName);
             }
 
             // P2-10: параметры типа Record'а — без дубликатов имён.
             var seenTypeParams = new HashSet<string>(StringComparer.Ordinal);
             foreach (var tp in r.GenericParamsOrEmpty)
                 if (!seenTypeParams.Add(tp))
-                    Error(r.Span, $"Дублирующийся параметр типа '{tp}' в Record '{r.Name}'.");
+                    Error(r.Span, $"Дублирующийся параметр типа '{tp}' в Record '{r.Name}'.", DiagnosticCodes.DuplicateName);
 
             plans.Add(new RecordPlan(r, validFields, validMethods,
                 CountOptionalRecordFields(r.Fields), r.Methods is not null));
@@ -686,7 +686,7 @@ public sealed partial class SemanticAnalyzer
                     if (!methodNames.Add(m.Name))
                     {
                         Error(m.Span,
-                            $"Дублирующийся метод '{m.Name}' в Record '{r.Name}'.");
+                            $"Дублирующийся метод '{m.Name}' в Record '{r.Name}'.", DiagnosticCodes.DuplicateName);
                         continue;
                     }
                     validMethods.Add(m);
@@ -773,7 +773,7 @@ public sealed partial class SemanticAnalyzer
                                     f.Name.Equals(m.Name, StringComparison.OrdinalIgnoreCase)))
                             {
                                 TypeErrorOrWarnOnce(m.Span,
-                                    $"Record '{r.Name}': имя '{m.Name}' занято и полем, и методом.");
+                                    $"Record '{r.Name}': имя '{m.Name}' занято и полем, и методом.", DiagnosticCodes.DuplicateName);
                                 continue;
                             }
                             sourceMethods[m.Name] = BuildMethodType(m, recordMap);
@@ -794,7 +794,7 @@ public sealed partial class SemanticAnalyzer
                 // может достроиться (алиас или базовый Record объявлен ниже).
                 if (iter == 0 && _diagnostics.Count == before)
                     TypeErrorOrWarnOnce(r.AliasType!.Span,
-                        $"Правая часть объявления Record'а '{r.Name}' должна быть Record'ом, а не '{rhs}'.");
+                        $"Правая часть объявления Record'а '{r.Name}' должна быть Record'ом, а не '{rhs}'.", DiagnosticCodes.NotARecord);
                 recordMap[r.Name].FillFieldsInPlace(Array.Empty<RecordField>());
                 recordMap[r.Name].FillMethodsInPlace(null, null);
             }
@@ -819,7 +819,7 @@ public sealed partial class SemanticAnalyzer
         foreach (var r in module.RecordsOrEmpty)
         {
             if (!_moduleScope.TryDeclareType(r.Name, recordMap[r.Name]))
-                Error(r.Span, $"Дублирующийся Record '{r.Name}'.");
+                Error(r.Span, $"Дублирующийся Record '{r.Name}'.", DiagnosticCodes.DuplicateName);
         }
 
         // P-2: алиасы — в то же пространство имён типов (`ТаблицаЗначений<Схема>`,
@@ -829,7 +829,7 @@ public sealed partial class SemanticAnalyzer
             // В type-namespace — тело с именем алиаса (<see cref="TypeAlias.Named"/>):
             // диагностики по значению такого типа печатают `Статус`, а не `A | B`.
             if (!_moduleScope.TryDeclareType(a.Name, _moduleAliases[a.Name].Named(_moduleAliases[a.Name].Body)))
-                Error(a.Span, $"Дублирующийся тип '{a.Name}'.");
+                Error(a.Span, $"Дублирующийся тип '{a.Name}'.", DiagnosticCodes.DuplicateName);
         }
 
         // ─── Module variables ───
@@ -837,7 +837,7 @@ public sealed partial class SemanticAnalyzer
         {
             var t = ResolveTypeRef(v.Type, _moduleScope);
             if (!_moduleScope.TryDeclare(v.Name, t, SymbolKind.Variable))
-                Error(v.Span, $"Дублирующаяся переменная модуля '{v.Name}'.");
+                Error(v.Span, $"Дублирующаяся переменная модуля '{v.Name}'.", DiagnosticCodes.DuplicateName);
         }
 
         // ─── Functions ───
@@ -845,7 +845,7 @@ public sealed partial class SemanticAnalyzer
         {
             if (ReservedFunctionNames.Contains(f.Name))
             {
-                Error(f.Span, $"Имя метода '{f.Name}' зарезервировано компилятором.");
+                Error(f.Span, $"Имя метода '{f.Name}' зарезервировано компилятором.", DiagnosticCodes.ReservedName);
                 continue;
             }
 
@@ -865,7 +865,7 @@ public sealed partial class SemanticAnalyzer
                         // P4-25: на верхнем уровне модуля переменная и метод делят
                         // одно пространство имён (`Р: Соответствие = Р();` + `Функция Р()`).
                         ? $"Имя функции '{f.Name}' совпадает с именем переменной модуля."
-                        : $"Дублирующийся метод '{f.Name}'.");
+                        : $"Дублирующийся метод '{f.Name}'.", DiagnosticCodes.DuplicateName);
         }
     }
 
@@ -899,7 +899,7 @@ public sealed partial class SemanticAnalyzer
             {
                 if (st == 1 && reported.Add(a.Name))
                     Error(a.Span,
-                        $"Циклический алиас типа '{a.Name}': правая часть ссылается сама на себя.");
+                        $"Циклический алиас типа '{a.Name}': правая часть ссылается сама на себя.", DiagnosticCodes.CyclicAlias);
                 return;
             }
             state[a.Name] = 1;
@@ -1190,7 +1190,7 @@ public sealed partial class SemanticAnalyzer
 
         var msg = $"Значение по умолчанию '{dvType}' несовместимо с типом поля '{declared}'.";
         if (!_diagnostics.Any(d => d.Span == dv.Span && d.Message == msg))
-            TypeErrorOrWarn(dv.Span, msg);
+            TypeErrorOrWarn(dv.Span, msg, DiagnosticCodes.DefaultValueMismatch);
     }
 
     /// <summary>
@@ -1209,7 +1209,7 @@ public sealed partial class SemanticAnalyzer
         var msg = $"Значение по умолчанию '{dvType}' несовместимо с типом параметра '{declared}'.";
         // Дедуп: параметр резолвится дважды (CollectModuleDeclarations + BuildFunctionScope).
         if (!_diagnostics.Any(d => d.Span == dv.Span && d.Message == msg))
-            TypeErrorOrWarn(dv.Span, msg);
+            TypeErrorOrWarn(dv.Span, msg, DiagnosticCodes.DefaultValueMismatch);
     }
 
     private Scope BuildFunctionScope(FuncDeclAst f, bool emitDiagnostics = false)
@@ -1228,7 +1228,7 @@ public sealed partial class SemanticAnalyzer
         {
             var t = ResolveTypeRef(v.Type, _moduleScope, typeVars, typeVarBounds);
             if (!scope.TryDeclare(v.Name, t, SymbolKind.Variable) && emitDiagnostics)
-                Error(v.Span, $"Дублирующаяся локальная переменная '{v.Name}'.");
+                Error(v.Span, $"Дублирующаяся локальная переменная '{v.Name}'.", DiagnosticCodes.DuplicateName);
         }
         return scope;
     }
@@ -1343,7 +1343,7 @@ public sealed partial class SemanticAnalyzer
                     && !scope.TryDeclare(vd.Decl.Name,
                         ResolveTypeRef(vd.Decl.Type, scope), SymbolKind.Variable))
                     Error(vd.Decl.NameSpan ?? vd.Span,
-                        $"Имя переменной '{vd.Decl.Name}' совпадает с именем функции модуля.");
+                        $"Имя переменной '{vd.Decl.Name}' совпадает с именем функции модуля.", DiagnosticCodes.DuplicateName);
                 break;
             case LetStmtAst let:
                 CheckLet(let, scope);
@@ -1398,7 +1398,7 @@ public sealed partial class SemanticAnalyzer
                     if (IsDefinitelyNotIterable(inType))
                         Error(fe.In.Span,
                             $"Тип '{inType}' не является коллекцией — 'Для Каждого' " +
-                            "требует итерируемый тип (Массив, Соответствие, Структура и т.п.)");
+                            "требует итерируемый тип (Массив, Соответствие, Структура и т.п.)", DiagnosticCodes.NotIterable);
                     var elemType = ElementTypeOf(inType);
                     var iterScope = new NarrowScope(scope);
                     iterScope.Shadow(fe.Variable, elemType, SymbolKind.Variable);
@@ -1468,13 +1468,13 @@ public sealed partial class SemanticAnalyzer
         var valueType = TypeOf(let.Initializer, scope, declared);
         if (!IsCompatible(declared, valueType))
             TypeErrorOrWarn(let.Initializer.Span,
-                $"Нельзя присвоить '{valueType}' в '{declared}'.");
+                $"Нельзя присвоить '{valueType}' в '{declared}'.", DiagnosticCodes.TypeMismatch);
         // P4-25: одноимённая функция модуля не мешает объявить переменную
         // (в позиции переменной метод не участвует, см. LookupVariable).
         if (LookupVariable(scope, let.Name) is null
             && !scope.TryDeclare(let.Name, declared, SymbolKind.Variable))
             Error(let.Span,
-                $"Имя переменной '{let.Name}' совпадает с именем функции модуля.");
+                $"Имя переменной '{let.Name}' совпадает с именем функции модуля.", DiagnosticCodes.DuplicateName);
     }
 
     /// <summary>
@@ -1520,7 +1520,7 @@ public sealed partial class SemanticAnalyzer
             if (!scope.TryDeclare(id.Name, declaredValue, SymbolKind.Variable))
             {
                 Error(id.Span,
-                    $"Имя переменной '{id.Name}' совпадает с именем функции модуля.");
+                    $"Имя переменной '{id.Name}' совпадает с именем функции модуля.", DiagnosticCodes.DuplicateName);
                 return null;
             }
             _typeTable[id.Span] = declaredValue;  // hover на `Запрос` в `Запрос = Новый Запрос`
@@ -1546,8 +1546,8 @@ public sealed partial class SemanticAnalyzer
         if (!IsCompatible(targetType, valueType))
         {
             var message = $"Нельзя присвоить '{valueType}' в '{targetType}'.";
-            if (_strict) Error(a.Value.Span, message);
-            else Warn(a.Value.Span, message + NonStrictSuffix);
+            if (_strict) Error(a.Value.Span, message, DiagnosticCodes.TypeMismatch);
+            else Warn(a.Value.Span, message + NonStrictSuffix, DiagnosticCodes.TypeMismatch);
         }
 
         // P2-1i: присваивание сужает переменную для последующих операторов
@@ -1588,7 +1588,7 @@ public sealed partial class SemanticAnalyzer
                     && !TypeCompat.IsCompatible(columnType, valueType))
                     TypeErrorOrWarn(value.Span,
                         $"Нельзя присвоить '{valueType}' в колонку '{target.Member}' " +
-                        $"типа '{columnType}'");
+                        $"типа '{columnType}'", DiagnosticCodes.TypeMismatch);
                 return;
             }
 
@@ -1597,8 +1597,8 @@ public sealed partial class SemanticAnalyzer
             if (_tableColumnsClosed.Contains(rowTable))
             {
                 var colMsg = $"Таблица значений '{rowTable}' не имеет колонки '{target.Member}'.";
-                if (_strict) Error(target.Span, colMsg);
-                else Warn(target.Span, colMsg + NonStrictSuffix);
+                if (_strict) Error(target.Span, colMsg, DiagnosticCodes.UnknownMember);
+                else Warn(target.Span, colMsg + NonStrictSuffix, DiagnosticCodes.UnknownMember);
                 return;
             }
         }
@@ -1613,13 +1613,13 @@ public sealed partial class SemanticAnalyzer
                 if (!TypeCompat.IsCompatible(field.Type, valueType))
                     TypeErrorOrWarn(value.Span,
                         $"Нельзя присвоить '{valueType}' в поле '{target.Member}' " +
-                        $"типа '{field.Type}'");
+                        $"типа '{field.Type}'", DiagnosticCodes.TypeMismatch);
                 return;
             }
 
             var msg = $"Record '{rt.Name}' не имеет поля '{target.Member}'.";
-            if (_strict) Error(target.Span, msg);
-            else Warn(target.Span, msg + NonStrictSuffix);
+            if (_strict) Error(target.Span, msg, DiagnosticCodes.UnknownMember);
+            else Warn(target.Span, msg + NonStrictSuffix, DiagnosticCodes.UnknownMember);
             return;
         }
 
@@ -1633,15 +1633,15 @@ public sealed partial class SemanticAnalyzer
                 if (!TypeCompat.IsCompatible(field.Type, valueType))
                     TypeErrorOrWarn(value.Span,
                         $"Нельзя присвоить '{valueType}' в поле '{target.Member}' " +
-                        $"типа '{field.Type}'");
+                        $"типа '{field.Type}'", DiagnosticCodes.TypeMismatch);
                 return;
             }
 
             if (pt.HasUnknownFields) return;   // пользовательский реквизит
 
             var msg = $"Платформенный тип '{pt.Name}' не имеет поля '{target.Member}'.";
-            if (_strict) Error(target.Span, msg);
-            else Warn(target.Span, msg + NonStrictSuffix);
+            if (_strict) Error(target.Span, msg, DiagnosticCodes.UnknownMember);
+            else Warn(target.Span, msg + NonStrictSuffix, DiagnosticCodes.UnknownMember);
             return;
         }
 
@@ -1655,7 +1655,7 @@ public sealed partial class SemanticAnalyzer
             if (!TypeCompat.IsCompatible(fieldType, valueType))
                 TypeErrorOrWarn(value.Span,
                     $"Нельзя присвоить '{valueType}' в поле '{target.Member}' " +
-                    $"типа '{fieldType}'");
+                    $"типа '{fieldType}'", DiagnosticCodes.TypeMismatch);
             return;
         }
 
@@ -1663,8 +1663,8 @@ public sealed partial class SemanticAnalyzer
 
         var structMsg = $"Структура не имеет поля '{target.Member}'. " +
                         "Для добавления полей объявите переменную как 'Перем X: Структура'.";
-        if (_strict) Error(target.Span, structMsg);
-        else Warn(target.Span, structMsg + NonStrictSuffix);
+        if (_strict) Error(target.Span, structMsg, DiagnosticCodes.UnknownMember);
+        else Warn(target.Span, structMsg + NonStrictSuffix, DiagnosticCodes.UnknownMember);
     }
 
     private void CheckReturn(ReturnStmtAst r, Scope scope, Type returnType)
@@ -1679,7 +1679,7 @@ public sealed partial class SemanticAnalyzer
             Error(r.Span,
                 "'Возврат' без значения недопустим в функции — в 1С это синтаксическая " +
                 "ошибка «Ожидается выражение». Верните значение (в том числе " +
-                "'Возврат Неопределено;') или объявите метод 'Процедурой'.");
+                "'Возврат Неопределено;') или объявите метод 'Процедурой'.", DiagnosticCodes.ReturnWithoutValue);
             return;
         }
         var value = r.Value;
@@ -1694,7 +1694,7 @@ public sealed partial class SemanticAnalyzer
             Error(r.Span,
                 "'Возврат' со значением недопустим в процедуре — в 1С это " +
                 "синтаксическая ошибка. Уберите значение из 'Возврат' или " +
-                "объявите метод 'Функцией'.");
+                "объявите метод 'Функцией'.", DiagnosticCodes.ReturnWithValue);
             TypeOf(value, scope);
             return;
         }
@@ -1715,7 +1715,7 @@ public sealed partial class SemanticAnalyzer
                 $"Тип возвращаемого значения '{actual}' несовместим с объявленным '{returnType}'.",
                 // P5-46: `T | Неопределено` там, где объявлен `T` — быстрый фикс
                 // «проверить на Неопределено перед Возврат».
-                NullableReturnFix(returnType, actual));
+                DiagnosticCodes.TypeMismatch, NullableReturnFix(returnType, actual));
     }
 
     /// <summary>

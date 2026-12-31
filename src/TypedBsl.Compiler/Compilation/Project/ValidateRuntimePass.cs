@@ -28,7 +28,7 @@ public sealed class ValidateRuntimePass : IProjectPass
                     $"Имя модуля '{m.Name}' зарезервировано за runtime " +
                     $"(префикс {GeneratedNames.RuntimeModulePrefix}). " +
                     "Переименуйте модуль в typedbsl.json.",
-                    DiagnosticSeverity.Error));
+                    DiagnosticSeverity.Error, DiagnosticCodes.ModuleNameReserved));
             }
         }
 

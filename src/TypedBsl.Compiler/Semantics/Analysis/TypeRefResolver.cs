@@ -15,8 +15,9 @@ namespace TypedBsl.Compiler.Semantics.Analysis;
 ///   - <c>lookupQualifiedRecord</c> — Record по квалифицированному имени
 ///     (<c>A.Point</c> — как <see cref="QualifiedName.ToString"/>);
 ///   - <c>resolveDefinedType</c> — <c>ОпределяемыйТип.X</c> из метаданных;
-///   - <c>report</c> — диагностика (в <c>ProjectSymbolTable</c> её не собирают:
-///     ошибки аннотаций уже выдал семантический анализ самого модуля);
+///   - <c>report</c> — диагностика (span, сообщение, код — <see cref="DiagnosticCodes"/>;
+///     в <c>ProjectSymbolTable</c> её не собирают: ошибки аннотаций уже выдал
+///     семантический анализ самого модуля);
 ///   - <c>finalize</c> — постобработка результата, полученного от
 ///     <see cref="TypeConversion"/> (в анализаторе — <c>EnrichWithMetadata</c> +
 ///     <c>CheckResolvedType</c>).
@@ -28,21 +29,21 @@ namespace TypedBsl.Compiler.Semantics.Analysis;
 /// </summary>
 public sealed class TypeRefResolver
 {
-    private static readonly Action<SourceSpan, string> NoReport = static (_, _) => { };
+    private static readonly Action<SourceSpan, string, string> NoReport = static (_, _, _) => { };
 
     private readonly Func<string, RecordType?>? _lookupLocalRecord;
     private readonly Func<string, RecordType?>? _lookupQualifiedRecord;
     private readonly Func<string, TypeAlias?>? _lookupLocalAlias;
     private readonly Func<string, TypeAlias?>? _lookupQualifiedAlias;
     private readonly Func<string, Type?>? _resolveDefinedType;
-    private readonly Action<SourceSpan, string> _report;
+    private readonly Action<SourceSpan, string, string> _report;
     private readonly Func<TypeRef?, Type, Type>? _finalize;
 
     public TypeRefResolver(
         Func<string, RecordType?>? lookupLocalRecord = null,
         Func<string, RecordType?>? lookupQualifiedRecord = null,
         Func<string, Type?>? resolveDefinedType = null,
-        Action<SourceSpan, string>? report = null,
+        Action<SourceSpan, string, string>? report = null,
         Func<TypeRef?, Type, Type>? finalize = null,
         Func<string, TypeAlias?>? lookupLocalAlias = null,
         Func<string, TypeAlias?>? lookupQualifiedAlias = null)
@@ -95,7 +96,8 @@ public sealed class TypeRefResolver
             && (badq.Name.Parts[0] == "Неопределено" || badq.Name.Parts[0] == "Null"))
         {
             _report(badq.Span,
-                $"'{badq.Name.Parts[0]}' не может быть квалифицированным именем типа");
+                $"'{badq.Name.Parts[0]}' не может быть квалифицированным именем типа",
+                DiagnosticCodes.InvalidDeclaration);
             return Type.Unknown;
         }
 
@@ -158,19 +160,22 @@ public sealed class TypeRefResolver
             {
                 _report(named.Span,
                     "'ИменованныйТип' требует базу и тег: ИменованныйТип<Число, \"Идентификатор\"> " +
-                    $"(передано аргументов: {namedArgs.Count}).");
+                    $"(передано аргументов: {namedArgs.Count}).",
+                    DiagnosticCodes.WrongArgCount);
                 return Type.Unknown;
             }
             if (namedArgs[1] is not StringLiteralTypeRef tagRef)
             {
                 _report(namedArgs[1].Span,
                     "Второй аргумент 'ИменованныйТип' — тег строковым литералом " +
-                    "(например, \"Идентификатор\"), а не тип.");
+                    "(например, \"Идентификатор\"), а не тип.",
+                    DiagnosticCodes.InvalidDeclaration);
                 return Type.Unknown;
             }
             if (string.IsNullOrEmpty(tagRef.Value))
             {
-                _report(namedArgs[1].Span, "Тег 'ИменованныйТип' не может быть пустым.");
+                _report(namedArgs[1].Span, "Тег 'ИменованныйТип' не может быть пустым.",
+                    DiagnosticCodes.InvalidDeclaration);
                 return Type.Unknown;
             }
             var namedBase = Resolve(namedArgs[0], typeVars, typeVarBounds);
@@ -185,7 +190,8 @@ public sealed class TypeRefResolver
             if (named.TypeArgsOrEmpty.Count == 0)
             {
                 _report(named.Span,
-                    "'Кортеж' требует аргументов типа: Кортеж<Число, Строка>.");
+                    "'Кортеж' требует аргументов типа: Кортеж<Число, Строка>.",
+                    DiagnosticCodes.WrongArgCount);
                 return Type.Unknown;
             }
             return new TupleType(named.TypeArgsOrEmpty
@@ -326,7 +332,8 @@ public sealed class TypeRefResolver
         {
             if (argsRef.Count > 0)
                 _report(named.Span,
-                    $"Алиас типа '{name}' не имеет параметров типа: передано {argsRef.Count}.");
+                    $"Алиас типа '{name}' не имеет параметров типа: передано {argsRef.Count}.",
+                    DiagnosticCodes.WrongArgCount);
             // Имя алиаса — только для показа (`Статус` вместо «A | B»):
             // идентичность union'а та же (сравниваются альтернативы).
             return alias.Named(alias.Body);
@@ -336,7 +343,8 @@ public sealed class TypeRefResolver
         if (argsRef.Count != parameters.Count)
         {
             _report(named.Span,
-                $"Алиас типа '{name}' ожидает параметров типа: {parameters.Count}, передано: {argsRef.Count}.");
+                $"Алиас типа '{name}' ожидает параметров типа: {parameters.Count}, передано: {argsRef.Count}.",
+                DiagnosticCodes.WrongArgCount);
             return Type.Unknown;
         }
 
@@ -351,7 +359,8 @@ public sealed class TypeRefResolver
             {
                 _report(argsRef[i].Span,
                     $"Аргумент типа '{args[i]}' не удовлетворяет ограничению '{bound}' " +
-                    $"параметра '{parameters[i]}' алиаса '{alias.Name}'.");
+                    $"параметра '{parameters[i]}' алиаса '{alias.Name}'.",
+                    DiagnosticCodes.GenericWithoutBound);
             }
         }
 
@@ -376,7 +385,7 @@ public sealed class TypeRefResolver
     /// </summary>
     public static Type InstantiateRecord(
         RecordType rec, NamedTypeRef named, Func<TypeRef, Type> resolveArg,
-        Action<SourceSpan, string>? report = null)
+        Action<SourceSpan, string, string>? report = null)
         => new TypeRefResolver(report: report).ResolveRecordRef(rec, named, resolveArg);
 
     /// <summary>
@@ -394,7 +403,8 @@ public sealed class TypeRefResolver
         {
             if (argsRef.Count == 0) return rec;
             _report(named.Span,
-                $"Record '{rec.Name}' не имеет параметров типа: передано {argsRef.Count}.");
+                $"Record '{rec.Name}' не имеет параметров типа: передано {argsRef.Count}.",
+                DiagnosticCodes.WrongArgCount);
             return rec;
         }
 
@@ -406,7 +416,8 @@ public sealed class TypeRefResolver
         if (argsRef.Count != parameters.Count)
         {
             _report(named.Span,
-                $"Record '{rec.Name}' ожидает параметров типа: {parameters.Count}, передано: {argsRef.Count}.");
+                $"Record '{rec.Name}' ожидает параметров типа: {parameters.Count}, передано: {argsRef.Count}.",
+                DiagnosticCodes.WrongArgCount);
             return rec;
         }
 
@@ -421,7 +432,8 @@ public sealed class TypeRefResolver
             {
                 _report(argsRef[i].Span,
                     $"Аргумент типа '{args[i]}' не удовлетворяет ограничению '{bound}' " +
-                    $"параметра '{parameters[i]}' Record'а '{rec.Name}'.");
+                    $"параметра '{parameters[i]}' Record'а '{rec.Name}'.",
+                    DiagnosticCodes.GenericWithoutBound);
             }
         }
 
@@ -455,7 +467,8 @@ public sealed class TypeRefResolver
             return new NamedType(containerName);
 
         _report(schemaRef.Span,
-            $"Схема строки '{containerName}<...>' должна быть Record'ом, а не '{resolved}'.");
+            $"Схема строки '{containerName}<...>' должна быть Record'ом, а не '{resolved}'.",
+            DiagnosticCodes.NotARecord);
         return new NamedType(containerName);
     }
 }

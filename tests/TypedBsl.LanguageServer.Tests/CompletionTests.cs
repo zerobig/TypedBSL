@@ -546,6 +546,51 @@ public class CompletionTests
         Assert.Contains("Колонки", labels);
     }
 
+    // ───────────── ВыборкаИзРезультатаЗапроса<Record> (P2-15b) ─────────────
+
+    [Fact]
+    public async Task Completion_After_RecordSchema_QuerySelection_Returns_RecordFields()
+    {
+        // P2-15b: схема выборки — Record, поэтому после `Выборка.` видны поля
+        // схемы и платформенные методы выборки (без wildcard-поля `<Имя поля>`).
+        var h = new LspTestHarness();
+        h.Open("""
+        Рекорд Данные(X: Число, Дата: Дата) КонецРекорда
+
+        Процедура Тест(Выборка: ВыборкаИзРезультатаЗапроса<Данные>)
+            Выборка.
+        КонецПроцедуры
+        """);
+        // `    Выборка.` — 12 символов, cursor после точки (LSP 3, 12).
+        var list = await h.CompletionAtAsync(3, 12);
+        var labels = Labels(list);
+        Assert.Contains("X", labels);
+        Assert.Contains("Дата", labels);
+        Assert.Contains("Следующий", labels);
+        Assert.DoesNotContain("<Имя поля>", labels);
+    }
+
+    [Fact]
+    public async Task Completion_After_RecordSchema_QuerySelection_Foreach_Row_Returns_RecordFields()
+    {
+        // Строка выборки в `Для Каждого` — та же Record-схема.
+        var h = new LspTestHarness();
+        h.Open("""
+        Рекорд Данные(X: Число, Дата: Дата) КонецРекорда
+
+        Процедура Тест(Выборка: ВыборкаИзРезультатаЗапроса<Данные>)
+            Для Каждого Стр Из Выборка Цикл
+                Стр.
+            КонецЦикла;
+        КонецПроцедуры
+        """);
+        // `        Стр.` — 12 символов, cursor после точки (LSP 4, 12).
+        var list = await h.CompletionAtAsync(4, 12);
+        var labels = Labels(list);
+        Assert.Contains("X", labels);
+        Assert.Contains("Дата", labels);
+    }
+
     // ───────────── Производные Record'ы (P2-15g) ─────────────
 
     [Fact]

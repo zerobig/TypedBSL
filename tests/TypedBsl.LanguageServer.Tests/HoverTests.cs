@@ -278,6 +278,45 @@ public class HoverTests
         Assert.NotNull(text);
         Assert.Contains("ТаблицаЗначений<БезПолей<Point, \"А\">>", text);
     }
+    [Fact]
+    public async Task Hover_On_RecordSchema_QuerySelection_Parameter_Shows_Schema()
+    {
+        // P2-15b: схема выборки видна в подсказке — «ВыборкаИзРезультатаЗапроса<Данные>».
+        var h = new LspTestHarness();
+        h.Open("""
+        Рекорд Данные(X: Число) КонецРекорда
+
+        Процедура Тест(Выборка: ВыборкаИзРезультатаЗапроса<Данные>)
+            Выборка.Следующий();
+        КонецПроцедуры
+        """);
+        // "Выборка" в "Выборка.Следующий()" (LSP 3, 6).
+        var hover = await h.HoverAtAsync(3, 6);
+        var text = hover.Markdown();
+        Assert.NotNull(text);
+        Assert.Contains("ВыборкаИзРезультатаЗапроса<Данные>", text);
+    }
+
+    [Fact]
+    public async Task Hover_On_Derived_Record_QuerySelection_Parameter_Shows_Derived_Name()
+    {
+        // P2-15g + P2-15b: производный Record в схеме выборки — каноническое имя.
+        var h = new LspTestHarness();
+        h.Open("""
+        Рекорд Point(А: Число, Б: Строка) КонецРекорда
+
+        Процедура Тест(Выборка: ВыборкаИзРезультатаЗапроса<БезПолей<Point, "А">>)
+            Выборка.Следующий();
+        КонецПроцедуры
+        """);
+        // "Выборка" в "Выборка.Следующий()" (LSP 3, 6).
+        var hover = await h.HoverAtAsync(3, 6);
+        var text = hover.Markdown();
+        Assert.NotNull(text);
+        Assert.Contains("ВыборкаИзРезультатаЗапроса<БезПолей<Point, \"А\">>", text);
+    }
+
+
 
     [Fact]
     public async Task Hover_On_Derived_Record_Union_Shows_Name_Once_Without_Fields_Expansion()

@@ -665,6 +665,7 @@ public sealed partial class SemanticAnalyzer
     ///   ArrayType → "Массив"
     ///   StructType → "Структура"
     ///   ValueTableType → "ТаблицаЗначений"
+    ///   QuerySelectionType → "ВыборкаИзРезультатаЗапроса"
     ///   NamedType(name) → name
     ///   остальное (RecordType, TypeVarType, FunctionType, ...) → null
     ///
@@ -677,6 +678,7 @@ public sealed partial class SemanticAnalyzer
         MapType => "Соответствие",
         StructType => "Структура",
         ValueTableType => "ТаблицаЗначений",
+        QuerySelectionType => "ВыборкаИзРезультатаЗапроса",
         NamedType nt => nt.QualifiedName,
         _ => null,
     };
@@ -903,6 +905,9 @@ public sealed partial class SemanticAnalyzer
         TableType tt => tt.RowType,
         // P2-15a: ТаблицаЗначений<Record> → строка — Record-схема.
         ValueTableType vt => vt.Row,
+        // P2-15b: ВыборкаИзРезультатаЗапроса<Record> → строка — Record-схема
+        // (обход выборки через `Для Каждого`).
+        QuerySelectionType qs => qs.Row,
         // P2-11: Справочники.X iterable → СправочникСсылка.X.
         PlatformType pt when PlatformTypeFactory.ElementTypeOfManager(pt.Name) is { } elem => elem,
         _ => Type.Unknown,

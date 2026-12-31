@@ -79,6 +79,9 @@ public sealed partial class TypeInfoProvider
             case ValueTableType vt:
                 CollectRecordSymbols(vt.Row, result);
                 break;
+            case QuerySelectionType qs:
+                CollectRecordSymbols(qs.Row, result);
+                break;
         }
     }
 

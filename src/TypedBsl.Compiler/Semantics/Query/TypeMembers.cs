@@ -68,6 +68,9 @@ public static class TypeMembers
         // платформенной ТаблицаЗначений (строка-схема известна из типа и в
         // списке членов не нужна — её поля видны на переменной строки).
         ValueTableType => PlatformMembersOf("ТаблицаЗначений"),
+        // P2-15b: ВыборкаИзРезультатаЗапроса<Record> — поля Record-схемы (колонки
+        // запроса) + методы/свойства платформенной выборки.
+        QuerySelectionType qs => QuerySelectionMembers(qs),
         NamedType nt when PlatformTypeFactory.IsPlatformRefType(nt.QualifiedName) =>
             PlatformTypeFactory.ResolvePlatformType(nt.QualifiedName) is { } prt
                 ? PlatformTypeMembers(prt)
@@ -94,6 +97,20 @@ public static class TypeMembers
             .ToList();
         if (nonPrimitive.Count != 1) return Enumerable.Empty<MemberInfo>();
         return MembersOf(nonPrimitive[0], localModule);
+    }
+
+    /// <summary>
+    /// P2-15b: члены выборки запроса со схемой — сначала колонки-поля Record'а
+    /// (как у <see cref="RecordType"/>), затем методы платформенной
+    /// <c>ВыборкаИзРезультатаЗапроса</c>. Wildcard-свойство <c>&lt;Имя поля&gt;</c>
+    /// из реестра не показывается: его заменяют поля схемы.
+    /// </summary>
+    private static IEnumerable<MemberInfo> QuerySelectionMembers(QuerySelectionType qs)
+    {
+        foreach (var f in qs.Row.Fields)
+            yield return new MemberInfo(f.Name, f.Type, MemberKind.Field);
+        foreach (var m in PlatformMembersOf("ВыборкаИзРезультатаЗапроса"))
+            yield return m;
     }
 
     private static IEnumerable<MemberInfo> RecordMembers(RecordType rt, string? localModule)

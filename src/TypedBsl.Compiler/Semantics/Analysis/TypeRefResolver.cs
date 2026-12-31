@@ -211,9 +211,22 @@ public sealed class TypeRefResolver
         if (name.Equals("ТаблицаЗначений", StringComparison.OrdinalIgnoreCase)
             && named.TypeArgsOrEmpty.Count == 1)
         {
-            return ResolveValueTableSchema(
-                named.TypeArgsOrEmpty[0],
-                arg => Resolve(arg, typeVars, typeVarBounds));
+            return ResolveSchemaContainer(
+                "ТаблицаЗначений", named.TypeArgsOrEmpty[0],
+                arg => Resolve(arg, typeVars, typeVarBounds),
+                record => new ValueTableType(record));
+        }
+
+        // P2-15b: ВыборкаИзРезультатаЗапроса<Record> — схема строки выборки
+        // (поля Record'а = колонки запроса). Текст запроса при этом не нужен:
+        // схема объявляется аннотацией, а не выводится из текста (P2-15c).
+        if (name.Equals("ВыборкаИзРезультатаЗапроса", StringComparison.OrdinalIgnoreCase)
+            && named.TypeArgsOrEmpty.Count == 1)
+        {
+            return ResolveSchemaContainer(
+                "ВыборкаИзРезультатаЗапроса", named.TypeArgsOrEmpty[0],
+                arg => Resolve(arg, typeVars, typeVarBounds),
+                record => new QuerySelectionType(record));
         }
 
         // P-2, P3-12: алиас типа (`Псевдоним Схема = Zod_Объект | Zod_Массив;`,
@@ -374,25 +387,31 @@ public sealed class TypeRefResolver
     }
 
     /// <summary>
-    /// P2-15a: аргумент <c>ТаблицаЗначений&lt;X&gt;</c> → схема строки.
-    /// Record → <see cref="ValueTableType"/> с этой схемой; <c>Любое</c>
-    /// (<see cref="UnknownType"/>) и generic-параметр (<see cref="TypeVarType"/>)
-    /// → обычная <c>NamedType("ТаблицаЗначений")</c> (динамика, без диагностик:
-    /// схема generic-параметра не выводится). Любой другой тип схемой быть не
-    /// может: в 1С колонки таблицы значений — имена полей, а не произвольный
-    /// тип. После диагностики возвращаем динамику, чтобы не плодить ошибки
-    /// каскадом (несовместимость с динамикой не проверяется).
+    /// P2-15a/P2-15b: аргумент параметризованного контейнера с Record-схемой
+    /// строки (<c>ТаблицаЗначений&lt;X&gt;</c>, <c>ВыборкаИзРезультатаЗапроса&lt;X&gt;</c>).
+    /// Record → тип контейнера с этой схемой (создаёт <paramref name="create"/>);
+    /// <c>Любое</c> (<see cref="UnknownType"/>) и generic-параметр
+    /// (<see cref="TypeVarType"/>) → обычная <c>NamedType(containerName)</c>
+    /// (динамика, без диагностик: схема generic-параметра не выводится). Любой
+    /// другой тип схемой быть не может: в 1С колонки таблицы значений и поля
+    /// выборки — имена полей, а не произвольный тип. После диагностики
+    /// возвращаем динамику, чтобы не плодить ошибки каскадом (несовместимость с
+    /// динамикой не проверяется).
     /// </summary>
-    private Type ResolveValueTableSchema(TypeRef schemaRef, Func<TypeRef, Type> resolve)
+    private Type ResolveSchemaContainer(
+        string containerName,
+        TypeRef schemaRef,
+        Func<TypeRef, Type> resolve,
+        Func<RecordType, Type> create)
     {
         var resolved = resolve(schemaRef);
         if (resolved is RecordType record)
-            return new ValueTableType(record);
+            return create(record);
         if (resolved is UnknownType or TypeVarType)
-            return new NamedType("ТаблицаЗначений");
+            return new NamedType(containerName);
 
         _report(schemaRef.Span,
-            $"Схема строки 'ТаблицаЗначений<...>' должна быть Record'ом, а не '{resolved}'.");
-        return new NamedType("ТаблицаЗначений");
+            $"Схема строки '{containerName}<...>' должна быть Record'ом, а не '{resolved}'.");
+        return new NamedType(containerName);
     }
 }

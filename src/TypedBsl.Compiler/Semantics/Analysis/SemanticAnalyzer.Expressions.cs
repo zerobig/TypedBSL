@@ -441,6 +441,31 @@ public sealed partial class SemanticAnalyzer
     }
 
     /// <summary>
+    /// P2-15b: подстановка схемы в сигнатуру метода <c>ВыборкаИзРезультатаЗапроса</c>.
+    /// В <c>platform-types.json</c> методы описаны без схемы (возврат
+    /// <c>ВыборкаИзРезультатаЗапроса</c> у <c>Выбрать()</c> и т.п.); у выборки со
+    /// схемой такой возврат — выборка с той же схемой
+    /// (<c>Выборка.Выбрать()</c> — группировки, схема та же). Поля выборки и так
+    /// разрешаются по схеме в <c>TypeOfMemberAccess</c>.
+    /// </summary>
+    private static FunctionType SubstituteQuerySelectionSchema(
+        FunctionType fn, QuerySelectionType selection)
+    {
+        static Type Map(Type t, QuerySelectionType selection) => t switch
+        {
+            NamedType nt when nt.QualifiedName.Equals(
+                "ВыборкаИзРезультатаЗапроса", StringComparison.OrdinalIgnoreCase) => selection,
+            _ => t,
+        };
+
+        return fn with
+        {
+            Parameters = fn.Parameters.Select(p => Map(p, selection)).ToArray(),
+            Return = Map(fn.Return, selection),
+        };
+    }
+
+    /// <summary>
     /// Имена объектов конфигурации данного вида (<c>CommonPicture</c>, <c>StyleItem</c>)
     /// из <c>Configuration.xml</c> — для completion «библиотек значений» глобального
     /// контекста: <c>БиблиотекаКартинок.</c> → предопределённые картинки платформы +
@@ -770,6 +795,24 @@ public sealed partial class SemanticAnalyzer
             return Type.Unknown;
         }
 
+        // P2-15b: ВыборкаИзРезультатаЗапроса<Record> — поля выборки это поля
+        // Record-схемы (колонки запроса), плюс методы платформенной выборки
+        // (`Выборка.Следующий` без вызова — значение-функция, редко).
+        if (target is QuerySelectionType qs)
+        {
+            var schemaField = qs.Row.GetField(m.Member);
+            if (schemaField is not null) return schemaField.Type;
+
+            if (PlatformTypeRegistry.TryGet("ВыборкаИзРезультатаЗапроса", out var qsInfo)
+                && qsInfo.Methods.TryGetValue(m.Member, out var qsMethod))
+                return qsMethod.Type;
+
+            var qsMsg = $"Выборка запроса (схема '{qs.Row.Name}') не имеет поля '{m.Member}'.";
+            if (_strict) Error(MemberSpan(m), qsMsg);
+            else Warn(MemberSpan(m), qsMsg + NonStrictSuffix);
+            return Type.Unknown;
+        }
+
         if (target is RecordType rt)
         {
             var field = rt.GetField(m.Member);
@@ -919,6 +962,9 @@ public sealed partial class SemanticAnalyzer
         if (target is TableType tt) return tt.RowType;
         // P2-15a: ТЗ[i] на ТаблицаЗначений<Record> → строка-схема (Record).
         if (target is ValueTableType vt) return vt.Row;
+        // P2-15b: ВыборкаИзРезультатаЗапроса<Record>[i] → строка-схема
+        // (доступ по индексу у выборки есть в platform-types.json → indexAccess).
+        if (target is QuerySelectionType qst) return qst.Row;
         if (target is UnionType)
         {
             TypeErrorOrWarn(ix.Span,
@@ -1218,6 +1264,11 @@ public sealed partial class SemanticAnalyzer
                 // Скопировать()/СкопироватьКолонки() → та же схема.
                 if (objType is ValueTableType schemaTable)
                     fnType = SubstituteValueTableSchema(fnType, schemaTable);
+
+                // P2-15b: то же для выборки запроса — `Выбрать()` возвращает
+                // выборку с той же Record-схемой.
+                if (objType is QuerySelectionType schemaSelection)
+                    fnType = SubstituteQuerySelectionSchema(fnType, schemaSelection);
 
                 return CheckFunctionCallArgs(fnType, c.Arguments, scope, c.Span,
                     overloads: platformMethod.Signatures.Count > 1 ? platformMethod.Signatures : null);

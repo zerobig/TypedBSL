@@ -83,6 +83,8 @@ public static class TypeText
         // Схема таблицы — по имени Record'а (как и в ValueTableType.ToString):
         // `ТаблицаЗначений<Данные>`, а не с развёрнутым списком колонок.
         ValueTableType v => $"ТаблицаЗначений<{RecordName(v.Row.Name, localModule)}>",
+        // P2-15b: то же для выборки запроса со схемой.
+        QuerySelectionType qs => $"ВыборкаИзРезультатаЗапроса<{RecordName(qs.Row.Name, localModule)}>",
         KeyAndValueType kv =>
             $"КлючИЗначение{{Ключ: {Format(kv.Key, localModule, expandRecords)}, Значение: {Format(kv.Value, localModule, expandRecords)}}}",
         // Record и структура сами знают свой текст (см. RecordType.ToString):

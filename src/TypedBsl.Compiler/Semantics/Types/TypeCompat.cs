@@ -154,6 +154,23 @@ public static class TypeCompat
         if (target is ValueTableType tvt3 && value is ValueTableType vvt3)
             return IsCompatible(tvt3.Row, vvt3.Row);
 
+        // P2-15b: ВыборкаИзРезультатаЗапроса<T> ↔ NamedType("ВыборкаИзРезультатаЗапроса")
+        // — как ТаблицаЗначений<T>: gradual в обе стороны (схема → «выборка
+        // вообще», «выборка вообще» → схема). Это и есть объявление контракта:
+        // `Выборка: ВыборкаИзРезультатаЗапроса<Строка> = Запрос.Выполнить().Выбрать();`
+        // — справа платформенная выборка без схемы.
+        if (target is QuerySelectionType tqs
+            && value is NamedType vqs
+            && vqs.QualifiedName.Equals("ВыборкаИзРезультатаЗапроса", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (target is NamedType tqs2
+            && tqs2.QualifiedName.Equals("ВыборкаИзРезультатаЗапроса", StringComparison.OrdinalIgnoreCase)
+            && value is QuerySelectionType)
+            return true;
+        // Схема ↔ схема — по совместимости строк.
+        if (target is QuerySelectionType tqs3 && value is QuerySelectionType vqs3)
+            return IsCompatible(tqs3.Row, vqs3.Row);
+
         // КлючИЗначение — ковариантность по Ключ и Значение.
         if (target is KeyAndValueType tkv && value is KeyAndValueType vkv)
             return IsCompatible(tkv.Key, vkv.Key) && IsCompatible(tkv.Value, vkv.Value);

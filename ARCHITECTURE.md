@@ -82,6 +82,7 @@ Record'а, до семантики), `InlineArray/StructDesugar`, `RecordDesugar
 - `Types/` — определения типов: `Type` (базовый + `PrimitiveType`, `NamedType`,
   `FunctionType`, `UnknownType`, `TypeConversion`), `RecordType`, `StructType`,
   `ArrayType`, `MapType`, `TableType`, `ValueTableType` (`ТаблицаЗначений<Record>`),
+  `QuerySelectionType` (`ВыборкаИзРезультатаЗапроса<Record>`),
   `PlatformType`, `UnionType`, `TypeVarType`,
   а также `TypeCompat` (совместимость), `TypeUnifier` и `DerivedRecords`
   (производные Record'ы: `БезПолей<Point, "А">`, `ТолькоПоля<Point, "А">`,

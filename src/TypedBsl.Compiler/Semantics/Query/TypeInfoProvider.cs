@@ -1187,6 +1187,7 @@ public sealed partial class TypeInfoProvider
             case MapType mt: return $"Соответствие<{TypeDisplayName(mt.Key)}, {TypeDisplayName(mt.Value)}>";
             case RecordType rt: return TypeText.RecordName(rt.Name, _module.ModuleName);
             case ValueTableType vt: return $"ТаблицаЗначений<{TypeDisplayName(vt.Row)}>";
+            case QuerySelectionType qs: return $"ВыборкаИзРезультатаЗапроса<{TypeDisplayName(qs.Row)}>";
             case StructType: return "Структура";
             case PlatformType pt: return pt.Name;
             case UnionType u: return FormatUnion(u);

@@ -1945,9 +1945,45 @@ public sealed partial class SemanticAnalyzer
             : null;
     }
 
+    /// <summary>
+    /// P5-40: вызов экспортного метода клиентского общего модуля из серверного
+    /// кода. В 1С у клиентского общего модуля (вид <c>client-common</c>) нет
+    /// серверных методов — платформа такой вызов не выполнит («Общий модуль …
+    /// не может быть использован на сервере»). Проверка идёт по виду модуля из
+    /// манифеста и контексту вызывающего кода (директива метода либо контекст
+    /// модуля по умолчанию).
+    ///
+    /// Обратное направление (серверный общий модуль из <c>&amp;НаКлиенте</c>)
+    /// сознательно не ловим: в 1С это зависит от флага «Вызов сервера» у
+    /// модуля, которого в манифесте нет, — предупреждение было бы ложным.
+    ///
+    /// Диагностика с кодом <see cref="LintRuleCodes.ClientCommonFromServer"/>:
+    /// её можно подавить управляющим комментарием там, где код исполняет не 1С,
+    /// а OneScript (фикстуры прогона — см. <c>examples/tests</c>).
+    /// </summary>
+    private void CheckClientCommonCall(string moduleName, string funcName, CallExprAst c)
+    {
+        if (_currentMethodContext == MethodContext.Client) return;
+        if (_projectContext is null) return;
+        if (!_projectContext.ByName.TryGetValue(moduleName, out var module)) return;
+        if (module.Kind != ModuleKind.ClientCommon) return;
+
+        Error(c.Span,
+            $"Клиентский общий модуль '{moduleName}' недоступен с сервера: " +
+            $"в 1С у клиентского общего модуля нет серверных методов " +
+            $"('{funcName}' вызывается из серверного кода). Перенесите метод в " +
+            "серверный общий модуль или вызывайте его из клиентского кода.",
+            LintRuleCodes.ClientCommonFromServer);
+    }
+
     private Type HandleCrossModuleCall(
         string moduleName, string funcName, CallExprAst c, Scope scope)
     {
+        // P5-40: клиентский общий модуль с сервера не вызвать — проверяем до
+        // всего остального, чтобы ошибка была и тогда, когда символы проекта
+        // ещё не собраны.
+        CheckClientCommonCall(moduleName, funcName, c);
+
         if (_projectContext?.Symbols is null)
         {
             foreach (var a in c.Arguments)

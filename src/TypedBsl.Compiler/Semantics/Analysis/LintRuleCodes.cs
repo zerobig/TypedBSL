@@ -77,6 +77,13 @@ public static class LintRuleCodes
     public const string RedundantCoalesce = "redundant-coalesce";
     public const string RedundantSafeAccess = "redundant-safe-access";
 
+    // Правило 43 — SemanticAnalyzer.HandleCrossModuleCall (P5-40): вызов
+    // экспортного метода клиентского общего модуля из серверного кода. В 1С
+    // так нельзя (у клиентского общего модуля нет серверных методов), поэтому
+    // это Error, а не lint-предупреждение. Подавляется управляющим
+    // комментарием — нужно фикстурам, которые исполняет OneScript.
+    public const string ClientCommonFromServer = "client-common-from-server";
+
     /// <summary>Все известные коды (порядок — как в docs/lint-rules.md).</summary>
     public static readonly IReadOnlyList<string> All = new[]
     {
@@ -124,6 +131,7 @@ public static class LintRuleCodes
         RedundantExtend,
         RedundantCoalesce,
         RedundantSafeAccess,
+        ClientCommonFromServer,
     };
 
     /// <summary>

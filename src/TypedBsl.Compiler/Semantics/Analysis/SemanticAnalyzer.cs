@@ -49,6 +49,13 @@ public sealed partial class SemanticAnalyzer
     private readonly string? _currentDispatcherModuleName;
     private string? _currentModuleName;
 
+    // P5-40: контекст выполнения того кода, который анализируется сейчас —
+    // директива метода (`&НаКлиенте`/`&НаСервере`…) или контекст модуля по
+    // умолчанию. Нужен, чтобы отличить серверный код от клиентского: вызов
+    // клиентского общего модуля с сервера в 1С не собрать (см.
+    // `CheckClientCommonCall`).
+    private MethodContext _currentMethodContext = MethodContext.Server;
+
     private readonly List<RecordMethodCallInfo> _recordMethodCalls = new();
 
     /// <summary>Вызовы методов record'ов, зарегистрированные при анализе.</summary>
@@ -249,6 +256,7 @@ public sealed partial class SemanticAnalyzer
         _currentModuleName = module.ModuleName;
         _isFunctionBody = false;
         _returnValueAllowed = false;
+        _currentMethodContext = _moduleKind.DefaultContext();
         _moduleScope = new Scope();
         CollectModuleDeclarations(module);
         DeclareObjectModuleThis(module);
@@ -306,6 +314,7 @@ public sealed partial class SemanticAnalyzer
         _currentModuleName = module.ModuleName;
         _isFunctionBody = false;
         _returnValueAllowed = false;
+        _currentMethodContext = _moduleKind.DefaultContext();
         _moduleScope = new Scope();
         CollectModuleDeclarations(module);
         DeclareObjectModuleThis(module);
@@ -1007,15 +1016,24 @@ public sealed partial class SemanticAnalyzer
         var wasReturnValueAllowed = _returnValueAllowed;
         var wasTypeVars = _currentTypeVars;
         var wasTypeVarBounds = _currentTypeVarBounds;
+        var wasMethodContext = _currentMethodContext;
         _isFunctionBody = f.IsFunction;
         _returnValueAllowed = f.IsFunction;
         _currentTypeVars = typeVars.Count > 0 ? typeVars : null;
         _currentTypeVarBounds = typeVarBounds;
+        // P5-40: контекст выполнения — директива метода (`&НаКлиенте` в модуле
+        // формы делает клиентский код, а `&НаСервере` — серверный). У методов
+        // без директивы `f.Context` = Unknown (до ResolveModuleContextPass
+        // такого не бывает, но на всякий случай — контекст модуля).
+        _currentMethodContext = f.Context is MethodContext.Unknown
+            ? _moduleKind.DefaultContext()
+            : f.Context;
         CheckBlock(f.Body, scope, returnType);
         _isFunctionBody = wasFunctionBody;
         _returnValueAllowed = wasReturnValueAllowed;
         _currentTypeVars = wasTypeVars;
         _currentTypeVarBounds = wasTypeVarBounds;
+        _currentMethodContext = wasMethodContext;
         if (!inferenceOnly)
         {
             SaveTableSnapshot(scope);

@@ -238,6 +238,23 @@ public class SourceMapFileTests
     }
 
     [Fact]
+    public void HintPath_Is_Relative_To_Map_Directory()
+    {
+        // Однофайловый режим: --out лежит в каталоге вывода, исходник — в дереве
+        // проекта. Подсказка в карте — путь от карты, со слэшами вперёд: карта
+        // переносима и не палит абсолютный путь машины.
+        var root = Path.Combine(Path.GetTempPath(), "typedbsl-hint");
+        var outDir = Path.Combine(root, "generated");
+
+        Assert.Equal(
+            "../src/common/Модели.tbsl",
+            SourceMapWriter.HintPath(outDir, Path.Combine(root, "src", "common", "Модели.tbsl")));
+        Assert.Equal(
+            "Модели.bsl",
+            SourceMapWriter.HintPath(outDir, Path.Combine(outDir, "Модели.bsl")));
+    }
+
+    [Fact]
     public void Writer_Writes_Map_Next_To_Bsl_And_Skips_Empty()
     {
         using var dir = new TempDir();

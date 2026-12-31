@@ -373,11 +373,16 @@ if (parsed.OutputPath is not null)
     File.WriteAllText(parsed.OutputPath, codegen.Code);
     Console.Error.WriteLine($"BSL записан в {parsed.OutputPath}");
 
-    // P5-2: карта строк рядом с .bsl (тот же файл + .map).
+    // P5-2: карта строк рядом с .bsl (тот же файл + .map). Подсказки путей —
+    // относительно каталога карты, как и в проектном режиме: абсолютный путь
+    // исходника сделал бы карту непереносимой.
     if (!parsed.NoSourceMap
         && SourceMapWriter.Write(
             parsed.OutputPath, codegen.Map,
-            source: parsed.SourcePath, generated: parsed.OutputPath) is { } mapPath)
+            source: SourceMapWriter.HintPath(
+                Path.GetDirectoryName(Path.GetFullPath(parsed.OutputPath))!,
+                Path.GetFullPath(parsed.SourcePath!)),
+            generated: Path.GetFileName(parsed.OutputPath)) is { } mapPath)
         Console.Error.WriteLine($"Карта строк: {mapPath}");
 }
 else

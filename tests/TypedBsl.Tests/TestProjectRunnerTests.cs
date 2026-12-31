@@ -1,4 +1,5 @@
-﻿using TypedBsl.Testing;
+﻿using TypedBsl.Compiler.Codegen;
+using TypedBsl.Testing;
 using Xunit;
 
 /// <summary>
@@ -273,6 +274,51 @@ public class TestProjectRunnerTests
         Assert.Contains(
             run.Diagnostics,
             d => d.Severity == TypedBsl.Compiler.Semantics.DiagnosticSeverity.Error);
+    }
+
+    [Fact]
+    public void Run_Writes_SourceMap_Next_To_Lib_Module()
+    {
+        // P5-2: карта строк пишется рядом с lib/<Модуль>.os — отладчик OneScript
+        // (DAP) получает путь к модулю и находит карту по соглашению об имени.
+        if (OscriptLocator.Find() is null) return;
+
+        using var p = FrameworkProject();
+
+        var run = TestProjectRunner.Run(
+            p.ManifestPath, new TestRunSettings { KeepWorkDirectory = true });
+
+        Assert.Equal(TestProjectRunStatus.Ok, run.Status);
+        var workDir = run.WorkDirectory;
+        Assert.NotNull(workDir);
+        try
+        {
+            var osPath = Path.Combine(
+                workDir!, OneScriptTestLayout.LibraryDirectoryName,
+                OneScriptTestLayout.ModuleFileName("ТестыАрифметика"));
+            var mapPath = SourceMapFile.FileNameFor(osPath);
+            Assert.True(File.Exists(mapPath), $"Нет карты рядом с {osPath}");
+
+            var map = SourceMapFile.Parse(File.ReadAllText(mapPath));
+            Assert.NotNull(map);
+            // Строка кейса в сгенерированном модуле ссылается на свою строку исходника.
+            var generated = File.ReadAllText(osPath).Replace("\r\n", "\n").Split('\n');
+            var line = Array.FindIndex(
+                generated, l => l.Contains("Утверждения.Равно(4, 2 + 2);", StringComparison.Ordinal)) + 1;
+            Assert.True(line > 0);
+            var sourceLine = SuiteSource.Replace("\r\n", "\n").Split('\n')
+                .ToList().FindIndex(l => l.Contains("Утверждения.Равно(4, 2 + 2);", StringComparison.Ordinal)) + 1;
+            Assert.Equal(sourceLine, map!.SourceLineOf(line));
+
+            // Подсказка source — путь исходника в проекте, а не путь машины.
+            var json = File.ReadAllText(mapPath);
+            Assert.Contains("\"source\": \"ТестыАрифметика.tbsl\"", json);
+            Assert.Contains("\"generated\": \"ТестыАрифметика.os\"", json);
+        }
+        finally
+        {
+            try { Directory.Delete(workDir!, recursive: true); } catch { }
+        }
     }
 
     [Fact]

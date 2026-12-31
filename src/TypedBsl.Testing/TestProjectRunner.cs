@@ -1,5 +1,6 @@
 ﻿using System.Diagnostics;
 using System.Text;
+using TypedBsl.Compiler.Codegen;
 using TypedBsl.Compiler.Compilation;
 using TypedBsl.Compiler.Compilation.Project;
 using TypedBsl.Compiler.Semantics;
@@ -187,6 +188,16 @@ public static class TestProjectRunner
             {
                 var path = Path.Combine(libDir, OneScriptTestLayout.ModuleFileName(m.Name));
                 File.WriteAllText(path, m.Code, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+
+                // P5-2: карта строк рядом с .os — по ней отладчик OneScript (DAP)
+                // вернёт строку исходника. Каталог прогона живёт ровно столько же,
+                // сколько карта: без `--keep` он удаляется в finally.
+                if (m.Map is { IsEmpty: false } map && m.SourcePath is { } source)
+                    File.WriteAllText(
+                        SourceMapFile.FileNameFor(path),
+                        SourceMapFile.ToJson(
+                            map, source: source,
+                            generated: OneScriptTestLayout.ModuleFileName(m.Name)));
             }
 
             foreach (var script in scripts)

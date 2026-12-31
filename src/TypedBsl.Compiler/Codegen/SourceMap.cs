@@ -23,7 +23,7 @@ public sealed record SourceMapEntry(int GeneratedLine, int SourceLine);
 ///
 /// Карта — только по строкам: колонок нет (кодогенерация переписывает выражения
 /// целиком, позиция внутри строки смысла не несёт). Само назначение — отладка
-/// (P5-3) и «открыть исходник из BSL» (P5-52).
+/// (P5-3) и обратный переход «BSL → исходник».
 /// </summary>
 public sealed record SourceMap(IReadOnlyList<SourceMapEntry> Lines)
 {
@@ -46,7 +46,7 @@ public sealed record SourceMap(IReadOnlyList<SourceMapEntry> Lines)
 
     /// <summary>
     /// Строки исходника, из которых получилась строка BSL, — с обратной стороны
-    /// карты: «открыть исходник из BSL» знает только сгенерированную строку.
+    /// карты: обратный переход знает только сгенерированную строку.
     /// </summary>
     public int? GeneratedLineOf(int sourceLine)
     {
@@ -70,8 +70,8 @@ public sealed record SourceMap(IReadOnlyList<SourceMapEntry> Lines)
 /// </code>
 /// <c>mappings</c> — пары <c>[строка BSL, строка исходника]</c> по возрастанию
 /// строки BSL; строки без соответствия отсутствуют. <c>source</c>/<c>generated</c>
-/// — пути относительно каталога вывода (подсказка читателю карты), на разбор не
-/// влияют. Файл пишется без BOM (UTF-8), как и отчёт <c>--junit</c>.
+/// — пути относительно каталога, где лежит карта (подсказка читателю карты), на
+/// разбор не влияют. Файл пишется без BOM (UTF-8), как и отчёт <c>--junit</c>.
 /// </summary>
 public static class SourceMapFile
 {

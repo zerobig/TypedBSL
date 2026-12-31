@@ -46,7 +46,9 @@ dotnet test  -c Debug          # тесты (~840 тестов, 2 проекта
 - `Semantics/Types/` — определения типов (`Type`, `RecordType`, `StructType`, `ArrayType`, `MapType`, `TableType`, `PlatformType`, `UnionType`, `TypeVarType`).
 - `Semantics/Analysis/` — `SemanticAnalyzer` (типизация), `FreeVarCollector`, `Defunctionalizer`.
 - `Semantics/Platform/` — платформенные данные 1С из JSON.
-- `Semantics/Metadata/` — метаданные из XML (Configuration.xml и т.д.).
+- `Semantics/Metadata/` — метаданные из выгрузки 1С: Designer (`Configuration.xml`
+  + папки видов, `MetadataLoader`) и EDT (`src/Configuration/Configuration.mdo`,
+  `MetadataEdtLoader`) — индекс один.
 - `Semantics/Query/` — запросы для LSP (тип в позиции, completion).
 - `Compilation/Passes/` — проходы над модулем (`IAstPass`).
 - `Compilation/Project/` — проходы над проектом (`IProjectPass`).

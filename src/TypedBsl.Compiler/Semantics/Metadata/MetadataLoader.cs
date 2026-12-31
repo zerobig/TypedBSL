@@ -18,19 +18,32 @@ namespace TypedBsl.Compiler.Semantics.Metadata;
 ///     DataProcessors/ЗагрузкаДанных.xml
 ///     Reports/Продажи.xml
 ///
-/// EDT (*.mdo) — не поддерживается (P5-21).
+/// EDT (*.mdo) — см. <see cref="MetadataEdtLoader"/> (P5-21): индекс получается тот же,
+/// формат выбирается по наличию <c>Configuration.xml</c> либо
+/// <c>src/Configuration/Configuration.mdo</c>.
 /// </summary>
 public static class MetadataLoader
 {
     private static readonly XNamespace Md = "http://v8.1c.ru/8.3/MDClasses";
     private static readonly XNamespace V8 = "http://v8.1c.ru/8.1/data/core";
 
-    /// <summary>Загрузить все метаданные из корня проекта. <c>null</c> — Configuration.xml не найден.</summary>
+    /// <summary>
+    /// Загрузить все метаданные из корня проекта. <c>null</c> — выгрузка не найдена
+    /// (нет ни <c>Configuration.xml</c> Designer, ни <c>src/Configuration/Configuration.mdo</c> EDT).
+    /// </summary>
     public static MetadataIndex? LoadFromProject(string startDir)
     {
         var configPath = FindConfigurationXml(startDir);
-        if (configPath is null) return null;
+        if (configPath is not null) return LoadDesigner(configPath);
 
+        // P5-21: выгрузка EDT — другая раскладка файлов (.mdo), индекс тот же.
+        var edtSourceRoot = MetadataEdtLoader.FindSourceRoot(startDir);
+        return edtSourceRoot is null ? null : MetadataEdtLoader.Load(edtSourceRoot);
+    }
+
+    /// <summary>Выгрузка Designer: <c>Configuration.xml</c> + папки видов.</summary>
+    private static MetadataIndex LoadDesigner(string configPath)
+    {
         var configDir = Path.GetDirectoryName(configPath)!;
         var index = new MetadataIndex();
 

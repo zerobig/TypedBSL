@@ -1,6 +1,7 @@
 ﻿using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.RegularExpressions;
+using TypedBsl.Compiler.Semantics.Metadata;
 using TypedBsl.Compiler.Semantics.Types;
 using TypedBsl.Compiler.Semantics.Analysis;
 
@@ -187,13 +188,26 @@ public sealed class KnownPlatformNames
         {
             if (index.Initialized) return;
 
-            // 1. Metadata — точный список всех объектов конфигурации.
+            // 1. Metadata — точный список всех объектов конфигурации
+            // (Designer: Configuration.xml, EDT: src/<Вид>/<Имя>/<Имя>.mdo).
             var configPath = MetadataLoader.FindConfigurationXml(root);
             if (configPath is not null
                 && MetadataLoader.TryLoadFromFile(configPath) is { Count: > 0 } meta)
             {
                 MergeFromMetadata(index, meta);
                 index.Source = "metadata:" + configPath;
+                index.Initialized = true;
+                Log($"init: {index.Source}, {index.ByRoot.Sum(kv => kv.Value.Count)} names");
+                return;
+            }
+
+            // 1b. Выгрузка EDT (P5-21).
+            var edtRoot = MetadataEdtLoader.FindSourceRoot(root);
+            if (edtRoot is not null
+                && MetadataLoader.TryLoadFromEdt(edtRoot) is { Count: > 0 } edtMeta)
+            {
+                MergeFromMetadata(index, edtMeta);
+                index.Source = "metadata-edt:" + edtRoot;
                 index.Initialized = true;
                 Log($"init: {index.Source}, {index.ByRoot.Sum(kv => kv.Value.Count)} names");
                 return;

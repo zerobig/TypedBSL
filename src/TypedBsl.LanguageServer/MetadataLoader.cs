@@ -1,5 +1,6 @@
 ﻿using System.Diagnostics;
 using System.Xml.Linq;
+using TypedBsl.Compiler.Semantics.Metadata;
 using TypedBsl.Compiler.Semantics.Types;
 using TypedBsl.Compiler.Semantics.Analysis;
 
@@ -11,7 +12,9 @@ namespace TypedBsl.LanguageServer;
 /// (<c>Catalog</c> → <c>Справочники</c>, <c>Document</c> → <c>Документы</c>, ...).
 ///
 /// Только имена — реквизиты, ТЧ, измерения/ресурсы, формы — не читаем (P2-12).
-/// EDT-формат (<c>Configuration.mdo</c>) — не поддерживается (P5-21).
+/// Выгрузка EDT (<c>src/&lt;Вид&gt;/&lt;Имя&gt;/&lt;Имя&gt;.mdo</c>) читается тем же
+/// контрактом (P5-21): разбор — в компиляторе (<c>MetadataEdtLoader</c>), здесь
+/// только имена.
 /// </summary>
 public static class MetadataLoader
 {
@@ -98,6 +101,52 @@ public static class MetadataLoader
         catch (Exception ex)
         {
             Log($"metadata: FAILED {path}: {ex.GetType().Name}: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Имена объектов из выгрузки EDT (<c>src/&lt;Вид&gt;/&lt;Имя&gt;/&lt;Имя&gt;.mdo</c>).
+    /// Разбор — общий с компилятором (<see cref="MetadataEdtLoader"/>), здесь только
+    /// раскладка по 1С-корням. <c>null</c> — папка не читается или объектов нет.
+    /// </summary>
+    public static Dictionary<string, HashSet<string>>? TryLoadFromEdt(string sourceRoot)
+    {
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            var index = MetadataEdtLoader.Load(sourceRoot);
+
+            var result = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entity in index.Entities.Values)
+            {
+                if (!TagToRoot.TryGetValue(entity.Kind, out var root)) continue;
+                if (string.IsNullOrEmpty(entity.Name)) continue;
+                if (!result.TryGetValue(root, out var set))
+                    result[root] = set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                set.Add(entity.Name);
+            }
+
+            // Определяемые типы в индексе лежат отдельно от сущностей (их «вид» —
+            // не объект конфигурации), а completion по «ОпределяемыйТип.» нужны.
+            if (TagToRoot.TryGetValue("DefinedType", out var definedTypeRoot))
+            {
+                foreach (var name in index.GetDefinedTypeNames())
+                {
+                    if (string.IsNullOrEmpty(name)) continue;
+                    if (!result.TryGetValue(definedTypeRoot, out var set))
+                        result[definedTypeRoot] = set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    set.Add(name);
+                }
+            }
+
+            sw.Stop();
+            Log($"metadata (EDT): {sourceRoot}, {result.Sum(kv => kv.Value.Count)} names, {sw.ElapsedMilliseconds}ms");
+            return result.Count > 0 ? result : null;
+        }
+        catch (Exception ex)
+        {
+            Log($"metadata (EDT): FAILED {sourceRoot}: {ex.GetType().Name}: {ex.Message}");
             return null;
         }
     }

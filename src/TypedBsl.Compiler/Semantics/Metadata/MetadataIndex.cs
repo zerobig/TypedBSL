@@ -30,8 +30,9 @@ public sealed record MetadataEntity(
 }
 
 /// <summary>
-/// Индекс метаданных из выгрузки Designer: Configuration.xml + папки видов
-/// (Catalogs, Documents, Enums, ..., DataProcessors, Reports — см. <see cref="MetadataKind"/>).
+/// Индекс метаданных из выгрузки конфигурации: Designer (Configuration.xml + папки видов
+/// Catalogs, Documents, Enums, ..., DataProcessors, Reports — см. <see cref="MetadataKind"/>)
+/// или EDT (<see cref="MetadataEdtLoader"/>, P5-21) — индекс у обоих форматов один.
 /// Хранит реквизиты и значения перечислений. Используется для обогащения
 /// wildcard-PlatformType из <see cref="Platform.PlatformTypeFactory"/>.
 ///

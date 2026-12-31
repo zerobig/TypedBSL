@@ -33,8 +33,10 @@ public sealed class ProjectManifest
 
     /// <summary>
     /// Необязательный путь к выгрузке конфигурации 1С (каталог с
-    /// <c>Configuration.xml</c>) относительно каталога манифеста. Если не задан —
-    /// поиск walk-up от каталога манифеста (<see cref="Project.LoadMetadataPass"/>).
+    /// <c>Configuration.xml</c> — Designer, либо корень проекта/папка <c>src</c> с
+    /// <c>Configuration/Configuration.mdo</c> — EDT) относительно каталога манифеста.
+    /// Если не задан — поиск walk-up от каталога манифеста
+    /// (<see cref="Project.LoadMetadataPass"/>).
     /// </summary>
     [JsonPropertyName("metadata")]
     public string? Metadata { get; set; }

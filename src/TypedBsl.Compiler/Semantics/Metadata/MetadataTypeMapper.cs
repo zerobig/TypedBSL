@@ -117,4 +117,171 @@ public static class MetadataTypeMapper
         if (mapped is not UnknownType) return mapped;
         return TypeConversion.FromName(typeName);
     }
+
+    // ───────── EDT (1C:Enterprise Development Tools) ─────────
+    //
+    // P5-21: в выгрузке EDT тип записан «голым» токеном — без префиксов xs:/v8:/cfg:,
+    // которые в Designer разделяют пространства типов:
+    //   <type><types>CatalogRef.Номенклатура</types></type>
+    //   <type><types>String</types><stringQualifiers>…</stringQualifiers></type>
+    // Токен переводится в нотацию Designer (<see cref="EdtTokenToDesigner"/>) и дальше
+    // разбирается тем же кодом, что и Designer-типы, — формат выгрузки не виден
+    // остальному конвейеру.
+
+    /// <summary>Простые EDT-токены (без «.Имя») → нотация Designer.</summary>
+    private static readonly Dictionary<string, string> EdtSimpleTypes = new(StringComparer.Ordinal)
+    {
+        ["String"] = "xs:string",
+        ["Number"] = "xs:decimal",
+        ["Boolean"] = "xs:boolean",
+        ["Date"] = "xs:dateTime",
+        ["ValueStorage"] = "v8:ValueStorage",
+        ["UUID"] = "v8:UUID",
+        // «Ссылка на любой объект» — в системе типов = «Любое» (см. MapNamed).
+        ["AnyRef"] = "Любое",
+        ["TypeDescription"] = "ОписаниеТипов",
+        ["ValueTable"] = "ТаблицаЗначений",
+        ["ValueList"] = "СписокЗначений",
+        ["ValueTree"] = "ДеревоЗначений",
+        ["FixedStructure"] = "ФиксированнаяСтруктура",
+        ["FixedArray"] = "ФиксированныйМассив",
+        ["FixedMap"] = "ФиксированноеСоответствие",
+        ["StandardPeriod"] = "СтандартныйПериод",
+        ["Chart"] = "Диаграмма",
+        ["ConstantsSet"] = "КонстантыНабор",
+    };
+
+    /// <summary>
+    /// Префиксы EDT, совпадающие с <c>cfg:</c>-веткой <see cref="MapSingle"/>
+    /// (<c>CatalogRef.X</c> → <c>cfg:CatalogRef.X</c>).
+    /// </summary>
+    private static readonly HashSet<string> EdtCfgPrefixes = new(StringComparer.Ordinal)
+    {
+        "CatalogRef", "CatalogObject",
+        "DocumentRef", "DocumentObject", "EnumRef",
+        "ChartOfAccountsRef", "ChartOfAccountsObject",
+        "ChartOfCharacteristicTypesRef", "ChartOfCharacteristicTypesObject",
+        "ChartOfCalculationTypesRef", "ChartOfCalculationTypesObject",
+        "ExchangePlanRef", "ExchangePlanObject",
+        "DataProcessorObject", "ReportObject",
+        "BusinessProcessRef", "BusinessProcessObject",
+        "TaskRef", "TaskObject",
+    };
+
+    /// <summary>
+    /// Префиксы EDT, которых нет в <c>cfg:</c>-ветке <see cref="MapSingle"/>:
+    /// менеджеры, выборки, списки, наборы записей — имена те же, что у платформенных
+    /// типов (<c>CatalogManager.X</c> → <c>СправочникМенеджер.X</c>).
+    /// </summary>
+    private static readonly Dictionary<string, string> EdtRenamedPrefixes = new(StringComparer.Ordinal)
+    {
+        ["CatalogManager"] = "СправочникМенеджер",
+        ["CatalogSelection"] = "СправочникВыборка",
+        ["CatalogList"] = "СправочникСписок",
+        ["DocumentManager"] = "ДокументМенеджер",
+        ["DocumentSelection"] = "ДокументВыборка",
+        ["DocumentList"] = "ДокументСписок",
+        ["EnumManager"] = "ПеречислениеМенеджер",
+        ["EnumList"] = "ПеречислениеСписок",
+        ["ChartOfCharacteristicTypesManager"] = "ПланВидовХарактеристикМенеджер",
+        ["ChartOfCharacteristicTypesSelection"] = "ПланВидовХарактеристикВыборка",
+        ["ChartOfAccountsManager"] = "ПланСчетовМенеджер",
+        ["ChartOfAccountsSelection"] = "ПланСчетовВыборка",
+        ["ChartOfCalculationTypesManager"] = "ПланВидовРасчетаМенеджер",
+        ["ExchangePlanManager"] = "ПланОбменаМенеджер",
+        ["ExchangePlanSelection"] = "ПланОбменаВыборка",
+        ["BusinessProcessManager"] = "БизнесПроцессМенеджер",
+        ["BusinessProcessSelection"] = "БизнесПроцессВыборка",
+        ["TaskManager"] = "ЗадачаМенеджер",
+        ["TaskSelection"] = "ЗадачаВыборка",
+        ["DataProcessorManager"] = "ОбработкаМенеджер",
+        ["ReportManager"] = "ОтчетМенеджер",
+        ["ConstantValueManager"] = "КонстантаМенеджерЗначения",
+        ["InformationRegisterManager"] = "РегистрСведенийМенеджер",
+        ["InformationRegisterSelection"] = "РегистрСведенийВыборка",
+        ["InformationRegisterList"] = "РегистрСведенийСписок",
+        ["InformationRegisterRecordSet"] = "РегистрСведенийНаборЗаписей",
+        ["InformationRegisterRecordKey"] = "РегистрСведенийКлючЗаписи",
+        ["AccumulationRegisterManager"] = "РегистрНакопленияМенеджер",
+        ["AccumulationRegisterSelection"] = "РегистрНакопленияВыборка",
+        ["AccumulationRegisterRecordSet"] = "РегистрНакопленияНаборЗаписей",
+        ["AccumulationRegisterRecordKey"] = "РегистрНакопленияКлючЗаписи",
+        ["AccountingRegisterManager"] = "РегистрБухгалтерииМенеджер",
+        ["AccountingRegisterRecordSet"] = "РегистрБухгалтерииНаборЗаписей",
+        ["AccountingRegisterRecordKey"] = "РегистрБухгалтерииКлючЗаписи",
+        ["CalculationRegisterManager"] = "РегистрРасчетаМенеджер",
+        ["CalculationRegisterRecordSet"] = "РегистрРасчетаНаборЗаписей",
+        ["CalculationRegisterRecordKey"] = "РегистрРасчетаКлючЗаписи",
+        ["RecalculationManager"] = "ПерерасчетМенеджер",
+        ["RecalculationRecordSet"] = "ПерерасчетНаборЗаписей",
+        ["SequenceRecordSet"] = "ПоследовательностьНаборЗаписей",
+    };
+
+    /// <summary>
+    /// Тип реквизита из выгрузки EDT:
+    /// <c>&lt;type&gt;&lt;types&gt;CatalogRef.X&lt;/types&gt;…&lt;/type&gt;</c>.
+    /// Несколько <c>&lt;types&gt;</c> → union; пустой <c>&lt;type&gt;</c> → «Любое».
+    /// <paramref name="index"/> нужен для <c>DefinedType.X</c> — он разворачивается
+    /// в union подтипов (как <c>cfg:DefinedType.X</c> в Designer).
+    /// </summary>
+    public static Type MapEdtTypeElement(XElement? typeElement, MetadataIndex? index = null)
+    {
+        if (typeElement is null) return Type.Unknown;
+
+        var tokens = typeElement.Elements()
+            .Where(e => e.Name.LocalName.Equals("types", StringComparison.OrdinalIgnoreCase))
+            .Select(e => e.Value.Trim())
+            .Where(v => v.Length > 0)
+            .ToList();
+        if (tokens.Count == 0) return Type.Unknown;
+
+        if (tokens.Count == 1) return MapEdtTypeName(tokens[0], index);
+        return UnionType.Normalize(tokens.Select(t => MapEdtTypeName(t, index)).ToArray());
+    }
+
+    /// <summary>
+    /// Тип по EDT-токену: <c>CatalogRef.Номенклатура</c> →
+    /// <c>СправочникСсылка.Номенклатура</c>, <c>String</c> → <c>Строка</c>,
+    /// <c>DefinedType.X</c> → union подтипов из индекса.
+    /// Неизвестный токен (например, <c>Characteristic.X</c> — данные ПВХ) → «Любое».
+    /// </summary>
+    public static Type MapEdtTypeName(string token, MetadataIndex? index = null)
+    {
+        var designer = EdtTokenToDesigner(token);
+        if (designer is null) return Type.Unknown;
+
+        // Определяемый тип разворачивается только через индекс: MapSingle ждёт
+        // префикс cfg:, а подтипы определяемых типов хранятся в виде
+        // «ОпределяемыйТип.Y» (см. MetadataIndex.ResolveDefinedTypeCore).
+        if (designer.StartsWith("ОпределяемыйТип.", StringComparison.OrdinalIgnoreCase))
+            return index?.ResolveDefinedType(designer) ?? Type.Unknown;
+
+        return MapTypeName(designer);
+    }
+
+    /// <summary>
+    /// EDT-токен типа → нотация выгрузки Designer: <c>CatalogRef.X</c> →
+    /// <c>cfg:CatalogRef.X</c>, <c>String</c> → <c>xs:string</c>,
+    /// <c>ValueStorage</c> → <c>v8:ValueStorage</c>, <c>DefinedType.X</c> →
+    /// <c>ОпределяемыйТип.X</c>, <c>CatalogManager.X</c> → <c>СправочникМенеджер.X</c>.
+    /// <c>null</c> — токен не отображается (тип станет «Любое»).
+    /// </summary>
+    public static string? EdtTokenToDesigner(string? token)
+    {
+        if (string.IsNullOrWhiteSpace(token)) return null;
+        var value = token.Trim();
+
+        if (EdtSimpleTypes.TryGetValue(value, out var simple)) return simple;
+
+        var dot = value.IndexOf('.');
+        if (dot <= 0) return null;
+        var prefix = value[..dot];
+        var rest = value[(dot + 1)..];
+        if (rest.Length == 0) return null;
+
+        if (prefix.Equals("DefinedType", StringComparison.Ordinal)) return "ОпределяемыйТип." + rest;
+        if (EdtCfgPrefixes.Contains(prefix)) return "cfg:" + value;
+        if (EdtRenamedPrefixes.TryGetValue(prefix, out var renamed)) return renamed + "." + rest;
+        return null;
+    }
 }

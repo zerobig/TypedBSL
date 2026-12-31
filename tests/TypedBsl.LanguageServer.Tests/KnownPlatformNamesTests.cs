@@ -161,4 +161,62 @@ public class KnownPlatformNamesTests
             Directory.Delete(root, recursive: true);
         }
     }
+
+    /// <summary>P5-21: выгрузка EDT (<c>src/&lt;Вид&gt;/&lt;Имя&gt;/&lt;Имя&gt;.mdo</c>).</summary>
+    [Fact]
+    public void EnsureInitialized_Edt_Reads_Mdo_Folders()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ls_edt_" + Guid.NewGuid().ToString("N"));
+        var src = Path.Combine(root, "src");
+        try
+        {
+            void Write(string relativePath, string content)
+            {
+                var full = Path.Combine(src, relativePath);
+                Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+                File.WriteAllText(full, content);
+            }
+
+            Write(Path.Combine("Configuration", "Configuration.mdo"), """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <mdclass:Configuration xmlns:mdclass="http://g5.1c.ru/v8/dt/metadata/mdclass">
+                    <name>Тест</name>
+                </mdclass:Configuration>
+                """);
+            Write(Path.Combine("Catalogs", "Номенклатура", "Номенклатура.mdo"), """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <mdclass:Catalog xmlns:mdclass="http://g5.1c.ru/v8/dt/metadata/mdclass" uuid="c0">
+                    <name>Номенклатура</name>
+                </mdclass:Catalog>
+                """);
+            Write(Path.Combine("Documents", "Заказ", "Заказ.mdo"), """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <mdclass:Document xmlns:mdclass="http://g5.1c.ru/v8/dt/metadata/mdclass" uuid="d0">
+                    <name>Заказ</name>
+                </mdclass:Document>
+                """);
+            Write(Path.Combine("DefinedTypes", "ПрисоединенныйФайл", "ПрисоединенныйФайл.mdo"), """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <mdclass:DefinedType xmlns:mdclass="http://g5.1c.ru/v8/dt/metadata/mdclass" uuid="t0">
+                    <name>ПрисоединенныйФайл</name>
+                    <type><types>String</types></type>
+                </mdclass:DefinedType>
+                """);
+
+            var known = new KnownPlatformNames();
+            known.EnsureInitialized(root);
+
+            Assert.Contains("Номенклатура", known.GetTypePrefixNames(root, "СправочникСсылка")!);
+            Assert.Contains("Заказ", known.GetTypePrefixNames(root, "ДокументСсылка")!);
+            Assert.Contains("ПрисоединенныйФайл", known.GetNames(root, "ОпределяемыйТип"));
+
+            // Корень — уже папка src: имена те же.
+            known.EnsureInitialized(src);
+            Assert.Contains("Номенклатура", known.GetTypePrefixNames(src, "СправочникСсылка")!);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
 }

@@ -99,8 +99,8 @@ Record'а, до семантики), `InlineArray/StructDesugar`, `RecordDesugar
   `AstFingerprint`, `BsldocLint` — правило 33: bsldoc экспортных методов,
   проверяется проходом `BsldocLintPass` до `RecordDesugarPass`, т. к. нужен
   исходник).
-- `Metadata/` — загрузка метаданных из XML (`MetadataLoader`, `MetadataIndex`,
-  `MetadataTypeMapper`).
+- `Metadata/` — загрузка метаданных из выгрузки 1С (`MetadataLoader` — Designer
+  XML либо EDT `.mdo`, `MetadataIndex`, `MetadataTypeMapper`).
 - `Platform/` — платформенные данные 1С из JSON (`platform-types.json`,
   `platform-functions.json`, `platform-overrides.json`): `PlatformTypeRegistry`,
   `PlatformFunctionRegistry`, `PlatformTypeFactory` (шаблон-специализация).

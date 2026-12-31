@@ -91,7 +91,8 @@ public sealed class ProjectContext
     public void SetMetadata(Semantics.Metadata.MetadataIndex metadata) => Metadata = metadata;
 
     /// <summary>
-    /// Каталог выгрузки конфигурации 1С (с <c>Configuration.xml</c>) из поля
+    /// Каталог выгрузки конфигурации 1С (с <c>Configuration.xml</c> — Designer, либо
+    /// с <c>src/Configuration/Configuration.mdo</c> — EDT) из поля
     /// <c>metadata</c> манифеста. <c>null</c> — поиск walk-up от
     /// <see cref="ManifestDirectory"/> (см. <see cref="LoadMetadataPass"/>).
     /// </summary>

@@ -10,15 +10,36 @@ ID в архиве тот же, что в release notes, в `docs/limitations.md
 
 ## Как искать
 
-- **По выпуску** — раздел «Скоупы выпусков»: что вошло в v0.6.0 … v0.10.0.
+- **По выпуску** — раздел «Скоупы выпусков»: что вошло в v0.6.0 … v0.11.0.
 - **По приоритету** — раздел «Выполненные пункты по приоритетам» (`P1`…`P8`, `PKG`, `E`, `D`).
 - **По ID** — поиск по файлу (Ctrl+F): `P5-44`, `PKG-3`, `D15`.
 
 ## Скоупы выпусков
 
+### Скоуп v0.11.0-beta
+
+Собрано по [docs/release-notes/v0.11.0-beta.md](release-notes/v0.11.0-beta.md).
+Тема выпуска — **код у каждой диагностики** (`P4-30`): реестр `DiagnosticCodes`
+покрывает все диагностики компилятора. Из языка — схема запроса (`P2-15b`,
+`P2-15i`) и коллекции корня `Метаданные` по видам (`P2-16c`); из инструментов —
+карта строк (`P5-2`), `--out-dir` (`P4-29`) и метаданные выгрузки EDT (`P5-21`).
+
+| Пункт | Что вошло |
+|---|---|
+| P2-16c ✅ | **Корень `Метаданные`: коллекции объектов по видам** — `MetadataCollectionType`: `Метаданные.Справочники.Номенклатура` → `ОбъектМетаданных.Справочник`, имена сверяются с выгрузкой конфигурации, опечатка в имени коллекции — ошибка; вложенные коллекции объекта видом не специализируются. Тесты — `MetadataRootTests` |
+| P2-15b ✅ | **`ВыборкаИзРезультатаЗапроса<Record>`** (`QuerySelectionType`): поля выборки — поля схемы, `Выборка[i]`/`Для Каждого` — сама схема, `Выбрать()` сохраняет схему; gradual — `<Любое>` и `<T>` дают динамику. Тесты — `QuerySelectionSchemaTests` |
+| P2-15i ✅ | **`РезультатЗапроса<Record>`** (`QueryResultType`): `Выбрать()` → выборка со схемой, `Выгрузить()` → `ТаблицаЗначений<Данные>`, `Выгрузить(ПоГруппировкам)` → `ДеревоЗначений<Данные>` (`TreeValueType`, `TreeRowType`, `TreeRowCollectionType`), вид обхода — по литералу `ОбходРезультатаЗапроса`. Тесты — `QueryResultSchemaTests` |
+| P5-40 ✅ | **Вызов клиентского общего модуля с сервера — ошибка** (код `client-common-from-server`, правило линтера 43): контекст вызывающего кода — из директивы метода или вида модуля, подавляется `// typedbsl-lint-disable-next-line` |
+| P4-21c ✅ | **LSP молчит на недописанном коде** — `DiagnosticsHandler.IncompleteTailStartLine`: хвост документа «в работе» не публикует ни parse-error, ни семантических, ни lint-диагностик. Тесты — `IncompleteCodeDiagnosticsTests` |
+| P4-29 ✅ | **`--out-dir` удерживает весь вывод** — `ProjectPipeline.RelativeOutputPath`, `OutputPaths.Resolve`: внешний исходник ложится плоско в корень вывода; два модуля на один файл вывода — ошибка сборки. Тесты — `OutputPathsTests`, `WatchCommandTests` |
+| P5-2 ✅ | **Карта строк `Модуль.bsl.map` рядом с `.bsl`** — `Codegen/SourceMap.cs` (`SourceMapFile`, переходы в обе стороны), флаг `--no-sourcemap`, карты и у модулей пакетов. Тесты — `SourceMapTests`, `SourceMapFileTests` |
+| P5-21 ✅ | **Метаданные из выгрузки EDT (`.mdo`)** — `MetadataEdtLoader`: токены EDT → нотация Designer, тот же `MetadataIndex`; формат выбирается по наличию `Configuration.xml` / `src/Configuration/Configuration.mdo` |
+| P4-30 ✅ | **Коды у всех диагностик** — `DiagnosticCodes` (59 kebab-case кодов), `DiagnosticText.Line` (строку печатают CLI, JUnit-отчёт и LSP-превью), `code` + `codeDescription.href` в LSP, справочник `docs/diagnostics.md`. Тесты — `DiagnosticCodesTests`, `DiagnosticCodeTests`, `JUnitReportTests` |
+
 ### Скоуп v0.10.0-beta
 
-В работе. Дизайн и пошаговый план: [design/packages.md](design/packages.md).
+Собрано по [docs/release-notes/v0.10.0-beta.md](release-notes/v0.10.0-beta.md).
+Дизайн и пошаговый план: [design/packages.md](design/packages.md).
 Тема выпуска — **менеджер пакетов**: библиотека поставляется исходниками и
 манифестом (`typedbsl.json`), её модули компилируются вместе с кодом
 потребителя в одну конфигурацию, версии фиксируются в `typedbsl.lock.json`.
@@ -364,6 +385,9 @@ P7-1…P7-5, E9. `P2-4` (методы Record'ов в `&НаКлиенте`) в v
 | P4-32 | ✅ **Понятное сообщение «`Record` объявляется до функций»** | `BslParserService.RewriteRecordAfterFunctionsErrors` (рядом с общей подменой T-9 `RewriteReservedWordNameErrors`): если ошибка разбора — про ключевое слово `Record`/`Рекорд` в позиции имени (`IsRecordDeclarationError` узнаёт `Record Имя(…` и производный `Record Имя = …`), а выше в файле уже встречалась `Функция`/`Процедура` (`HasSubroutineBefore` — по началу строки, вне комментариев и многострочных литералов), текст заменяется на «Record объявляется до функций и процедур: перенесите его в начало модуля.». Валидный `Record` выше функций ошибки разбора не даёт и под замену не попадает. Тесты — `ParserServiceTests` (4: `Record` после функции, `Рекорд` после процедуры, производный `Record Имя = …`, `Record` до функций — без изменений). Quick Fix «перенести `Record` вверх» не делался |
 | P4-29 | ✅ **`--out-dir` не удерживает вывод: модуль вне каталога манифеста пишется за пределы каталога вывода** | `ProjectPipeline.RelativeSourcePath` даёт путь исходника относительно каталога манифеста, а у записи вне каталога (`"file": "../src/Модуль.tbsl"`) он начинается с `..`: `Path.Combine(outDir, relativePath)` в CLI (`typedbsl --project … --out-dir`) уводил файл из каталога вывода в дерево исходников (мимо `Directory.CreateDirectory(outDir)`), а в самом `out` было пусто. Исправлено в компиляторе — `ProjectPipeline.RelativeOutputPath` → `OutputPathForSource`: исходник внутри каталога манифеста сохраняет структуру (`Под/Модуль.tbsl` → `Под/Модуль.bsl`), исходник вне каталога кладётся плоско в корень вывода по имени файла (`out/Модуль.bsl`), как runtime-модули и модули пакетов. Плюс страховка в CLI — `OutputPaths.Resolve` (общий для `Program.cs` и `WatchCommand.cs`): кандидат нормализуется (`Path.GetFullPath`) и обязан остаться внутри `--out-dir`, иначе берётся имя файла в корне вывода; строка `Сгенерирован:` больше не содержит `..`. Границы: структура каталогов внешних исходников не сохраняется, два внешних модуля с одинаковым именем файла дают один путь вывода. Тесты — `ProjectPipelineTests.Module_Outside_Manifest_Is_Written_Flat_Inside_Output`, `OutputPathsTests` (5), `WatchCommandTests`; воспроизведение из backlog'а (манифест `proj/typedbsl.json` + модуль `src/Модуль.tbsl`, `--out-dir out`) проверено вручную: `out/Модуль.bsl`, в `src` — только `.tbsl`. Позже (v0.11.0-beta, P5-2): совпадение пути вывода у двух модулей перестало быть молчаливой перезаписью — `ProjectPipeline` даёт `Error` с именами обоих модулей и подсказкой, что переименовать (карта строк при перезаписи доставалась победителю). |
 | P4-21c | ✅ **Diagnostics silent на incomplete (LSP не публикует ошибки недописанного хвоста)** | Пока пользователь печатает (`Х = Сумма(`, `Х = "адрес`, `Х = Точка.`, `Возврат А +`), парсер сообщает об ошибке в конце файла или на ближайшем `КонецПроцедуры` — подсветка дёргалась на каждое нажатие клавиши. `DiagnosticsHandler.IncompleteTailStartLine(source)`: ищет последнюю непустую строку, которая не является закрывающим ключевым словом (`КонецПроцедуры`/`КонецФункции`/… и английские алиасы); если она недописана — висячая `.`/`(`/`,`/`=`, оператор в конце строки (`+` `-` `*` `/`), незакрытая кавычка (с учётом `//`-комментария), — всё от неё до конца документа считается хвостом «в работе». `MergeDiagnostics` не публикует на этих строках ни parse-error, ни семантических диагностик, `RunLint` — ни lint-правил. Недописанная строка в середине модуля (ниже — код) диагностируется как раньше (`UnclosedParenRecovery`), законченная последняя строка (`Г: Абракадабра = "";`) ошибок не прячет. Границы: эвристика синтаксическая, без разбора выражения — `Х = 5 +` в конце документа тоже молчит. Debounce 300 мс уже был (`DiagnosticsHandler.DebounceMs`). Тесты — `IncompleteCodeDiagnosticsTests` (9 фактов + 12 кейсов теории), `UnclosedParenRecoveryTests`, `CompletionTests.Diagnostics_Both_ParseError_And_SemanticError`. |
+| P4-30 ✅ | **Стабильные коды у всех диагностик** (12.2026, идея из typed1c) | `Diagnostic.Code` был только у линтера (`LintRuleCodes`), поэтому семантические диагностики приходили в LSP без `code` — на такую диагностику нельзя сослаться ни в Quick Fix, ни в настройках, ни в CI-отчёте. **Схема кодов — своя:** межъязыкового стандарта нет (LSP отдаёт `code?: integer \| string`, перечня нет; `codeDescription.href` — ссылка на документацию по коду), а BSL Language Server и ESLint называют правила строковыми kebab-ключами — у нас 45 правил линтера уже так названы (`self-assign`, `unreachable-code`). **Сделано (v0.11.0-beta):** реестр `DiagnosticCodes` — 59 kebab-case кодов (`type-mismatch`, `unknown-member`, `undefined-name`, `unknown-type`, `duplicate-name`, `syntax-error`, `internal-error`, …) рядом с линтером (коды линтера не менялись); код есть у каждой диагностики — `Error`/`Warn`/`TypeErrorOrWarn`, у ошибок парсера (`syntax-error`) и упавшего прохода (`internal-error`); печать — один `DiagnosticText.Line` (`Ошибка [type-mismatch] (5:10): …`, в проектном режиме с файлом: `Ошибка [unknown-member] (src/Модуль.tbsl:5:10): …`), им пользуются CLI (`CliFormat`), `JUnitReport` и LSP-превью (`CompileHandler`), диагностики без кода печатаются по-старому; LSP отдаёт `code` и `codeDescription.href` → раздел кода в `docs/diagnostics.md`; Playground показывает код у маркера Monaco. Документация — `docs/diagnostics.md` (таблицы «код → тяжесть → что значит → пример», правило «код — публичный контракт, меняется только добавлением; текст сообщения можно уточнять»). Тесты — `DiagnosticCodesTests` (уникальность, kebab-case, `All` = объявленные константы, `IsKnown`, описание каждого кода в `docs/diagnostics.md`, якоря только у известных кодов, сторож «нет `new Diagnostic(` без кода»), `DiagnosticCodeTests` (LSP: `code` + `href`), `JUnitReportTests` (код в XML). Не сделано: профили строгости по кодам (`P4-31`) и Quick Fix по коду (`P5-46`) |
+
+
 
 
 

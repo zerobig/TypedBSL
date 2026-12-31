@@ -97,7 +97,10 @@ TypedBSL генерирует **выгрузку конфигурации в ф�
 
 - `Configuration.xml` берём из выгрузки-основы **как есть** (все свойства, `xmlns`,
   `version="2.18"`), меняем только `ChildObjects` (дописываем объекты вкладов в
-  нужные коллекции — по `MetadataKind.Root`), плюс при необходимости `<Name>`,
+  нужные коллекции — по `MetadataKind.Kind`: тег `ChildObjects` — это XML-тег
+  вида (`<Catalog>`, `<SessionParameter>`), а не корень глобального контекста
+  (`MetadataKind.Root`), и то же имя тега читает
+  `MetadataLoader.LoadConfigurationNames`), плюс при необходимости `<Name>`,
   `<Version>` (`--config-version`), для расширения — `<ConfigurationExtensionPurpose>`,
   `<NamePrefix>`.
 - `ConfigDumpInfo.xml` — вопрос к проверке: платформа пишет его при выгрузке и

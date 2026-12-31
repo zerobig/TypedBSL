@@ -6,7 +6,8 @@ using TypedBsl.Compiler.Semantics.Analysis;
 
 namespace TypedBsl.Compiler.Codegen;
 
-public sealed record CodegenResult(string Code, IReadOnlyList<Diagnostic> Diagnostics)
+public sealed record CodegenResult(
+    string Code, IReadOnlyList<Diagnostic> Diagnostics, SourceMap? Map = null)
 {
     public bool Success => Diagnostics.All(d => d.Severity != DiagnosticSeverity.Error);
 }
@@ -27,6 +28,13 @@ public sealed class BslCodeGenerator
     private readonly HashSet<string> _generatedHelpers = new();
     private CommentAttachments _comments = CommentAttachments.Empty;
 
+    // P5-2: куски вывода, порождённые узлом исходника — (начало, конец, строка
+    // исходника) в буфере `body`. Отметка ставится ПОСЛЕ детей (EmitStmt
+    // оборачивает EmitStmtCore), поэтому вложенный оператор перекрывает
+    // родителя: строки тела относятся к своим операторам, а `Если … Тогда` /
+    // `Иначе` / `КонецЕсли;` — к самому `Если`.
+    private readonly List<(int Start, int End, int SourceLine)> _lineMarks = new();
+
     /// <param name="moduleNames">
     /// Имена модулей проекта (манифест): <c>А.Удвоить</c> в теле inline-лямбды —
     /// обращение к чужому модулю, а не свободная переменная (см.
@@ -42,6 +50,7 @@ public sealed class BslCodeGenerator
         _diagnostics.Clear();
         _helpers.Clear();
         _generatedHelpers.Clear();
+        _lineMarks.Clear();
         _helperCounter = 0;
         _rtHelperCounter = 0;
         _emitDirectives = emitDirectives;
@@ -156,7 +165,8 @@ public sealed class BslCodeGenerator
             {
                 body.AppendLine();
                 EmitWithComments(body, record.Span, 0,
-                    () => EmitRecordHelperCore(body, record, ctx, qualifiedName));
+                    () => Marked(body, record.Span,
+                        () => EmitRecordHelperCore(body, record, ctx, qualifiedName)));
             }
         }
 
@@ -198,15 +208,78 @@ public sealed class BslCodeGenerator
         var export = module.Variables.Where(v => v.IsExport).Select(v => v.Name).ToList();
         if (export.Count > 0) sb.AppendLine($"Перем {string.Join(", ", export)} Экспорт;");
 
+        // P5-2: смещения в отметках — от начала `body`, а итоговый текст — это
+        // префикс (шапка, `Перем`) плюс body: запоминаем длину префикса.
+        var prefixLength = sb.Length;
         sb.Append(body);
-        return new CodegenResult(sb.ToString(), _diagnostics.ToArray());
+        var code = sb.ToString();
+        return new CodegenResult(code, _diagnostics.ToArray(), BuildSourceMap(code, prefixLength));
+    }
+
+    // ───────────── source map (P5-2) ─────────────
+
+    /// <summary>
+    /// P5-2: отметить кусок вывода, порождённый узлом исходника: строки, которые
+    /// он занял, будут ссылаться на <paramref name="span"/>. Узел без позиции
+    /// (<see cref="SourceSpan.None"/>) и пустой вывод не отмечаются.
+    /// </summary>
+    private void Marked(StringBuilder sb, SourceSpan span, Action emit)
+    {
+        var start = sb.Length;
+        emit();
+        if (span.Line > 0 && sb.Length > start)
+            _lineMarks.Add((start, sb.Length, span.Line));
+    }
+
+    /// <summary>
+    /// P5-2: карта строк по отметкам. Идём в порядке отметок (дети — раньше
+    /// родителя) и заполняем только ещё не занятые строки: так вложенный
+    /// оператор выигрывает у объемлющего.
+    /// </summary>
+    private SourceMap BuildSourceMap(string code, int prefixLength)
+    {
+        if (_lineMarks.Count == 0) return SourceMap.Empty;
+
+        var lineStarts = new List<int> { 0 };
+        for (var i = 0; i < code.Length; i++)
+            if (code[i] == '\n') lineStarts.Add(i + 1);
+
+        // 1-based номер строки, в которую попадает смещение (binsearch по началам строк).
+        int LineOf(int offset)
+        {
+            var lo = 0;
+            var hi = lineStarts.Count - 1;
+            while (lo < hi)
+            {
+                var mid = (lo + hi + 1) / 2;
+                if (lineStarts[mid] <= offset) lo = mid;
+                else hi = mid - 1;
+            }
+            return lo + 1;
+        }
+
+        var byLine = new SortedDictionary<int, int>();
+        foreach (var (start, end, sourceLine) in _lineMarks)
+        {
+            var from = LineOf(prefixLength + start);
+            var to = LineOf(prefixLength + end - 1);
+            for (var line = from; line <= to; line++)
+                byLine.TryAdd(line, sourceLine);
+        }
+
+        return byLine.Count == 0
+            ? SourceMap.Empty
+            : new SourceMap(byLine
+                .Select(kv => new SourceMapEntry(kv.Key, kv.Value))
+                .ToArray());
     }
 
     // ───────────── declarations ─────────────
 
     private void EmitFuncDecl(StringBuilder sb, FuncDeclAst f)
     {
-        EmitWithComments(sb, f.Span, 0, () => EmitFuncDeclCore(sb, f));
+        EmitWithComments(sb, f.Span, 0,
+            () => Marked(sb, f.Span, () => EmitFuncDeclCore(sb, f)));
     }
 
     private void EmitFuncDeclCore(StringBuilder sb, FuncDeclAst f)
@@ -258,7 +331,8 @@ public sealed class BslCodeGenerator
 
     private void EmitStmt(StringBuilder sb, StmtAst stmt, int indent)
     {
-        EmitWithComments(sb, stmt.Span, indent, () => EmitStmtCore(sb, stmt, indent));
+        EmitWithComments(sb, stmt.Span, indent,
+            () => Marked(sb, stmt.Span, () => EmitStmtCore(sb, stmt, indent)));
     }
 
     private void EmitStmtCore(StringBuilder sb, StmtAst stmt, int indent)

@@ -32,4 +32,5 @@ public sealed record ParsedArgs(
     string? TestFilter = null,
     int? TimeoutSeconds = null,
     string? JUnitPath = null,
-    bool Watch = false);
+    bool Watch = false,
+    bool NoSourceMap = false);

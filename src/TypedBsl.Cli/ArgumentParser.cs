@@ -39,6 +39,7 @@ public static class ArgumentParser
         var strict = false;
         var lint = false;
         var noDirectives = false;
+        var noSourceMap = false;
         var showVersion = false;
         var showHelp = false;
         var init = false;
@@ -132,6 +133,11 @@ public static class ArgumentParser
                     noDirectives = true;
                     break;
 
+                case "--no-sourcemap":
+                    RejectInlineValue(inlineValue, "--no-sourcemap", warnings);
+                    noSourceMap = true;
+                    break;
+
                 case "--version":
                     RejectInlineValue(inlineValue, "--version", warnings);
                     showVersion = true;
@@ -204,7 +210,7 @@ public static class ArgumentParser
             showTree, showTokens, diagnosticsOnly, force, strict, lint,
             noDirectives, moduleKind, showVersion, showHelp,
             warnings, null, init, showTimings, test, keep, testFilter, timeoutSeconds, junitPath,
-            watch);
+            watch, noSourceMap);
     }
 
     public static string Version

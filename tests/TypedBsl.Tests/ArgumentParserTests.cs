@@ -59,6 +59,18 @@ public class ArgumentParserTests
     }
 
     [Fact]
+    public void No_SourceMap_Parsed()
+    {
+        // P5-2: карта строк пишется по умолчанию, флаг её выключает.
+        var r = ArgumentParser.Parse(new[] { "--no-sourcemap", "f.tbsl" });
+        Assert.Null(r.Error);
+        Assert.True(r.NoSourceMap);
+
+        var byDefault = ArgumentParser.Parse(new[] { "f.tbsl" });
+        Assert.False(byDefault.NoSourceMap);
+    }
+
+    [Fact]
     public void Timings_Flag_Parsed()
     {
         // P3-19: замеры по этапам.

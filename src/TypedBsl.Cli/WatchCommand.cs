@@ -41,7 +41,8 @@ public static class WatchCommand
         }
 
         var session = new WatchSession(
-            manifestPath, parsed.OutputDir!, parsed.Strict, parsed.Lint, stdout, stderr);
+            manifestPath, parsed.OutputDir!, parsed.Strict, parsed.Lint, stdout, stderr,
+            parsed.NoSourceMap);
         stdout.WriteLine($"Слежу за {manifestPath} → {parsed.OutputDir} (выход — Ctrl+C).");
         session.Tick();
         while (true)
@@ -92,6 +93,7 @@ public sealed class WatchSession
     private readonly string _outDir;
     private readonly bool _strict;
     private readonly bool _lint;
+    private readonly bool _noSourceMap;
     private readonly TextWriter _stdout;
     private readonly TextWriter _stderr;
     private Dictionary<string, string> _stamps = new(StringComparer.OrdinalIgnoreCase);
@@ -99,12 +101,13 @@ public sealed class WatchSession
 
     public WatchSession(
         string manifestPath, string outDir, bool strict, bool lint,
-        TextWriter stdout, TextWriter stderr)
+        TextWriter stdout, TextWriter stderr, bool noSourceMap = false)
     {
         _manifestPath = Path.GetFullPath(manifestPath);
         _outDir = Path.GetFullPath(outDir);
         _strict = strict;
         _lint = lint;
+        _noSourceMap = noSourceMap;
         _stdout = stdout;
         _stderr = stderr;
     }
@@ -216,6 +219,10 @@ public sealed class WatchSession
             _written[m.RelativePath] = m.Code;
             changed++;
             _stderr.WriteLine($"Сгенерирован: {path}");
+
+            // P5-2: карта строк рядом с .bsl.
+            if (!_noSourceMap)
+                SourceMapWriter.Write(path, m.Map, m.SourcePath, m.RelativePath);
         }
 
         // BSL не изменился — тишина: пересборка была, выводить нечего.

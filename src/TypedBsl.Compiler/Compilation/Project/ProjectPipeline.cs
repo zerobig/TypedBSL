@@ -140,7 +140,8 @@ public sealed class ProjectPipeline
 
             var relSource = RelativeSourcePath(m, ctx);
             var relBsl = RelativeOutputPath(m, relSource);
-            compiled.Add(new CompiledModule(m.Name, m.Kind, cg.Code, relBsl));
+            // P5-2: карта строк «BSL → исходник» — рядом с .bsl (пишет CLI).
+            compiled.Add(new CompiledModule(m.Name, m.Kind, cg.Code, relBsl, cg.Map, relSource));
         }
 
         return new ProjectPipelineResult(compiled, allDiags);

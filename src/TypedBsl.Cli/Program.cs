@@ -246,6 +246,11 @@ if (parsed.ProjectPath is not null)
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, m.Code);
         Console.Error.WriteLine($"Сгенерирован: {path}");
+
+        // P5-2: карта строк рядом с .bsl (Модуль.bsl.map).
+        if (!parsed.NoSourceMap
+            && SourceMapWriter.Write(path, m.Map, m.SourcePath, m.RelativePath) is { } mapPath)
+            Console.Error.WriteLine($"Карта строк: {mapPath}");
     }
 
     // Подсказка по развёртыванию
@@ -367,6 +372,13 @@ if (parsed.OutputPath is not null)
 {
     File.WriteAllText(parsed.OutputPath, codegen.Code);
     Console.Error.WriteLine($"BSL записан в {parsed.OutputPath}");
+
+    // P5-2: карта строк рядом с .bsl (тот же файл + .map).
+    if (!parsed.NoSourceMap
+        && SourceMapWriter.Write(
+            parsed.OutputPath, codegen.Map,
+            source: parsed.SourcePath, generated: parsed.OutputPath) is { } mapPath)
+        Console.Error.WriteLine($"Карта строк: {mapPath}");
 }
 else
 {
@@ -445,8 +457,9 @@ static void PrintHelp()
     Console.WriteLine("                        (вид и имя — из config-path манифеста: Document.Заказ).");
 
     Console.WriteLine("  --no-directives       Не выводить &НаКлиенте/&НаСервере (только один файл)");
+    Console.WriteLine("  --no-sourcemap        Не писать карту строк рядом с .bsl (Модуль.bsl.map, P5-2)");
     Console.WriteLine("  --strict              Считать несовпадение типов ошибкой (по умолчанию: предупреждение)");
-    Console.WriteLine("  --lint                Включить проверки корректности (42 правила: функция без типа");
+    Console.WriteLine("  --lint                Включить проверки корректности (43 правила: функция без типа");
     Console.WriteLine("                        возврата, объявленный возврат без 'Возврат', недостижимый код,");
     Console.WriteLine("                        X = X, пустой 'Исключение', дубли условий/веток, СтрШаблон,");
     Console.WriteLine("                        сравнение с Истина/Неопределено, тернарники, пустой блок,");

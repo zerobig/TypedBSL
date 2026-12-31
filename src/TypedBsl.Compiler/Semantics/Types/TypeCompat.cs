@@ -171,6 +171,21 @@ public static class TypeCompat
         if (target is QuerySelectionType tqs3 && value is QuerySelectionType vqs3)
             return IsCompatible(tqs3.Row, vqs3.Row);
 
+        // P2-16c: КоллекцияОбъектовМетаданных<Вид> ↔ NamedType("КоллекцияОбъектовМетаданных")
+        // — как ТаблицаЗначений<T>: в рантайме это одна и та же платформенная
+        // коллекция, вид известен только компилятору, поэтому gradual в обе стороны.
+        if (target is MetadataCollectionType tmc
+            && value is NamedType vmc
+            && vmc.QualifiedName.Equals(MetadataCollectionType.RegistryName, StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (target is NamedType tmc2
+            && tmc2.QualifiedName.Equals(MetadataCollectionType.RegistryName, StringComparison.OrdinalIgnoreCase)
+            && value is MetadataCollectionType)
+            return true;
+        // Коллекция ↔ коллекция — по виду объектов метаданных.
+        if (target is MetadataCollectionType tmc3 && value is MetadataCollectionType vmc3)
+            return tmc3.Kind.Kind.Equals(vmc3.Kind.Kind, StringComparison.OrdinalIgnoreCase);
+
         // КлючИЗначение — ковариантность по Ключ и Значение.
         if (target is KeyAndValueType tkv && value is KeyAndValueType vkv)
             return IsCompatible(tkv.Key, vkv.Key) && IsCompatible(tkv.Value, vkv.Value);

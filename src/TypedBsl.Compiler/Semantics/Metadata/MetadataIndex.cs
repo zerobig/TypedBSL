@@ -66,6 +66,20 @@ public sealed class MetadataIndex
     public IReadOnlyCollection<string> GetDocumentNames() => GetNames("Document");
     public IReadOnlyCollection<string> GetEnumNames() => GetNames("Enum");
 
+    /// <summary>
+    /// P2-16c: имена объектов конфигурации данного вида (<c>Catalog</c>, <c>Document</c>, ...) —
+    /// для completion <c>Метаданные.Справочники.|</c>. Пусто — таких объектов нет.
+    /// </summary>
+    public IReadOnlyCollection<string> GetEntityNames(string kind) => GetNames(kind);
+
+    /// <summary>
+    /// P2-16c: есть ли в выгрузке объект данного вида с таким именем
+    /// (<c>HasEntity("Catalog", "Номенклатура")</c>) — проверка имени в
+    /// <c>Метаданные.Справочники.Номенклатура</c>.
+    /// </summary>
+    public bool HasEntity(string kind, string name)
+        => _byKindName.ContainsKey($"{kind}.{name}");
+
     /// <summary>Регистрирует имя объекта конфигурации (<c>CommonPicture</c>, <c>StyleItem</c>).</summary>
     public void AddConfigurationName(string kind, string name)
     {

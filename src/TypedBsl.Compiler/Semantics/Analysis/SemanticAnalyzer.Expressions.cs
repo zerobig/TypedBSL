@@ -2,6 +2,7 @@
 using TypedBsl.Compiler.Ast;
 using TypedBsl.Compiler.Codegen;
 using TypedBsl.Compiler.Compilation.Project;
+using TypedBsl.Compiler.Semantics.Metadata;
 using TypedBsl.Compiler.Semantics.Platform;
 using TypedBsl.Compiler.Semantics.Query;
 using static TypedBsl.Compiler.Semantics.Types.TypeCompat;
@@ -466,6 +467,34 @@ public sealed partial class SemanticAnalyzer
     }
 
     /// <summary>
+    /// P2-16c: подстановка вида в сигнатуру метода коллекции объектов метаданных.
+    /// В справке 1С <c>Получить(i)</c>, <c>Найти(Имя)</c>, <c>Индекс(Описание)</c>
+    /// описаны через union всех видов (<c>ОбъектМетаданных.Справочник |
+    /// ОбъектМетаданных.Документ | …</c>); у коллекции одного вида (<c>Метаданные.Справочники</c>)
+    /// и аргумент, и результат — её элемент (<c>ОбъектМетаданных.Справочник</c>).
+    /// </summary>
+    private static FunctionType SubstituteMetadataCollectionElement(
+        FunctionType fn, MetadataCollectionType collection)
+    {
+        static bool IsAnyMetadataObject(Type t) => t switch
+        {
+            NamedType nt => MetadataObjectTypes.IsBase(nt.QualifiedName)
+                || MetadataObjectTypes.IsKindRegistryName(nt.QualifiedName),
+            UnionType u => u.Alternatives.Count > 0 && u.Alternatives.All(IsAnyMetadataObject),
+            _ => false,
+        };
+
+        static Type Map(Type t, MetadataCollectionType collection)
+            => IsAnyMetadataObject(t) ? collection.ElementType : t;
+
+        return fn with
+        {
+            Parameters = fn.Parameters.Select(p => Map(p, collection)).ToArray(),
+            Return = Map(fn.Return, collection),
+        };
+    }
+
+    /// <summary>
     /// Имена объектов конфигурации данного вида (<c>CommonPicture</c>, <c>StyleItem</c>)
     /// из <c>Configuration.xml</c> — для completion «библиотек значений» глобального
     /// контекста: <c>БиблиотекаКартинок.</c> → предопределённые картинки платформы +
@@ -473,6 +502,14 @@ public sealed partial class SemanticAnalyzer
     /// </summary>
     public IReadOnlyCollection<string> GetConfigurationNames(string kind)
         => _projectContext?.Metadata?.GetConfigurationNames(kind) ?? Array.Empty<string>();
+
+    /// <summary>
+    /// P2-16c: имена объектов конфигурации данного вида (<c>Catalog</c>, <c>Document</c>,
+    /// ...) из выгрузки метаданных — для completion <c>Метаданные.Справочники.|</c>.
+    /// Пусто — метаданных нет или таких объектов нет.
+    /// </summary>
+    public IReadOnlyCollection<string> GetMetadataEntityNames(string kind)
+        => _projectContext?.Metadata?.GetEntityNames(kind) ?? Array.Empty<string>();
 
     /// <summary>
     /// P2-8b: колонки строки таблицы значений для LSP-запросов (completion после
@@ -813,6 +850,11 @@ public sealed partial class SemanticAnalyzer
             return Type.Unknown;
         }
 
+        // P2-16c: Метаданные.Справочники.Номенклатура — объект метаданных того вида,
+        // которому принадлежит коллекция (см. ResolveMetadataCollectionMember).
+        if (target is MetadataCollectionType metaCollection)
+            return ResolveMetadataCollectionMember(metaCollection, m);
+
         if (target is RecordType rt)
         {
             var field = rt.GetField(m.Member);
@@ -848,6 +890,20 @@ public sealed partial class SemanticAnalyzer
         var platformName = NormalizeForPlatformLookup(target);
         if (platformName is not null)
         {
+            // P2-16c: `Метаданные.Справочники` — коллекция объектов одного вида.
+            // В справке 1С у всех коллекций корня один тип (КоллекцияОбъектовМетаданных
+            // с элементами всех видов сразу), поэтому вид восстанавливается по имени
+            // корня (MetadataKind.Root): иначе `...Справочники.Номенклатура` не отличить
+            // от `...Документы.Номенклатура`.
+            if (platformName.Equals(MetadataObjectTypes.ConfigurationTypeName,
+                    StringComparison.OrdinalIgnoreCase)
+                && MetadataKind.ByRoot(m.Member) is { } collectionKind
+                && PlatformTypeRegistry.TryGet(platformName, out var configInfo)
+                && configInfo.Properties.ContainsKey(m.Member))
+            {
+                return new MetadataCollectionType(collectionKind);
+            }
+
             if (PlatformTypeRegistry.TryGet(platformName, out var ptInfo)
                 && ptInfo.Properties.TryGetValue(m.Member, out var propertyTypeName))
             {
@@ -905,6 +961,80 @@ public sealed partial class SemanticAnalyzer
     }
 
     /// <summary>
+    /// P2-16c: член коллекции объектов метаданных одного вида
+    /// (<c>Метаданные.Справочники.Номенклатура</c>). Состав такой коллекции —
+    /// методы платформенной <c>КоллекцияОбъектовМетаданных</c> (<c>Найти</c>,
+    /// <c>Получить</c>, <c>Количество</c>, <c>Индекс</c>) плюс имена объектов
+    /// конфигурации этого вида, которые известны только из выгрузки
+    /// (<see cref="MetadataIndex"/>). Поэтому неизвестное имя диагностируется
+    /// только при наличии выгрузки: без неё имя может существовать в конфигурации
+    /// (или прийти из расширения) — молчим, как для wildcard-реквизитов (P2-12).
+    /// </summary>
+    private Type ResolveMetadataCollectionMember(MetadataCollectionType collection, MemberAccessExprAst m)
+    {
+        var metadata = _projectContext?.Metadata;
+
+        // Имя объекта конфигурации: `Метаданные.Справочники.Номенклатура`.
+        if (metadata?.HasEntity(collection.Kind.Kind, m.Member) == true)
+            return collection.ElementType;
+
+        // Метод/свойство самой коллекции (без вызова — значение-функция, редко).
+        if (PlatformTypeRegistry.TryGet(MetadataCollectionType.RegistryName, out var info))
+        {
+            if (info.Methods.TryGetValue(m.Member, out var method))
+                return method.Type;
+            if (info.Properties.TryGetValue(m.Member, out var propertyTypeName))
+                return TypeConversion.FromName(propertyTypeName);
+        }
+
+        if (metadata is null)
+            return collection.ElementType;
+
+        var msg = $"В конфигурации нет {collection.Kind.Genitive} '{m.Member}' "
+                + $"(коллекция '{collection.Kind.Root}').";
+        if (_strict) Error(MemberSpan(m), msg);
+        else Warn(MemberSpan(m), msg + NonStrictSuffix);
+        return collection.ElementType;
+    }
+
+    /// <summary>
+    /// A1/P2-16c: неизвестный член вида метаданных (<c>М.НетТакого</c>), базового
+    /// типа <c>ОбъектМетаданных</c> или корня <c>Метаданные</c> — диагностика.
+    /// У прочих <c>NamedType</c> из реестра (<c>Запрос</c>, <c>Массив</c>,
+    /// <c>Структура</c>) состав открыт (реквизиты конфигурации, произвольные ключи),
+    /// поэтому там неизвестный член по-прежнему молчит; у вида метаданных он закрыт:
+    /// члены берутся из справки 1С, а вид, который их не имеет, — это опечатка или
+    /// неверный вид. У корня так же закрыт состав коллекций: <c>Метаданные.Справочник</c>
+    /// вместо <c>Метаданные.Справочники</c> — опечатка, а не динамика.
+    ///
+    /// Для базового <c>ОбъектМетаданных</c> членов ещё меньше — только общие для
+    /// видов, поэтому подсказка отсылает к сужению типа.
+    /// </summary>
+    private void ReportUnknownMetadataMember(string platformName, string member, SourceSpan span)
+    {
+        var isBase = MetadataObjectTypes.IsBase(platformName);
+        var isConfig = platformName.Equals(
+            MetadataObjectTypes.ConfigurationTypeName, StringComparison.OrdinalIgnoreCase);
+        if (!isBase && !isConfig && !MetadataObjectTypes.TryGetKind(platformName, out _))
+            return;
+
+        var msg = platformName switch
+        {
+            _ when isBase =>
+                $"Тип '{MetadataObjectTypes.BaseName}' не имеет члена '{member}': "
+                + "у него только члены, общие для всех видов. Уточните вид аннотацией "
+                + $"(например, '{MetadataObjectTypes.BaseName}.Справочник').",
+            _ when isConfig =>
+                $"У 'Метаданные' нет коллекции '{member}': имена коллекций — как в справке 1С "
+                + "('Справочники', 'Документы', 'РегистрыСведений', ...).",
+            _ => $"Вид метаданных '{platformName}' не имеет члена '{member}'.",
+        };
+
+        if (_strict) Error(span, msg);
+        else Warn(span, msg + NonStrictSuffix);
+    }
+
+    /// <summary>
     /// Обращение к значению «библиотеки значений» (<c>БиблиотекаКартинок</c>,
     /// <c>ЦветаСтиля</c>, <c>WebЦвета</c>), имени которого нет среди предопределённых
     /// платформой. Тип значения фиксирован: <c>Картинка</c>, <c>Цвет</c>, <c>Строка</c>.
@@ -915,33 +1045,6 @@ public sealed partial class SemanticAnalyzer
     /// (<c>WebЦвета</c>, <c>Символы</c>) — полный список имён известен, неизвестное
     /// имя диагностируется так же, как неизвестное значение перечисления.
     /// </summary>
-    /// <summary>
-    /// A1: неизвестный член вида метаданных (<c>М.НетТакого</c>) или базового
-    /// типа <c>ОбъектМетаданных</c> — диагностика. У прочих <c>NamedType</c> из
-    /// реестра (<c>Запрос</c>, <c>Массив</c>, <c>Структура</c>) состав открыт
-    /// (реквизиты конфигурации, произвольные ключи), поэтому там неизвестный член
-    /// по-прежнему молчит; у вида метаданных он закрыт: члены берутся из справки
-    /// 1С, а вид, который их не имеет, — это опечатка или неверный вид.
-    ///
-    /// Для базового <c>ОбъектМетаданных</c> членов ещё меньше — только общие для
-    /// видов, поэтому подсказка отсылает к сужению типа.
-    /// </summary>
-    private void ReportUnknownMetadataMember(string platformName, string member, SourceSpan span)
-    {
-        var isBase = MetadataObjectTypes.IsBase(platformName);
-        if (!isBase && !MetadataObjectTypes.TryGetKind(platformName, out _))
-            return;
-
-        var msg = isBase
-            ? $"Тип '{MetadataObjectTypes.BaseName}' не имеет члена '{member}': "
-              + "у него только члены, общие для всех видов. Уточните вид аннотацией "
-              + $"(например, '{MetadataObjectTypes.BaseName}.Справочник')."
-            : $"Вид метаданных '{platformName}' не имеет члена '{member}'.";
-
-        if (_strict) Error(span, msg);
-        else Warn(span, msg + NonStrictSuffix);
-    }
-
     private Type ResolveValueLibraryMember(ValueLibraryInfo library, MemberAccessExprAst m)
     {
         if (library.MetadataKind is null)
@@ -965,6 +1068,9 @@ public sealed partial class SemanticAnalyzer
         // P2-15b: ВыборкаИзРезультатаЗапроса<Record>[i] → строка-схема
         // (доступ по индексу у выборки есть в platform-types.json → indexAccess).
         if (target is QuerySelectionType qst) return qst.Row;
+        // P2-16c: Метаданные.Справочники[i] → объект метаданных этого вида
+        // (indexAccess у КоллекцияОбъектовМетаданных есть в platform-types.json).
+        if (target is MetadataCollectionType metaCollectionIndex) return metaCollectionIndex.ElementType;
         if (target is UnionType)
         {
             TypeErrorOrWarn(ix.Span,
@@ -1269,6 +1375,11 @@ public sealed partial class SemanticAnalyzer
                 // выборку с той же Record-схемой.
                 if (objType is QuerySelectionType schemaSelection)
                     fnType = SubstituteQuerySelectionSchema(fnType, schemaSelection);
+
+                // P2-16c: у коллекции метаданных одного вида `Получить(i)`/`Найти(Имя)`
+                // возвращают элемент этого вида, а не union всех видов.
+                if (objType is MetadataCollectionType metaCollection)
+                    fnType = SubstituteMetadataCollectionElement(fnType, metaCollection);
 
                 return CheckFunctionCallArgs(fnType, c.Arguments, scope, c.Span,
                     overloads: platformMethod.Signatures.Count > 1 ? platformMethod.Signatures : null);

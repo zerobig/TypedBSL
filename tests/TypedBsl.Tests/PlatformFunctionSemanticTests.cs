@@ -385,6 +385,9 @@ public class PlatformFunctionSemanticTests
         Assert.Empty(diags);
     }
 
+    // P2-16c: коллекция корня специализируется видом — `Метаданные.Справочники`
+    // это `КоллекцияОбъектовМетаданных<ОбъектМетаданных.Справочник>`, а не
+    // неспециализированная коллекция со всеми видами сразу.
     [Fact]
     public void Global_Property_Metadata_Has_Type_Not_Unknown()
     {
@@ -393,7 +396,8 @@ public class PlatformFunctionSemanticTests
         Н = Метаданные.Справочники;
         """);
         var d = Assert.Single(diags);
-        Assert.Contains("'КоллекцияОбъектовМетаданных'", d.Message);
+        Assert.Contains(
+            "'КоллекцияОбъектовМетаданных<ОбъектМетаданных.Справочник>'", d.Message);
     }
 
     [Fact]

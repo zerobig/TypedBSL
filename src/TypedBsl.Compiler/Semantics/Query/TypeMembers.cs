@@ -71,6 +71,10 @@ public static class TypeMembers
         // P2-15b: ВыборкаИзРезультатаЗапроса<Record> — поля Record-схемы (колонки
         // запроса) + методы/свойства платформенной выборки.
         QuerySelectionType qs => QuerySelectionMembers(qs),
+        // P2-16c: коллекция объектов метаданных одного вида — методы/свойства
+        // платформенной КоллекцияОбъектовМетаданных. Имена объектов конфигурации
+        // этого вида добавляет LSP-слой (TypeInfoProvider: нужна выгрузка проекта).
+        MetadataCollectionType => PlatformMembersOf(MetadataCollectionType.RegistryName),
         NamedType nt when PlatformTypeFactory.IsPlatformRefType(nt.QualifiedName) =>
             PlatformTypeFactory.ResolvePlatformType(nt.QualifiedName) is { } prt
                 ? PlatformTypeMembers(prt)

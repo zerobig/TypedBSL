@@ -591,6 +591,11 @@ public sealed partial class TypeInfoProvider
             && PlatformTypeRegistry.TryGetValueLibrary(libraryType.QualifiedName, out var library))
             return ValueLibraryMembers(library);
 
+        // P2-16c: `Метаданные.Справочники.|` — имена объектов конфигурации этого
+        // вида (из выгрузки) плюс методы платформенной коллекции.
+        if (baseType is MetadataCollectionType metadataCollection)
+            return MetadataCollectionMembers(metadataCollection);
+
         var members = TypeMembers.MembersOf(baseType, _module.ModuleName).ToList();
 
         // Члены Record'а: методам — документация из bsldoc (свой или чужой
@@ -652,6 +657,37 @@ public sealed partial class TypeInfoProvider
                 if (existing.Add(name))
                     result.Add(new MemberInfo(name, valueType, MemberKind.Field));
         }
+        return result;
+    }
+
+    /// <summary>
+    /// P2-16c: члены коллекции объектов метаданных одного вида
+    /// (<c>Метаданные.Справочники.|</c>): методы платформенной
+    /// <c>КоллекцияОбъектовМетаданных</c> (<c>Найти</c>, <c>Получить</c>,
+    /// <c>Количество</c>, <c>Индекс</c>) плюс имена объектов конфигурации этого
+    /// вида из выгрузки — тип каждого такой же, как <see cref="Type"/> элемента
+    /// коллекции (<c>ОбъектМетаданных.Справочник</c>).
+    /// </summary>
+    private IReadOnlyList<MemberInfo> MetadataCollectionMembers(MetadataCollectionType collection)
+    {
+        var result = new List<MemberInfo>();
+        if (PlatformTypeRegistry.TryGet(MetadataCollectionType.RegistryName, out var info))
+        {
+            foreach (var (name, method) in info.Methods)
+                result.Add(new MemberInfo(name, method.Type, MemberKind.Method,
+                    Signature: method.Signature));
+            foreach (var (name, propertyTypeName) in info.Properties)
+            {
+                if (name.Length == 0 || name.Contains('<')) continue;
+                result.Add(new MemberInfo(
+                    name, TypeConversion.FromName(propertyTypeName), MemberKind.Property));
+            }
+        }
+
+        var existing = new HashSet<string>(result.Select(m => m.Name), StringComparer.OrdinalIgnoreCase);
+        foreach (var name in _analyzer.GetMetadataEntityNames(collection.Kind.Kind))
+            if (existing.Add(name))
+                result.Add(new MemberInfo(name, collection.ElementType, MemberKind.Property));
         return result;
     }
 
@@ -1188,6 +1224,9 @@ public sealed partial class TypeInfoProvider
             case RecordType rt: return TypeText.RecordName(rt.Name, _module.ModuleName);
             case ValueTableType vt: return $"ТаблицаЗначений<{TypeDisplayName(vt.Row)}>";
             case QuerySelectionType qs: return $"ВыборкаИзРезультатаЗапроса<{TypeDisplayName(qs.Row)}>";
+            // P2-16c: коллекция метаданных одного вида — вид в угловых скобках.
+            case MetadataCollectionType mc:
+                return $"{MetadataCollectionType.RegistryName}<{mc.ElementType.QualifiedName}>";
             case StructType: return "Структура";
             case PlatformType pt: return pt.Name;
             case UnionType u: return FormatUnion(u);

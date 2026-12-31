@@ -24,6 +24,13 @@ public static class MetadataObjectTypes
     /// <summary>Префикс видов в <c>platform-types.json</c> («<c>ОбъектМетаданных.</c>»).</summary>
     public const string KindPrefix = BaseName + ".";
 
+    /// <summary>
+    /// Тип корня конфигурации — глобального свойства <c>Метаданные</c> (справка 1С).
+    /// Его члены — коллекции объектов метаданных (<c>Справочники</c>, <c>Документы</c>, ...),
+    /// см. P2-16c.
+    /// </summary>
+    public const string ConfigurationTypeName = BaseName + "Конфигурация";
+
     /// <summary>Это базовый тип (<c>ОбъектМетаданных</c>), а не вид?</summary>
     public static bool IsBase(string name)
         => name.Equals(BaseName, StringComparison.OrdinalIgnoreCase);

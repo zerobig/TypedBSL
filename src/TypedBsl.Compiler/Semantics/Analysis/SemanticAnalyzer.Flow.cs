@@ -666,6 +666,7 @@ public sealed partial class SemanticAnalyzer
     ///   StructType → "Структура"
     ///   ValueTableType → "ТаблицаЗначений"
     ///   QuerySelectionType → "ВыборкаИзРезультатаЗапроса"
+    ///   MetadataCollectionType → "КоллекцияОбъектовМетаданных"
     ///   NamedType(name) → name
     ///   остальное (RecordType, TypeVarType, FunctionType, ...) → null
     ///
@@ -679,6 +680,9 @@ public sealed partial class SemanticAnalyzer
         StructType => "Структура",
         ValueTableType => "ТаблицаЗначений",
         QuerySelectionType => "ВыборкаИзРезультатаЗапроса",
+        // P2-16c: коллекция метаданных одного вида — по имени платформенной
+        // коллекции (вид в реестре не описан, он — доработка компилятора).
+        MetadataCollectionType => MetadataCollectionType.RegistryName,
         NamedType nt => nt.QualifiedName,
         _ => null,
     };
@@ -908,6 +912,8 @@ public sealed partial class SemanticAnalyzer
         // P2-15b: ВыборкаИзРезультатаЗапроса<Record> → строка — Record-схема
         // (обход выборки через `Для Каждого`).
         QuerySelectionType qs => qs.Row,
+        // P2-16c: коллекция объектов метаданных одного вида → объект этого вида.
+        MetadataCollectionType mc => mc.ElementType,
         // P2-11: Справочники.X iterable → СправочникСсылка.X.
         PlatformType pt when PlatformTypeFactory.ElementTypeOfManager(pt.Name) is { } elem => elem,
         _ => Type.Unknown,

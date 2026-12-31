@@ -85,6 +85,9 @@ public static class TypeText
         ValueTableType v => $"ТаблицаЗначений<{RecordName(v.Row.Name, localModule)}>",
         // P2-15b: то же для выборки запроса со схемой.
         QuerySelectionType qs => $"ВыборкаИзРезультатаЗапроса<{RecordName(qs.Row.Name, localModule)}>",
+        // P2-16c: коллекция объектов метаданных одного вида — вид в угловых скобках.
+        MetadataCollectionType mc =>
+            $"{MetadataCollectionType.RegistryName}<{mc.ElementType.QualifiedName}>",
         KeyAndValueType kv =>
             $"КлючИЗначение{{Ключ: {Format(kv.Key, localModule, expandRecords)}, Значение: {Format(kv.Value, localModule, expandRecords)}}}",
         // Record и структура сами знают свой текст (см. RecordType.ToString):

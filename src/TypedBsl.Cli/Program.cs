@@ -233,14 +233,16 @@ if (parsed.ProjectPath is not null)
 
     foreach (var m in runtimeModules)
     {
-        var path = Path.Combine(parsed.OutputDir, m.RelativePath);
+        // P4-29: путь модуля нормализуется и удерживается внутри --out-dir.
+        var path = OutputPaths.Resolve(parsed.OutputDir, m.RelativePath);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, m.Code);
         Console.Error.WriteLine($"Сгенерирован (runtime): {path}");
     }
     foreach (var m in userModules)
     {
-        var path = Path.Combine(parsed.OutputDir, m.RelativePath);
+        // P4-29: путь модуля нормализуется и удерживается внутри --out-dir.
+        var path = OutputPaths.Resolve(parsed.OutputDir, m.RelativePath);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, m.Code);
         Console.Error.WriteLine($"Сгенерирован: {path}");

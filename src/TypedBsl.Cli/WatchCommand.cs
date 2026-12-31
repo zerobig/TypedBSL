@@ -208,7 +208,8 @@ public sealed class WatchSession
             if (_written.TryGetValue(m.RelativePath, out var previous) && previous == m.Code)
                 continue;
 
-            var path = Path.Combine(_outDir, m.RelativePath);
+            // P4-29: путь модуля нормализуется и удерживается внутри --out-dir.
+            var path = OutputPaths.Resolve(_outDir, m.RelativePath);
             var dir = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
             File.WriteAllText(path, m.Code);

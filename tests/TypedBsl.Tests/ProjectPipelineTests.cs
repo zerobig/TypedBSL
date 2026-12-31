@@ -949,4 +949,55 @@ public class ProjectPipelineTests
 
         Assert.False(result.HasErrors, string.Join("; ", result.Diagnostics));
     }
+
+    // ───────────── P4-29: вывод не уходит из --out-dir ─────────────
+
+    [Fact]
+    public void Module_Outside_Manifest_Is_Written_Flat_Inside_Output()
+    {
+        // Запись манифеста может указать за пределы каталога манифеста
+        // (`"file": "../src/Модуль.tbsl"`). Путь вывода не должен начинаться с
+        // `..`: иначе `Path.Combine(out, ..)` уводит файл из `--out-dir` в дерево
+        // исходников. Внешний исходник кладётся плоско по имени файла.
+        var root = Path.Combine(Path.GetTempPath(), "typedbsl-p429-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var proj = Path.Combine(root, "proj");
+            var src = Path.Combine(root, "src");
+            Directory.CreateDirectory(proj);
+            Directory.CreateDirectory(src);
+            File.WriteAllText(Path.Combine(src, "Модуль.tbsl"), """
+            Функция Удвоить(X: Число): Число Экспорт
+                Возврат X * 2;
+            КонецФункции
+            """);
+            var manifest = Path.Combine(proj, "typedbsl.json");
+            File.WriteAllText(manifest, """
+            { "version": 1, "modules": [
+                { "file": "../src/Модуль.tbsl", "name": "Модуль" }
+            ] }
+            """);
+
+            var result = new ProjectPipeline().Run(manifest);
+            Assert.False(result.HasErrors, string.Join("; ", result.Diagnostics));
+
+            var module = Assert.Single(result.Modules);
+            Assert.Equal("Модуль.bsl", module.RelativePath);
+            Assert.DoesNotContain("..", module.RelativePath);
+
+            // Тот же путь, что выберет CLI: файл лёг внутрь --out-dir, а не рядом с .tbsl.
+            var outDir = Path.Combine(root, "out");
+            var target = TypedBsl.Cli.OutputPaths.Resolve(outDir, module.RelativePath);
+            Assert.Equal(Path.Combine(Path.GetFullPath(outDir), "Модуль.bsl"), target);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.WriteAllText(target, module.Code);
+            Assert.True(File.Exists(target));
+            Assert.Contains("Возврат X * 2;", File.ReadAllText(target));
+            Assert.False(File.Exists(Path.Combine(src, "Модуль.bsl")));
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
 }

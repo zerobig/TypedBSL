@@ -171,8 +171,29 @@ public sealed class ProjectPipeline
 
         return module.Package is not null
             ? module.Name + ".bsl"
-            : Path.ChangeExtension(relSource, ".bsl");
+            : OutputPathForSource(module, relSource);
     }
+
+    /// <summary>
+    /// P4-29: путь вывода обычного модуля. Исходник внутри каталога манифеста —
+    /// как исходник (<c>Под/Модуль.tbsl</c> → <c>Под/Модуль.bsl</c>); исходник вне
+    /// каталога манифеста (<c>"file": "../src/Модуль.tbsl"</c>) — плоско в корень
+    /// вывода (<c>Модуль.bsl</c>). Относительный путь с <c>..</c> вывел бы файл за
+    /// пределы <c>--out-dir</c> (а при <c>Path.Combine</c> ещё и мимо
+    /// <c>Directory.CreateDirectory</c> — прямо в дерево исходников), ломая контракт
+    /// «весь вывод в каталоге вывода»; структуру каталогов для внешних исходников
+    /// сохранить нечем — их путь начинается с <c>..</c>.
+    /// </summary>
+    private static string OutputPathForSource(ModuleInfo module, string relSource)
+        => IsOutsideManifest(relSource)
+            ? Path.ChangeExtension(Path.GetFileName(module.FilePath), ".bsl")
+            : Path.ChangeExtension(relSource, ".bsl");
+
+    /// <summary>Путь относительно каталога манифеста выходит за его пределы.</summary>
+    private static bool IsOutsideManifest(string relSource)
+        => relSource.Equals("..", StringComparison.Ordinal)
+            || relSource.StartsWith("../", StringComparison.Ordinal)
+            || relSource.StartsWith("..\\", StringComparison.Ordinal);
 
     // ───────────── per-module ─────────────
 

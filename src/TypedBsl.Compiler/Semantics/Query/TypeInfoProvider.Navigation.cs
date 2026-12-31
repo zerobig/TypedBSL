@@ -82,6 +82,19 @@ public sealed partial class TypeInfoProvider
             case QuerySelectionType qs:
                 CollectRecordSymbols(qs.Row, result);
                 break;
+            // P2-15i: результат запроса и дерево значений ведут к Record'у-схеме.
+            case QueryResultType qr:
+                CollectRecordSymbols(qr.Row, result);
+                break;
+            case TreeValueType tv:
+                CollectRecordSymbols(tv.Row, result);
+                break;
+            case TreeRowType tr:
+                CollectRecordSymbols(tr.Row, result);
+                break;
+            case TreeRowCollectionType tc:
+                CollectRecordSymbols(tc.Row, result);
+                break;
         }
     }
 

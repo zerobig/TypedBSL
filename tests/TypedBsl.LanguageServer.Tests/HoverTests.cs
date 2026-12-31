@@ -316,6 +316,64 @@ public class HoverTests
         Assert.Contains("ВыборкаИзРезультатаЗапроса<БезПолей<Point, \"А\">>", text);
     }
 
+    [Fact]
+    public async Task Hover_On_RecordSchema_QueryResult_Parameter_Shows_Schema()
+    {
+        // P2-15i: схема результата запроса видна в подсказке — «РезультатЗапроса<Данные>».
+        var h = new LspTestHarness();
+        h.Open("""
+        Рекорд Данные(X: Число) КонецРекорда
+
+        Процедура Тест(Результат: РезультатЗапроса<Данные>)
+            Результат.Пустой();
+        КонецПроцедуры
+        """);
+        // "Результат" в "Результат.Пустой()" (LSP 3, 6).
+        var hover = await h.HoverAtAsync(3, 6);
+        var text = hover.Markdown();
+        Assert.NotNull(text);
+        Assert.Contains("РезультатЗапроса<Данные>", text);
+    }
+
+    [Fact]
+    public async Task Hover_On_RecordSchema_Tree_Parameter_Shows_Schema()
+    {
+        // P2-15i: дерево по группировкам — «ДеревоЗначений<Данные>».
+        var h = new LspTestHarness();
+        h.Open("""
+        Рекорд Данные(X: Число) КонецРекорда
+
+        Процедура Тест(Дерево: ДеревоЗначений<Данные>)
+            Дерево.Строки.Количество();
+        КонецПроцедуры
+        """);
+        // "Дерево" в "Дерево.Строки.Количество()" (LSP 3, 6).
+        var hover = await h.HoverAtAsync(3, 6);
+        var text = hover.Markdown();
+        Assert.NotNull(text);
+        Assert.Contains("ДеревоЗначений<Данные>", text);
+    }
+
+    [Fact]
+    public async Task Hover_On_RecordSchema_TreeRow_Shows_Row_Schema()
+    {
+        // P2-15i: строка дерева печатается как «СтрокаДереваЗначений<Данные>».
+        var h = new LspTestHarness();
+        h.Open("""
+        Рекорд Данные(X: Число) КонецРекорда
+
+        Процедура Тест(Дерево: ДеревоЗначений<Данные>)
+            Стр = Дерево.Строки[0];
+            Стр.X = 1;
+        КонецПроцедуры
+        """);
+        // "Стр" в "Стр.X = 1;" (LSP 4, 6).
+        var hover = await h.HoverAtAsync(4, 6);
+        var text = hover.Markdown();
+        Assert.NotNull(text);
+        Assert.Contains("СтрокаДереваЗначений<Данные>", text);
+    }
+
 
 
     [Fact]

@@ -591,6 +591,73 @@ public class CompletionTests
         Assert.Contains("Дата", labels);
     }
 
+    // ───────────── РезультатЗапроса<Record> и дерево (P2-15i) ─────────────
+
+    [Fact]
+    public async Task Completion_After_RecordSchema_QueryResult_Returns_ResultMembers()
+    {
+        // P2-15i: на результате запроса со схемой — методы РезультатаЗапроса.
+        var h = new LspTestHarness();
+        h.Open("""
+        Рекорд Данные(X: Число) КонецРекорда
+
+        Процедура Тест(Результат: РезультатЗапроса<Данные>)
+            Результат.
+        КонецПроцедуры
+        """);
+        // `    Результат.` — 14 символов, cursor после точки (LSP 3, 14).
+        var list = await h.CompletionAtAsync(3, 14);
+        var labels = Labels(list);
+        Assert.Contains("Выбрать", labels);
+        Assert.Contains("Выгрузить", labels);
+        Assert.Contains("Колонки", labels);
+    }
+
+    [Fact]
+    public async Task Completion_After_RecordSchema_Tree_Returns_TreeMembers()
+    {
+        // Дерево по группировкам: методы ДеревоЗначений и `Строки`/`Колонки`.
+        var h = new LspTestHarness();
+        h.Open("""
+        Рекорд Данные(X: Число) КонецРекорда
+
+        Процедура Тест(Дерево: ДеревоЗначений<Данные>)
+            Дерево.
+        КонецПроцедуры
+        """);
+        // `    Дерево.` — 11 символов, cursor после точки (LSP 3, 11).
+        var list = await h.CompletionAtAsync(3, 11);
+        var labels = Labels(list);
+        Assert.Contains("Строки", labels);
+        Assert.Contains("Колонки", labels);
+        Assert.Contains("Скопировать", labels);
+    }
+
+    [Fact]
+    public async Task Completion_After_RecordSchema_TreeRow_Returns_Fields_And_TreeMembers()
+    {
+        // Строка дерева: колонки-поля схемы + реквизиты строки дерева.
+        var h = new LspTestHarness();
+        h.Open("""
+        Рекорд Данные(X: Число, Дата: Дата) КонецРекорда
+
+        Процедура Тест(Дерево: ДеревоЗначений<Данные>)
+            Стр = Дерево.Строки[0];
+            Стр.
+        КонецПроцедуры
+        """);
+        // `    Стр.` — 8 символов, cursor после точки (LSP 4, 8).
+        var list = await h.CompletionAtAsync(4, 8);
+        var labels = Labels(list);
+        Assert.Contains("X", labels);
+        Assert.Contains("Дата", labels);
+        Assert.Contains("Родитель", labels);
+        Assert.Contains("Строки", labels);
+        Assert.Contains("Уровень", labels);
+        Assert.DoesNotContain("<Имя колонки>", labels);
+    }
+
+    // ───────────── Производные Record'ы (P2-15g) ─────────────
     // ───────────── Производные Record'ы (P2-15g) ─────────────
 
     [Fact]

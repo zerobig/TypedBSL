@@ -229,6 +229,48 @@ public sealed class TypeRefResolver
                 record => new QuerySelectionType(record));
         }
 
+        // P2-15i: схема самого результата запроса и дерева по группировкам.
+        // Схема — тот же Record, что у таблицы и выборки: `Выбрать()` отдаёт
+        // выборку со схемой, `Выгрузить()` — таблицу или дерево со схемой.
+        if (name.Equals(QueryResultType.RegistryName, StringComparison.OrdinalIgnoreCase)
+            && named.TypeArgsOrEmpty.Count == 1)
+        {
+            return ResolveSchemaContainer(
+                QueryResultType.RegistryName, named.TypeArgsOrEmpty[0],
+                arg => Resolve(arg, typeVars, typeVarBounds),
+                record => new QueryResultType(record));
+        }
+
+        if (name.Equals(TreeValueType.RegistryName, StringComparison.OrdinalIgnoreCase)
+            && named.TypeArgsOrEmpty.Count == 1)
+        {
+            return ResolveSchemaContainer(
+                TreeValueType.RegistryName, named.TypeArgsOrEmpty[0],
+                arg => Resolve(arg, typeVars, typeVarBounds),
+                record => new TreeValueType(record));
+        }
+
+        // Строка дерева и коллекция строк — не самостоятельные объявления, а
+        // типы, которые видно в подсказках (`Дерево.Строки[0]`), поэтому
+        // разрешаются тем же способом: схема в угловых скобках.
+        if (name.Equals(TreeRowType.RegistryName, StringComparison.OrdinalIgnoreCase)
+            && named.TypeArgsOrEmpty.Count == 1)
+        {
+            return ResolveSchemaContainer(
+                TreeRowType.RegistryName, named.TypeArgsOrEmpty[0],
+                arg => Resolve(arg, typeVars, typeVarBounds),
+                record => new TreeRowType(record));
+        }
+
+        if (name.Equals(TreeRowCollectionType.RegistryName, StringComparison.OrdinalIgnoreCase)
+            && named.TypeArgsOrEmpty.Count == 1)
+        {
+            return ResolveSchemaContainer(
+                TreeRowCollectionType.RegistryName, named.TypeArgsOrEmpty[0],
+                arg => Resolve(arg, typeVars, typeVarBounds),
+                record => new TreeRowCollectionType(record));
+        }
+
         // P-2, P3-12: алиас типа (`Псевдоним Схема = Zod_Объект | Zod_Массив;`,
         // `Псевдоним X<T> = T | Неопределено;`) — прозрачное имя: возвращается уже
         // развёрнутое выражение типа (для generic-алиаса — с подстановкой
@@ -387,8 +429,10 @@ public sealed class TypeRefResolver
     }
 
     /// <summary>
-    /// P2-15a/P2-15b: аргумент параметризованного контейнера с Record-схемой
-    /// строки (<c>ТаблицаЗначений&lt;X&gt;</c>, <c>ВыборкаИзРезультатаЗапроса&lt;X&gt;</c>).
+    /// P2-15a/P2-15b/P2-15i: аргумент параметризованного контейнера с Record-схемой
+    /// строки (<c>ТаблицаЗначений&lt;X&gt;</c>,
+    /// <c>ВыборкаИзРезультатаЗапроса&lt;X&gt;</c>, <c>РезультатЗапроса&lt;X&gt;</c>,
+    /// <c>ДеревоЗначений&lt;X&gt;</c> и его строка/коллекция строк).
     /// Record → тип контейнера с этой схемой (создаёт <paramref name="create"/>);
     /// <c>Любое</c> (<see cref="UnknownType"/>) и generic-параметр
     /// (<see cref="TypeVarType"/>) → обычная <c>NamedType(containerName)</c>

@@ -456,6 +456,11 @@ public sealed partial class SemanticAnalyzer
         {
             NamedType nt when nt.QualifiedName.Equals(
                 "ВыборкаИзРезультатаЗапроса", StringComparison.OrdinalIgnoreCase) => selection,
+            // P2-15i: `Владелец()` выборки возвращает сам результат запроса — у
+            // выборки со схемой он тоже со схемой.
+            NamedType nt when nt.QualifiedName.Equals(
+                QueryResultType.RegistryName, StringComparison.OrdinalIgnoreCase) =>
+                new QueryResultType(selection.Row),
             _ => t,
         };
 
@@ -465,6 +470,69 @@ public sealed partial class SemanticAnalyzer
             Return = Map(fn.Return, selection),
         };
     }
+
+    /// <summary>
+    /// P2-15i: подстановка схемы в сигнатуру метода <c>РезультатЗапроса&lt;Record&gt;</c>.
+    /// В реестре <c>Выбрать()</c> возвращает <c>ВыборкаИзРезультатаЗапроса</c>,
+    /// <c>Выгрузить()</c> — union <c>ТаблицаЗначений | ДеревоЗначений</c>; у
+    /// результата со схемой возврат специализируется
+    /// (<see cref="QuerySchemaMap.MapResult"/>), а вид <c>Выгрузить()</c> зависит от
+    /// вида обхода (см. <see cref="UnloadResultTypeOf"/>).
+    /// </summary>
+    private static FunctionType SubstituteQueryResultSchema(
+        FunctionType fn, QueryResultType result, string member, IReadOnlyList<ExprAst?> args)
+    {
+        var mapped = QuerySchemaMap.MapResult(fn, result);
+        if (!member.Equals("Выгрузить", StringComparison.OrdinalIgnoreCase))
+            return mapped;
+        return UnloadResultTypeOf(args, result) is { } unloaded
+            ? mapped with { Return = unloaded }
+            : mapped;
+    }
+
+    /// <summary>
+    /// P2-15i: тип результата <c>Выгрузить(ТипОбхода)</c> у <c>РезультатЗапроса&lt;Record&gt;</c>.
+    /// <c>ОбходРезультатаЗапроса.ПоГруппировкам</c> (и <c>…СИерархией</c>) — дерево со
+    /// схемой, <c>Прямой</c> или без аргумента — таблица со схемой. Литеральных типов
+    /// у перечислений нет (R7 — только строки), поэтому вид обхода — синтаксическая
+    /// проверка аргумента, а не вывод значения. Нелитеральный аргумент (вид обхода
+    /// из переменной) — <c>null</c>: остаётся динамика из реестра
+    /// (<c>ТаблицаЗначений | ДеревоЗначений</c>). Union схем отдавать нельзя: доступ
+    /// к члену на union в языке запрещён («сначала сузьте тип»).
+    /// </summary>
+    private static Type? UnloadResultTypeOf(IReadOnlyList<ExprAst?> args, QueryResultType result)
+    {
+        if (args.Count == 0) return new ValueTableType(result.Row);
+
+        if (args[0] is not MemberAccessExprAst
+            {
+                Target: IdentifierExprAst { Name: var enumName },
+                Member: var member,
+            }
+            || !enumName.Equals("ОбходРезультатаЗапроса", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        if (member.Equals("ПоГруппировкам", StringComparison.OrdinalIgnoreCase)
+            || member.Equals("ПоГруппировкамСИерархией", StringComparison.OrdinalIgnoreCase))
+            return new TreeValueType(result.Row);
+
+        if (member.Equals("Прямой", StringComparison.OrdinalIgnoreCase))
+            return new ValueTableType(result.Row);
+
+        return null;
+    }
+
+    /// <summary>
+    /// P2-15i: Record-схема контейнеров дерева значений — самого дерева, его
+    /// строки и коллекции строк. <c>null</c> — тип не про дерево.
+    /// </summary>
+    private static RecordType? TreeSchemaRowOf(Type t) => t switch
+    {
+        TreeValueType tree => tree.Row,
+        TreeRowType row => row.Row,
+        TreeRowCollectionType rows => rows.Row,
+        _ => null,
+    };
 
     /// <summary>
     /// P2-16c: подстановка вида в сигнатуру метода коллекции объектов метаданных.
@@ -850,6 +918,45 @@ public sealed partial class SemanticAnalyzer
             return Type.Unknown;
         }
 
+        // P2-15i: РезультатЗапроса<Record> — свойства и методы платформенного
+        // результата запроса, возврат методов — со схемой (`Выбрать()` → выборка
+        // со схемой, `Владелец()` выборки → результат со схемой).
+        if (target is QueryResultType queryResult)
+            return ResolveSchemaContainerMember(m, QueryResultType.RegistryName,
+                t => QuerySchemaMap.MapResult(t, queryResult),
+                "Результат запроса", queryResult.Row.Name);
+
+        // P2-15i: дерево значений по группировкам — свойства/методы платформенного
+        // ДеревоЗначений; `Строки` — коллекция строк той же схемы, `Скопировать()` —
+        // дерево со схемой, `ВыбратьСтроку()` — строка дерева со схемой.
+        if (target is TreeValueType tree)
+            return ResolveSchemaContainerMember(m, TreeValueType.RegistryName,
+                t => QuerySchemaMap.MapTree(t, tree.Row),
+                "Дерево значений", tree.Row.Name);
+
+        // P2-15i: коллекция строк дерева — `Добавить()`/`Вставить(i)`/`Получить(i)`
+        // дают строку дерева со схемой.
+        if (target is TreeRowCollectionType treeRows)
+            return ResolveSchemaContainerMember(m, TreeRowCollectionType.RegistryName,
+                t => QuerySchemaMap.MapTree(t, treeRows.Row),
+                "Коллекция строк дерева значений", treeRows.Row.Name);
+
+        // P2-15i: строка дерева — поля Record-схемы (колонки) плюс реквизиты
+        // строки дерева (`Родитель`, `Строки`, `Уровень()`, `Владелец()`).
+        if (target is TreeRowType treeRow)
+        {
+            var treeField = treeRow.Row.GetField(m.Member);
+            if (treeField is not null) return treeField.Type;
+
+            // Родитель у корневой строки — Неопределено.
+            if (m.Member.Equals("Родитель", StringComparison.OrdinalIgnoreCase))
+                return treeRow.ParentType;
+
+            return ResolveSchemaContainerMember(m, TreeRowType.RegistryName,
+                t => QuerySchemaMap.MapTree(t, treeRow.Row),
+                "Строка дерева значений", treeRow.Row.Name);
+        }
+
         // P2-16c: Метаданные.Справочники.Номенклатура — объект метаданных того вида,
         // которому принадлежит коллекция (см. ResolveMetadataCollectionMember).
         if (target is MetadataCollectionType metaCollection)
@@ -998,6 +1105,32 @@ public sealed partial class SemanticAnalyzer
     }
 
     /// <summary>
+    /// P2-15i: член контейнера со схемой, описанного в реестре платформы под
+    /// непараметризованным именем (<c>РезультатЗапроса</c>,
+    /// <c>ДеревоЗначений</c>, <c>СтрокаДереваЗначений</c>,
+    /// <c>КоллекцияСтрокДереваЗначений</c>): свойства и методы берутся из реестра,
+    /// схема подставляется в их типы (<paramref name="map"/>). Состав членов
+    /// платформенного типа закрыт, поэтому неизвестное имя — диагностика.
+    /// </summary>
+    private Type ResolveSchemaContainerMember(
+        MemberAccessExprAst m, string registryName, Func<Type, Type> map,
+        string subject, string schemaName)
+    {
+        if (PlatformTypeRegistry.TryGet(registryName, out var info))
+        {
+            if (info.Properties.TryGetValue(m.Member, out var propertyTypeName))
+                return map(TypeConversion.FromName(propertyTypeName));
+            if (info.Methods.TryGetValue(m.Member, out var method))
+                return map(method.Type);
+        }
+
+        var msg = $"{subject} (схема '{schemaName}') не имеет поля '{m.Member}'.";
+        if (_strict) Error(MemberSpan(m), msg);
+        else Warn(MemberSpan(m), msg + NonStrictSuffix);
+        return Type.Unknown;
+    }
+
+    /// <summary>
     /// A1/P2-16c: неизвестный член вида метаданных (<c>М.НетТакого</c>), базового
     /// типа <c>ОбъектМетаданных</c> или корня <c>Метаданные</c> — диагностика.
     /// У прочих <c>NamedType</c> из реестра (<c>Запрос</c>, <c>Массив</c>,
@@ -1068,6 +1201,10 @@ public sealed partial class SemanticAnalyzer
         // P2-15b: ВыборкаИзРезультатаЗапроса<Record>[i] → строка-схема
         // (доступ по индексу у выборки есть в platform-types.json → indexAccess).
         if (target is QuerySelectionType qst) return qst.Row;
+        // P2-15i: Дерево.Строки[i] → строка дерева со схемой. У самой строки
+        // дерева индекс даёт значение колонки (порядок колонок схемой не задан) —
+        // остаётся «Любое».
+        if (target is TreeRowCollectionType treeRowsIndex) return treeRowsIndex.ElementType;
         // P2-16c: Метаданные.Справочники[i] → объект метаданных этого вида
         // (indexAccess у КоллекцияОбъектовМетаданных есть в platform-types.json).
         if (target is MetadataCollectionType metaCollectionIndex) return metaCollectionIndex.ElementType;
@@ -1375,6 +1512,18 @@ public sealed partial class SemanticAnalyzer
                 // выборку с той же Record-схемой.
                 if (objType is QuerySelectionType schemaSelection)
                     fnType = SubstituteQuerySelectionSchema(fnType, schemaSelection);
+
+                // P2-15i: у РезультатЗапроса<Record> `Выбрать()` отдаёт выборку со
+                // схемой, `Выгрузить()` — таблицу или дерево (по виду обхода).
+                if (objType is QueryResultType schemaResult)
+                    fnType = SubstituteQueryResultSchema(
+                        fnType, schemaResult, m.Member, c.Arguments);
+
+                // P2-15i: дерево значений, его строка и коллекция строк — та же
+                // схема в возврате (`Скопировать()`, `Добавить()`, `Владелец()`,
+                // `ВыбратьСтроку()`).
+                if (TreeSchemaRowOf(objType) is { } treeSchemaRow)
+                    fnType = QuerySchemaMap.MapTree(fnType, treeSchemaRow);
 
                 // P2-16c: у коллекции метаданных одного вида `Получить(i)`/`Найти(Имя)`
                 // возвращают элемент этого вида, а не union всех видов.

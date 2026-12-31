@@ -666,6 +666,10 @@ public sealed partial class SemanticAnalyzer
     ///   StructType → "Структура"
     ///   ValueTableType → "ТаблицаЗначений"
     ///   QuerySelectionType → "ВыборкаИзРезультатаЗапроса"
+    ///   QueryResultType → "РезультатЗапроса"
+    ///   TreeValueType → "ДеревоЗначений"
+    ///   TreeRowType → "СтрокаДереваЗначений"
+    ///   TreeRowCollectionType → "КоллекцияСтрокДереваЗначений"
     ///   MetadataCollectionType → "КоллекцияОбъектовМетаданных"
     ///   NamedType(name) → name
     ///   остальное (RecordType, TypeVarType, FunctionType, ...) → null
@@ -680,6 +684,12 @@ public sealed partial class SemanticAnalyzer
         StructType => "Структура",
         ValueTableType => "ТаблицаЗначений",
         QuerySelectionType => "ВыборкаИзРезультатаЗапроса",
+        // P2-15i: результат запроса и дерево по группировкам — их методы/свойства
+        // описаны в реестре под непараметризованными именами.
+        QueryResultType => QueryResultType.RegistryName,
+        TreeValueType => TreeValueType.RegistryName,
+        TreeRowType => TreeRowType.RegistryName,
+        TreeRowCollectionType => TreeRowCollectionType.RegistryName,
         // P2-16c: коллекция метаданных одного вида — по имени платформенной
         // коллекции (вид в реестре не описан, он — доработка компилятора).
         MetadataCollectionType => MetadataCollectionType.RegistryName,
@@ -912,6 +922,10 @@ public sealed partial class SemanticAnalyzer
         // P2-15b: ВыборкаИзРезультатаЗапроса<Record> → строка — Record-схема
         // (обход выборки через `Для Каждого`).
         QuerySelectionType qs => qs.Row,
+        // P2-15i: коллекция строк дерева (`Дерево.Строки`, `Стр.Строки`) →
+        // строка дерева со схемой. Само ДеревоЗначений не итерируется: в 1С
+        // обход идёт по `Дерево.Строки`.
+        TreeRowCollectionType treeRows => treeRows.ElementType,
         // P2-16c: коллекция объектов метаданных одного вида → объект этого вида.
         MetadataCollectionType mc => mc.ElementType,
         // P2-11: Справочники.X iterable → СправочникСсылка.X.
@@ -1437,10 +1451,11 @@ public sealed partial class SemanticAnalyzer
     /// P3-16: <c>Новый X&lt;…&gt;(…)</c> — generic-аргументы конструктора.
     /// Резолвятся тем же <see cref="ResolveTypeRef"/>, что и аргументы аннотации:
     /// <c>ТаблицаЗначений&lt;Record&gt;</c> → <see cref="ValueTableType"/>,
-    /// <c>Массив&lt;T&gt;</c> → <see cref="ArrayType"/>, <c>Соответствие&lt;K, V&gt;</c> →
-    /// <see cref="MapType"/>. Параметры типа есть только у этих трёх контейнеров:
-    /// у остальных имён (<c>Новый Point&lt;Число&gt;(1, 2)</c>) — диагностика, результат
-    /// остаётся обычным <c>NamedType</c> (каскада ошибок нет).
+    /// <c>ДеревоЗначений&lt;Record&gt;</c> → <see cref="TreeValueType"/>, <c>Массив&lt;T&gt;</c> →
+    /// <see cref="ArrayType"/>, <c>Соответствие&lt;K, V&gt;</c> → <see cref="MapType"/>.
+    /// Параметры типа есть только у этих контейнеров: у остальных имён
+    /// (<c>Новый Point&lt;Число&gt;(1, 2)</c>) — диагностика, результат остаётся
+    /// обычным <c>NamedType</c> (каскада ошибок нет).
     /// </summary>
     private Type ResolveGenericNewType(NewExprAst n, Scope scope)
     {
@@ -1448,6 +1463,8 @@ public sealed partial class SemanticAnalyzer
         var expected = name.ToLowerInvariant() switch
         {
             "таблицазначений" => 1,
+            // P2-15i: `Новый ДеревоЗначений<Данные>()` — дерево со схемой строки.
+            "деревозначений" => 1,
             "массив" => 1,
             "соответствие" => 2,
             _ => 0,
@@ -1457,7 +1474,7 @@ public sealed partial class SemanticAnalyzer
         {
             TypeErrorOrWarnOnce(n.TypeNameSpan ?? n.Span,
                 $"Тип '{name}' не имеет параметров типа: аргументы '<...>' в 'Новый' " +
-                "поддерживаются только у ТаблицаЗначений, Массив и Соответствие.");
+                "поддерживаются только у ТаблицаЗначений, ДеревоЗначений, Массив и Соответствие.");
             return new NamedType(name);
         }
 

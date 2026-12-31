@@ -83,6 +83,11 @@ Record'а, до семантики), `InlineArray/StructDesugar`, `RecordDesugar
   `FunctionType`, `UnknownType`, `TypeConversion`), `RecordType`, `StructType`,
   `ArrayType`, `MapType`, `TableType`, `ValueTableType` (`ТаблицаЗначений<Record>`),
   `QuerySelectionType` (`ВыборкаИзРезультатаЗапроса<Record>`),
+  `QueryResultType` (`РезультатЗапроса<Record>`, P2-15i), `TreeValueType`
+  (`ДеревоЗначений<Record>`), `TreeRowType` (`СтрокаДереваЗначений<Record>`) и
+  `TreeRowCollectionType` (`КоллекцияСтрокДереваЗначений<Record>`) — дерево по
+  группировкам (P2-15i), `QuerySchemaMap` (подстановка схемы в типы методов
+  контейнеров запроса),
   `MetadataCollectionType` (`КоллекцияОбъектовМетаданных<Вид>`, P2-16c),
   `PlatformType`, `UnionType`, `TypeVarType`,
   а также `TypeCompat` (совместимость), `TypeUnifier` и `DerivedRecords`

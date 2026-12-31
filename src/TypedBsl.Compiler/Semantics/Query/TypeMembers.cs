@@ -71,6 +71,20 @@ public static class TypeMembers
         // P2-15b: ВыборкаИзРезультатаЗапроса<Record> — поля Record-схемы (колонки
         // запроса) + методы/свойства платформенной выборки.
         QuerySelectionType qs => QuerySelectionMembers(qs),
+        // P2-15i: РезультатЗапроса<Record> — методы/свойства платформенного
+        // результата запроса; схема видна в типах возврата (`Выбрать()` →
+        // выборка со схемой, `Выгрузить()` — таблица/дерево со схемой).
+        QueryResultType qr => PlatformMembersOf(QueryResultType.RegistryName,
+            map: t => QuerySchemaMap.MapResult(t, qr)),
+        // Дерево значений по группировкам: те же методы/свойства, что у
+        // платформенного ДеревоЗначений, но `Строки` — коллекция строк схемы.
+        TreeValueType tv => PlatformMembersOf(TreeValueType.RegistryName,
+            map: t => QuerySchemaMap.MapTree(t, tv.Row)),
+        // Строка дерева — поля Record-схемы (колонки) + реквизиты строки
+        // (`Родитель`, `Строки`, `Уровень()`, `Владелец()`).
+        TreeRowType tr => TreeRowMembers(tr),
+        TreeRowCollectionType tc => PlatformMembersOf(TreeRowCollectionType.RegistryName,
+            map: t => QuerySchemaMap.MapTree(t, tc.Row)),
         // P2-16c: коллекция объектов метаданных одного вида — методы/свойства
         // платформенной КоллекцияОбъектовМетаданных. Имена объектов конфигурации
         // этого вида добавляет LSP-слой (TypeInfoProvider: нужна выгрузка проекта).
@@ -115,6 +129,33 @@ public static class TypeMembers
             yield return new MemberInfo(f.Name, f.Type, MemberKind.Field);
         foreach (var m in PlatformMembersOf("ВыборкаИзРезультатаЗапроса"))
             yield return m;
+    }
+
+    /// <summary>
+    /// P2-15i: члены строки дерева значений со схемой — сначала колонки-поля
+    /// Record'а (как у <see cref="QuerySelectionType"/>), затем реквизиты
+    /// платформенной <c>СтрокаДереваЗначений</c> с подстановкой схемы
+    /// (<c>Строки</c> → коллекция строк схемы, <c>Владелец()</c> → дерево со
+    /// схемой). <c>Родитель</c> печатается как
+    /// <c>СтрокаДереваЗначений&lt;Данные&gt; | Неопределено</c> — у корневой
+    /// строки родителя нет. Wildcard-свойство <c>&lt;Имя колонки&gt;</c> из
+    /// реестра не показывается: его заменяют поля схемы.
+    /// </summary>
+    private static IEnumerable<MemberInfo> TreeRowMembers(TreeRowType row)
+    {
+        foreach (var f in row.Row.Fields)
+            yield return new MemberInfo(f.Name, f.Type, MemberKind.Field);
+
+        foreach (var m in PlatformMembersOf(TreeRowType.RegistryName,
+                     map: t => QuerySchemaMap.MapTree(t, row.Row)))
+        {
+            // Поле схемы перекрывает одноимённый реквизит строки дерева.
+            if (row.Row.Fields.Any(f => f.Name.Equals(m.Name, StringComparison.OrdinalIgnoreCase)))
+                continue;
+            yield return m.Name.Equals("Родитель", StringComparison.OrdinalIgnoreCase)
+                ? m with { Type = row.ParentType }
+                : m;
+        }
     }
 
     private static IEnumerable<MemberInfo> RecordMembers(RecordType rt, string? localModule)
@@ -165,11 +206,17 @@ public static class TypeMembers
     private static string ParamName(IReadOnlyList<string>? names, int i)
         => names is not null && i < names.Count ? names[i] : $"a{i}";
 
-    private static IEnumerable<MemberInfo> PlatformMembersOf(string typeName, Type? containerType = null)
+    /// <param name="map">
+    /// P2-15i: подстановка схемы в тип члена (<see cref="QuerySchemaMap"/>) — для
+    /// контейнеров со схемой: <c>Дерево.Строки</c> → коллекция строк схемы,
+    /// <c>Выбрать()</c> → выборка со схемой. <c>null</c> — типы как в реестре.
+    /// </param>
+    private static IEnumerable<MemberInfo> PlatformMembersOf(
+        string typeName, Type? containerType = null, Func<Type, Type>? map = null)
     {
         if (!PlatformTypeRegistry.TryGet(typeName, out var pt)) yield break;
         foreach (var (name, method) in pt.Methods)
-            yield return new MemberInfo(name, method.Type, MemberKind.Method,
+            yield return new MemberInfo(name, map?.Invoke(method.Type) ?? method.Type, MemberKind.Method,
                 Signature: containerType is null
                     ? method.Signature
                     : PlatformTypeRegistry.SubstitutePlaceholders(method.Signature, containerType));
@@ -182,7 +229,9 @@ public static class TypeMembers
         foreach (var (name, rawType) in pt.Properties)
         {
             if (name.Length == 0 || name.Contains('<')) continue;
-            yield return new MemberInfo(name, TypeConversion.FromName(rawType), MemberKind.Property);
+            var propertyType = TypeConversion.FromName(rawType);
+            yield return new MemberInfo(name,
+                map?.Invoke(propertyType) ?? propertyType, MemberKind.Property);
         }
     }
 }

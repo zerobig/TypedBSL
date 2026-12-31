@@ -171,6 +171,43 @@ public static class TypeCompat
         if (target is QuerySelectionType tqs3 && value is QuerySelectionType vqs3)
             return IsCompatible(tqs3.Row, vqs3.Row);
 
+        // P2-15i: РезультатЗапроса<T> ↔ NamedType("РезультатЗапроса") — gradual в
+        // обе стороны, как ТаблицаЗначений<T>: схема результата объявляется
+        // аннотацией, а справа стоит платформенный `Запрос.Выполнить()` без схемы.
+        if (target is QueryResultType && IsNamed(value, QueryResultType.RegistryName))
+            return true;
+        if (IsNamed(target, QueryResultType.RegistryName) && value is QueryResultType)
+            return true;
+        // Схема ↔ схема — по совместимости строк.
+        if (target is QueryResultType tqr3 && value is QueryResultType vqr3)
+            return IsCompatible(tqr3.Row, vqr3.Row);
+
+        // P2-15i: дерево значений по группировкам, его строка и коллекция строк —
+        // те же правила: gradual к непараметризованному платформенному типу в обе
+        // стороны плюс совместимость схем. Между собой строка дерева и Record
+        // несовместимы (в рантайме это разные типы), между деревом и таблицей
+        // значений — тоже (разные платформенные объекты).
+        if (target is TreeValueType && IsNamed(value, TreeValueType.RegistryName))
+            return true;
+        if (IsNamed(target, TreeValueType.RegistryName) && value is TreeValueType)
+            return true;
+        if (target is TreeValueType tvtTree && value is TreeValueType vvtTree)
+            return IsCompatible(tvtTree.Row, vvtTree.Row);
+
+        if (target is TreeRowType && IsNamed(value, TreeRowType.RegistryName))
+            return true;
+        if (IsNamed(target, TreeRowType.RegistryName) && value is TreeRowType)
+            return true;
+        if (target is TreeRowType trt3 && value is TreeRowType vrt3)
+            return IsCompatible(trt3.Row, vrt3.Row);
+
+        if (target is TreeRowCollectionType && IsNamed(value, TreeRowCollectionType.RegistryName))
+            return true;
+        if (IsNamed(target, TreeRowCollectionType.RegistryName) && value is TreeRowCollectionType)
+            return true;
+        if (target is TreeRowCollectionType trc3 && value is TreeRowCollectionType vrc3)
+            return IsCompatible(trc3.Row, vrc3.Row);
+
         // P2-16c: КоллекцияОбъектовМетаданных<Вид> ↔ NamedType("КоллекцияОбъектовМетаданных")
         // — как ТаблицаЗначений<T>: в рантайме это одна и та же платформенная
         // коллекция, вид известен только компилятору, поэтому gradual в обе стороны.
@@ -282,4 +319,13 @@ public static class TypeCompat
             if (!IsCompatible(actual.Parameters[i], expected.Parameters[i])) return false;
         return IsCompatible(expected.Return, actual.Return);
     }
+
+    /// <summary>
+    /// P2-15i: непараметризованный платформенный тип по имени
+    /// (<c>NamedType("ДеревоЗначений")</c> и т.п.) — для gradual-совместимости
+    /// со схемой в обе стороны.
+    /// </summary>
+    private static bool IsNamed(Type t, string name)
+        => t is NamedType nt
+            && nt.QualifiedName.Equals(name, StringComparison.OrdinalIgnoreCase);
 }

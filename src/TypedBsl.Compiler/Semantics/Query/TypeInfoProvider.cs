@@ -1224,6 +1224,13 @@ public sealed partial class TypeInfoProvider
             case RecordType rt: return TypeText.RecordName(rt.Name, _module.ModuleName);
             case ValueTableType vt: return $"ТаблицаЗначений<{TypeDisplayName(vt.Row)}>";
             case QuerySelectionType qs: return $"ВыборкаИзРезультатаЗапроса<{TypeDisplayName(qs.Row)}>";
+            // P2-15i: результат запроса и дерево по группировкам — схема в
+            // угловых скобках, как у таблицы и выборки.
+            case QueryResultType qr: return $"{QueryResultType.RegistryName}<{TypeDisplayName(qr.Row)}>";
+            case TreeValueType tv: return $"{TreeValueType.RegistryName}<{TypeDisplayName(tv.Row)}>";
+            case TreeRowType tr: return $"{TreeRowType.RegistryName}<{TypeDisplayName(tr.Row)}>";
+            case TreeRowCollectionType tc:
+                return $"{TreeRowCollectionType.RegistryName}<{TypeDisplayName(tc.Row)}>";
             // P2-16c: коллекция метаданных одного вида — вид в угловых скобках.
             case MetadataCollectionType mc:
                 return $"{MetadataCollectionType.RegistryName}<{mc.ElementType.QualifiedName}>";

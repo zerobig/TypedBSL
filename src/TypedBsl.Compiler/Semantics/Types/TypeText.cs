@@ -85,6 +85,13 @@ public static class TypeText
         ValueTableType v => $"ТаблицаЗначений<{RecordName(v.Row.Name, localModule)}>",
         // P2-15b: то же для выборки запроса со схемой.
         QuerySelectionType qs => $"ВыборкаИзРезультатаЗапроса<{RecordName(qs.Row.Name, localModule)}>",
+        // P2-15i: результат запроса, дерево по группировкам и его строка/коллекция
+        // строк — схема тоже по имени Record'а.
+        QueryResultType qr => $"{QueryResultType.RegistryName}<{RecordName(qr.Row.Name, localModule)}>",
+        TreeValueType tv => $"{TreeValueType.RegistryName}<{RecordName(tv.Row.Name, localModule)}>",
+        TreeRowType tr => $"{TreeRowType.RegistryName}<{RecordName(tr.Row.Name, localModule)}>",
+        TreeRowCollectionType tc =>
+            $"{TreeRowCollectionType.RegistryName}<{RecordName(tc.Row.Name, localModule)}>",
         // P2-16c: коллекция объектов метаданных одного вида — вид в угловых скобках.
         MetadataCollectionType mc =>
             $"{MetadataCollectionType.RegistryName}<{mc.ElementType.QualifiedName}>",

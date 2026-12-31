@@ -1000,4 +1000,71 @@ public class ProjectPipelineTests
             try { Directory.Delete(root, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public void Same_File_Name_In_Subfolders_Is_Fine_But_Outside_Manifest_Collides()
+    {
+        // Одинаковое имя файла в подкаталогах каталога манифеста — не проблема:
+        // пути вывода сохраняют структуру (a/Модели.bsl, b/Модели.bsl) и карты
+        // строк не пересекаются. Проблема — у внешних исходников: они кладутся
+        // плоско по имени файла, и два `../…/Модели.tbsl` дают один путь вывода.
+        // Раньше один молча перезаписывал другой (вместе с картой) — теперь Error.
+        var root = Path.Combine(Path.GetTempPath(), "typedbsl-col-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var proj = Path.Combine(root, "proj");
+            Directory.CreateDirectory(Path.Combine(proj, "a"));
+            Directory.CreateDirectory(Path.Combine(proj, "b"));
+            Directory.CreateDirectory(Path.Combine(root, "src1"));
+            Directory.CreateDirectory(Path.Combine(root, "src2"));
+            const string body = "Функция Ф(): Число Экспорт\n    Возврат 1;\nКонецФункции\n";
+            File.WriteAllText(Path.Combine(proj, "a", "Модели.tbsl"), body);
+            File.WriteAllText(Path.Combine(proj, "b", "Модели.tbsl"), body);
+            File.WriteAllText(Path.Combine(root, "src1", "Модели.tbsl"), body);
+            File.WriteAllText(Path.Combine(root, "src2", "Модели.tbsl"), body);
+
+            // Внутри каталога манифеста — без ошибок, пути вывода различны.
+            var ok = Path.Combine(proj, "typedbsl.json");
+            File.WriteAllText(ok, """
+            { "version": 1, "modules": [
+                { "file": "a/Модели.tbsl", "name": "МоделиА", "kind": "server-common" },
+                { "file": "b/Модели.tbsl", "name": "МоделиБ", "kind": "server-common" }
+            ] }
+            """);
+            var fine = new ProjectPipeline().Run(ok);
+            Assert.False(fine.HasErrors, string.Join("; ", fine.Diagnostics));
+            Assert.Equal(
+                new[] { "a/Модели.bsl", "b/Модели.bsl" },
+                fine.Modules.Select(m => m.RelativePath).OrderBy(p => p, StringComparer.Ordinal));
+            Assert.Equal(
+                new[] { "a/Модели.tbsl", "b/Модели.tbsl" },
+                fine.Modules.Select(m => m.SourcePath!).OrderBy(p => p, StringComparer.Ordinal));
+
+            // Вне каталога манифеста — оба в `Модели.bsl` в корне вывода: ошибка.
+            // Манифест — в отдельном каталоге: загрузчик ищет в каталоге именно
+            // `typedbsl.json` (второй манифест рядом с первым не читается).
+            var proj2 = Path.Combine(root, "proj2");
+            Directory.CreateDirectory(proj2);
+            var bad = Path.Combine(proj2, "typedbsl.json");
+            File.WriteAllText(bad, """
+            { "version": 1, "modules": [
+                { "file": "../src1/Модели.tbsl", "name": "МоделиОдин", "kind": "server-common" },
+                { "file": "../src2/Модели.tbsl", "name": "МоделиДва", "kind": "server-common" }
+            ] }
+            """);
+            var result = new ProjectPipeline().Run(bad);
+
+            Assert.True(result.HasErrors);
+            var error = Assert.Single(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+            Assert.Contains("один файл вывода 'Модели.bsl'", error.Message);
+            Assert.Contains("'МоделиОдин' (../src1/Модели.tbsl)", error.Message);
+            Assert.Contains("'МоделиДва' (../src2/Модели.tbsl)", error.Message);
+            Assert.Contains("Исходники вне каталога манифеста выводятся плоско", error.Message);
+            Assert.Equal("../src2/Модели.tbsl", error.File);
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
 }

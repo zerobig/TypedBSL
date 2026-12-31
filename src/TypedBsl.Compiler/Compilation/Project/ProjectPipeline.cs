@@ -119,6 +119,12 @@ public sealed class ProjectPipeline
                 rt.Name, rt.Kind, cg.Code, rt.Name + ".bsl"));
         }
 
+        // P4-29: путь вывода — не всегда путь исходника (внешние исходники и
+        // модули пакетов кладутся плоско), поэтому два разных модуля могут
+        // приземлиться в один файл. Раньше это молча перезаписывало результат
+        // (и карту строк вместе с ним) — теперь ошибка сборки.
+        var outputOwners = new Dictionary<string, ModuleInfo>(StringComparer.OrdinalIgnoreCase);
+
         // User-модули — с сохранением структуры. External-декларации (.d.tbsl)
         // пропускаем: они только для анализа, BSL для них не генерируется.
         foreach (var m in ctx.Modules)
@@ -140,6 +146,18 @@ public sealed class ProjectPipeline
 
             var relSource = RelativeSourcePath(m, ctx);
             var relBsl = RelativeOutputPath(m, relSource);
+            if (outputOwners.TryGetValue(relBsl, out var owner))
+            {
+                allDiags.Add(new Diagnostic(
+                    SourceSpan.None,
+                    $"Два модуля пишутся в один файл вывода '{relBsl}': модуль '{owner.Name}' " +
+                    $"({RelativeSourcePath(owner, ctx)}) и модуль '{m.Name}' ({relSource}). " +
+                    FlatHint(m, owner),
+                    DiagnosticSeverity.Error) with { File = relSource });
+                continue;
+            }
+            outputOwners[relBsl] = m;
+
             // P5-2: карта строк «BSL → исходник» — рядом с .bsl (пишет CLI).
             compiled.Add(new CompiledModule(m.Name, m.Kind, cg.Code, relBsl, cg.Map, relSource));
         }
@@ -195,6 +213,23 @@ public sealed class ProjectPipeline
         => relSource.Equals("..", StringComparison.Ordinal)
             || relSource.StartsWith("../", StringComparison.Ordinal)
             || relSource.StartsWith("..\\", StringComparison.Ordinal);
+
+    /// <summary>
+    /// Что делать при совпадении пути вывода (P4-29). Плоско кладутся модули
+    /// пакетов (по имени модуля) и исходники вне каталога манифеста (по имени
+    /// файла) — от этого и зависит, что переименовывать.
+    /// </summary>
+    private static string FlatHint(ModuleInfo current, ModuleInfo owner)
+    {
+        if (current.Package is not null || owner.Package is not null)
+            return "Модули пакетов выводятся плоско по имени модуля — переименуйте один из модулей " +
+                   "или перенесите одноимённый исходник в подкаталог проекта.";
+        if (current.Kind.IsMetadataObjectModule() || owner.Kind.IsMetadataObjectModule())
+            return "Модуль объекта/менеджера пишется в раскладке выгрузки конфигурации " +
+                   "(<Каталог вида>/<Имя>/Ext/…) — проверьте имя объекта в манифесте.";
+        return "Исходники вне каталога манифеста выводятся плоско по имени файла — " +
+               "переименуйте файл или перенесите исходник в каталог проекта.";
+    }
 
     // ───────────── per-module ─────────────
 

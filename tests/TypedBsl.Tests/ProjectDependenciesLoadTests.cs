@@ -328,4 +328,91 @@ public class ProjectDependenciesLoadTests
         var app = Assert.Single(result.Modules, m => m.Name == "App");
         Assert.Contains("Возврат Zod.Удвоить(21);", app.Code);
     }
+
+    // ───────────── P5-2: карта строк модуля пакета ─────────────
+
+    [Fact]
+    public void Package_Module_Gets_Map_With_Package_Source_Path()
+    {
+        // Карта пишется и для модуля пакета. `source` — логический путь
+        // «<пакет>/<путь в пакете>» (как в диагностиках), а не путь машины:
+        // каталог пакета (`.typedbsl/packages/<имя>/<версия>` или `path:`) знает
+        // только резолвер зависимостей.
+        using var p = new TempProject();
+        p.Write("typedbsl.json", """
+        { "version": 2,
+          "dependencies": { "zod-1c": { "path": "lib/zod" } },
+          "modules": [ { "file": "App.tbsl", "name": "App", "kind": "server-common" } ] }
+        """);
+        p.Write("App.tbsl", """
+        Функция Тест(): Число Экспорт
+            Возврат Zod.Удвоить(21);
+        КонецФункции
+        """);
+        p.Write("lib/zod/typedbsl.json", """
+        { "name": "zod-1c", "modules": [
+            { "file": "src/Zod.tbsl", "name": "Zod", "kind": "server-common" }
+        ] }
+        """);
+        p.Write("lib/zod/src/Zod.tbsl", """
+        Функция Удвоить(X: Число): Число Экспорт
+            Возврат X * 2;
+        КонецФункции
+        """);
+
+        var result = new ProjectPipeline().Run(p.ManifestPath);
+
+        Assert.False(result.HasErrors, string.Join("; ", result.Diagnostics));
+        var zod = Assert.Single(result.Modules, m => m.Name == "Zod");
+        Assert.Equal("Zod.bsl", zod.RelativePath);
+        Assert.Equal("zod-1c/src/Zod.tbsl", zod.SourcePath);
+        Assert.NotNull(zod.Map);
+        Assert.False(zod.Map!.IsEmpty);
+        // Строка `Возврат X * 2;` сгенерированного модуля ссылается на вторую
+        // строку файла пакета.
+        var generated = zod.Code.Replace("\r\n", "\n").Split('\n');
+        var bodyLine = Array.FindIndex(generated, l => l.Contains("Возврат X * 2;")) + 1;
+        Assert.True(bodyLine > 0);
+        Assert.Equal(2, zod.Map.SourceLineOf(bodyLine));
+    }
+
+    [Fact]
+    public void Output_Path_Collision_With_Package_Module_Is_Error()
+    {
+        // Модуль пакета выводится плоско по имени модуля (Zod.bsl), и модуль
+        // проекта с файлом Zod.tbsl в корне манифеста упирается в тот же файл.
+        // Раньше один молча перезаписывал другой (вместе с картой строк).
+        using var p = new TempProject();
+        p.Write("typedbsl.json", """
+        { "version": 2,
+          "dependencies": { "zod-1c": { "path": "lib/zod" } },
+          "modules": [ { "file": "Zod.tbsl", "name": "МойZod", "kind": "server-common" } ] }
+        """);
+        p.Write("Zod.tbsl", """
+        Функция Своя(): Число Экспорт
+            Возврат 1;
+        КонецФункции
+        """);
+        p.Write("lib/zod/typedbsl.json", """
+        { "name": "zod-1c", "modules": [
+            { "file": "src/Zod.tbsl", "name": "Zod", "kind": "server-common" }
+        ] }
+        """);
+        p.Write("lib/zod/src/Zod.tbsl", """
+        Функция Удвоить(X: Число): Число Экспорт
+            Возврат X * 2;
+        КонецФункции
+        """);
+
+        var result = new ProjectPipeline().Run(p.ManifestPath);
+
+        Assert.True(result.HasErrors);
+        var error = Assert.Single(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+        Assert.Contains("один файл вывода 'Zod.bsl'", error.Message);
+        Assert.Contains("МойZod", error.Message);
+        Assert.Contains("'Zod'", error.Message);
+        Assert.Contains("Модули пакетов выводятся плоско по имени модуля", error.Message);
+        // Диагностика указывает на файл второго модуля (пакетного).
+        Assert.Equal("zod-1c/src/Zod.tbsl", error.File);
+    }
 }

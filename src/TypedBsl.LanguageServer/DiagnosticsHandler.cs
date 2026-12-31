@@ -191,8 +191,12 @@ public sealed class DiagnosticsHandler : IDisposable
                     var provider = _cache.GetOrCreate(uri, current, _loader.GetProject(uri));
                     var diagnostics = new List<BslDiagnostic>(MergeDiagnostics(current, provider));
                     var parseErrorLines = current.ParseErrors.Select(e => e.Line).ToHashSet();
+                    // P4-21c: lint-правила на недописанном хвосте — тоже шум.
+                    var tailFrom = IncompleteTailStartLine(current.Source);
                     foreach (var d in lint)
-                        if (!parseErrorLines.Contains(d.Span.Line)) diagnostics.Add(d);
+                        if (!parseErrorLines.Contains(d.Span.Line)
+                            && (tailFrom == 0 || d.Span.Line < tailFrom))
+                            diagnostics.Add(d);
                     Publish(uri, diagnostics);
                 }
             }
@@ -313,13 +317,19 @@ public sealed class DiagnosticsHandler : IDisposable
     /// <summary>
     /// P5-22: объединить parse errors и semantic errors. Semantic errors
     /// на строках с parse error фильтруются (артефакт recovery).
+    ///
+    /// P4-21c: пока документ недописан в конце (пользователь печатает),
+    /// диагностики «хвоста» не публикуются — см. <see cref="IncompleteTailStartLine"/>.
     /// </summary>
     public static IReadOnlyList<BslDiagnostic> MergeDiagnostics(
         DocumentStore.Entry doc, TypeInfoProvider? provider)
     {
+        var tailFrom = IncompleteTailStartLine(doc.Source);
+
         var result = new List<BslDiagnostic>();
         foreach (var err in doc.ParseErrors)
         {
+            if (tailFrom > 0 && err.Line >= tailFrom) continue;
             result.Add(new BslDiagnostic(
                 new BslSpan(err.Line, err.Column, err.Line, err.Column + 1),
                 err.Message,
@@ -331,10 +341,78 @@ public sealed class DiagnosticsHandler : IDisposable
             foreach (var d in provider.Diagnostics)
             {
                 if (parseErrorLines.Contains(d.Span.Line)) continue;
+                if (tailFrom > 0 && d.Span.Line >= tailFrom) continue;
                 result.Add(d);
             }
         }
         return result;
+    }
+
+    /// <summary>
+    /// Закрывающие конструкции: строка из них не мешает считать хвост документа
+    /// недописанным (пользователь печатает строку <b>выше</b> последнего
+    /// <c>КонецПроцедуры</c>, а сам он уже набран).
+    /// </summary>
+    private static readonly string[] ClosingKeywords =
+    {
+        "КонецПроцедуры", "КонецФункции", "КонецЕсли", "КонецЦикла", "КонецПопытки",
+        "КонецОбласти", "КонецЗаписи", "#КонецОбласти",
+        "EndProcedure", "EndFunction", "EndIf", "EndDo", "EndTry", "EndRegion",
+    };
+
+    /// <summary>
+    /// P4-21c: с какой строки (1-based) начинается недописанный хвост документа;
+    /// <c>0</c> — хвоста нет (последняя строка с кодом компилируется).
+    ///
+    /// Эвристика «неполная последняя строка»: ищем последнюю непустую строку,
+    /// которая не является закрывающим ключевым словом. Если она недописана —
+    /// висячая точка/скобка/запятая, оператор в конце строки или незакрытая
+    /// кавычка, — всё от неё до конца документа считается «в работе»: парсер
+    /// сообщает об ошибке в конце файла или на ближайшем <c>КонецПроцедуры</c>,
+    /// и красная строка дёргалась бы на каждое нажатие клавиши. Такие диагностики
+    /// (<see cref="MergeDiagnostics"/>) не публикуются.
+    ///
+    /// Ошибочный код в конце документа не прячется: <c>Х = 5 + "abc"</c> и
+    /// <c>Х = НетФункции();</c> — строки законченные, диагностики как обычно.
+    /// </summary>
+    public static int IncompleteTailStartLine(string source)
+    {
+        var lines = source.Split('\n');
+        var i = lines.Length - 1;
+        while (i >= 0 && (IsBlankLine(lines[i]) || IsClosingLine(lines[i])))
+            i--;
+        if (i < 0) return 0;
+        return LooksIncomplete(lines[i]) ? i + 1 : 0;
+    }
+
+    private static bool IsBlankLine(string line) => line.Trim().Length == 0;
+
+    private static bool IsClosingLine(string line)
+    {
+        var t = line.Trim().TrimEnd(';').Trim();
+        return ClosingKeywords.Any(k => t.Equals(k, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Строка «недописана»: выражение в ней заведомо продолжается на следующей
+    /// строке. Незакрытая кавычка — считаем до начала комментария <c>//</c>
+    /// (внутри строки он — её часть); оператор в конце — <c>.</c> <c>(</c> <c>,</c>
+    /// <c>=</c> <c>+</c> <c>-</c> <c>*</c> <c>/</c>.
+    /// </summary>
+    private static bool LooksIncomplete(string line)
+    {
+        var t = line.TrimEnd();
+        if (t.Length == 0) return false;
+
+        var inString = false;
+        for (var i = 0; i < t.Length; i++)
+        {
+            if (t[i] == '"') inString = !inString;
+            else if (!inString && t[i] == '/' && i + 1 < t.Length && t[i + 1] == '/') break;
+        }
+        if (inString) return true;
+
+        return t[^1] is '.' or '(' or ',' or '=' or '+' or '-' or '*' or '/';
     }
 
     public void Dispose()

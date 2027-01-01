@@ -32,6 +32,15 @@ npm run compile
 `-r <rid>` и `--self-contained` обязательны: `extension.ts` запускает бинарник
 `bin/<target>/TypedBsl.LanguageServer[.exe]`, а не `dotnet bin/...dll`.
 
+`npm run compile` при F5 запускается сам: `preLaunchTask` в `.vscode/launch.json`
+зовёт задачу `compile-extension` (`npm --prefix vscode-extension run compile`).
+Отладочное окно грузит `out/`, а манифест `package.json` VS Code читает всегда —
+без пересборки новая команда видна в палитре, но отвечает
+«command 'typedbsl.…' not found»: её просто нет в `activate()`. Бинарник сервера
+(`bin/<target>/`) задача не пересобирает — после правок в
+`src/TypedBsl.LanguageServer` нужен `dotnet publish`, иначе новые LSP-запросы
+вернут ошибку «метод не найден».
+
 ## Сборка расширения
 
 Один `.vsix` на платформу (через `--target` + кастомный `.vscodeignore`,

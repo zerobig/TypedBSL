@@ -8,6 +8,8 @@
 .vs/
 .vscode/*
 !.vscode/launch.json
+# Задача сборки расширения перед F5 (preLaunchTask в launch.json).
+!.vscode/tasks.json
 .idea/
 *.user
 *.suo

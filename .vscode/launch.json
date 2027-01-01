@@ -12,6 +12,9 @@
             "args": [
                 "--extensionDevelopmentPath=${workspaceFolder}/vscode-extension"
             ],
+            // Без пересборки JS отладочное окно берёт старый out/extension.js:
+            // команда из package.json в палитре видна, а в activate() её нет.
+            "preLaunchTask": "compile-extension",
             "outFiles": [
                 "${workspaceFolder}/vscode-extension/out/**/*.js"
             ]

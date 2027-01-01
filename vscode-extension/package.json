@@ -24,7 +24,17 @@
   "activationEvents": [
     "onLanguage:typedbsl",
     "workspaceContains:**/typedbsl.json",
-    "onView:typedbsl.project"
+    "onView:typedbsl.project",
+    "onCommand:typedbsl.addMetadata",
+    "onCommand:typedbsl.initProject",
+    "onCommand:typedbsl.insertBsldoc",
+    "onCommand:typedbsl.showGeneratedBsl",
+    "onCommand:typedbsl.exportDeclaration",
+    "onCommand:typedbsl.refreshProject",
+    "onCommand:typedbsl.runNodeTests",
+    "onCommand:typedbsl.openProjectNode",
+    "onCommand:typedbsl.runTest",
+    "onCommand:typedbsl.showReferences"
   ],
   "contributes": {
     "configuration": {

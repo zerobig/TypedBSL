@@ -1,0 +1,22 @@
+{
+    // Сборка JS расширения перед F5 (preLaunchTask в launch.json). Отладочное
+    // окно грузит `vscode-extension/out/extension.js`; если его не пересобрать,
+    // новые команды из package.json попадают в палитру (манифест VS Code читает
+    // всегда), а регистрации в `activate()` нет — VS Code отвечает «command
+    // 'typedbsl.addMetadata' not found».
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "compile-extension",
+            "type": "shell",
+            "command": "npm --prefix vscode-extension run compile",
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "problemMatcher": [
+                "$tsc"
+            ]
+        }
+    ]
+}

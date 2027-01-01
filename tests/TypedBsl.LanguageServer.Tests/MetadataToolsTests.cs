@@ -1,3 +1,4 @@
+using System.Text.Json;
 using TypedBsl.Compiler.Compilation.Project;
 using TypedBsl.Compiler.Semantics.Metadata;
 using TypedBsl.LanguageServer;
@@ -305,6 +306,36 @@ public class MetadataToolsTests
         Assert.Contains("'typedbsl.addMetadata'", command);
         Assert.Contains("registerMetadataAdd(", activation);
         Assert.Contains("\"typedbsl.addMetadata\"", manifest);
+    }
+
+    /// <summary>
+    /// Каждая команда из <c>contributes.commands</c> сама активирует расширение:
+    /// <c>activationEvents</c> задан явно, поэтому VS Code не подставляет
+    /// <c>onCommand:*</c> автоматически — и команда из палитры в окне без
+    /// <c>typedbsl.json</c> и открытых <c>.tbsl</c> отвечала
+    /// «command 'typedbsl.addMetadata' not found». Заодно сторож против
+    /// забытой регистрации в <c>activate()</c>: манифест VS Code читает всегда,
+    /// поэтому новая команда попадает в палитру, даже если её никто не
+    /// зарегистрировал.
+    /// </summary>
+    [Fact]
+    public void Every_Contributed_Command_Activates_The_Extension()
+    {
+        using var manifest = JsonDocument.Parse(
+            File.ReadAllText(Path.Combine(RepoRoot(), "vscode-extension", "package.json")));
+        var root = manifest.RootElement;
+
+        var events = root.GetProperty("activationEvents").EnumerateArray()
+            .Select(e => e.GetString() ?? string.Empty).ToList();
+        Assert.NotEmpty(events);
+
+        var commands = root.GetProperty("contributes").GetProperty("commands").EnumerateArray()
+            .Select(c => c.GetProperty("command").GetString() ?? string.Empty).ToList();
+        Assert.NotEmpty(commands);
+
+        var missing = commands.Where(c => !events.Contains("onCommand:" + c)).ToList();
+        Assert.True(missing.Count == 0,
+            "Нет onCommand в activationEvents: " + string.Join(", ", missing));
     }
 
     private static string RepoRoot()

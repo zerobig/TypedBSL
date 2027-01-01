@@ -7,20 +7,22 @@ namespace TypedBsl.Cli;
 /// Первый позиционный аргумент — глагол (<c>add</c>, <c>list</c>), остальные —
 /// его аргументы (<c>&lt;вид&gt; &lt;Имя&gt;</c> у <c>add</c>). Флаги: <c>--attr
 /// "Имя: Тип"</c> (повторяемый), <c>--value Имя</c> (значение перечисления,
-/// повторяемый), <c>--project dir|typedbsl.json</c>.
+/// повторяемый), <c>--type "Строка(200)"</c> (тип значения константы/параметра
+/// сеанса), <c>--project dir|typedbsl.json</c>.
 /// </summary>
 public sealed record MetadataArguments(
     string? Verb,
     IReadOnlyList<string> Positional,
     IReadOnlyList<string> Attributes,
     IReadOnlyList<string> Values,
+    string? TypeText,
     string? ProjectPath,
     bool Help,
     IReadOnlyList<string> Warnings,
     string? Error)
 {
     /// <summary>Глаголы команды — для справки и сообщения о неизвестной команде.</summary>
-    public static readonly string[] Verbs = { "add", "list" };
+    public static readonly string[] Verbs = { "add", "list", "remove" };
 
     public static MetadataArguments Parse(string[] args)
     {
@@ -28,6 +30,7 @@ public sealed record MetadataArguments(
         var positional = new List<string>();
         var attributes = new List<string>();
         var values = new List<string>();
+        string? typeText = null;
         string? projectPath = null;
         var help = false;
         var warnings = new List<string>();
@@ -59,6 +62,12 @@ public sealed record MetadataArguments(
                     values.Add(value!);
                     break;
 
+                case "--type":
+                    if (!TryTakeValue(args, ref i, inlineValue, out var typeValue, out var typeError))
+                        return Fail(typeError!);
+                    typeText = typeValue;
+                    break;
+
                 case "--project":
                     if (!TryTakeValue(args, ref i, inlineValue, out var proj, out var projError))
                         return Fail(projError!);
@@ -81,11 +90,11 @@ public sealed record MetadataArguments(
         }
 
         return new MetadataArguments(
-            verb, positional, attributes, values, projectPath, help, warnings, null);
+            verb, positional, attributes, values, typeText, projectPath, help, warnings, null);
 
         static MetadataArguments Fail(string error)
             => new(null, Array.Empty<string>(), Array.Empty<string>(), Array.Empty<string>(),
-                null, false, Array.Empty<string>(), error);
+                null, null, false, Array.Empty<string>(), error);
     }
 
     private static bool TryTakeValue(

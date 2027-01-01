@@ -85,6 +85,9 @@ var server = await LanguageServer.From(options =>
         // (список видов и создание объекта тем же MetadataScaffolder, что у CLI).
         .WithHandler<MetadataKindsHandler>()
         .WithHandler<MetadataAddHandler>()
+        // Правка существующего объекта вклада: реквизит, ТЧ, реквизит ТЧ, удаление
+        // (тот же MetadataScaffolder, что у `typedbsl metadata add attribute|…`, `remove`).
+        .WithHandler<MetadataEditHandler>()
         // Панель «TypedBSL: Проект»: проекты окна → модули → Records.
         .WithHandler<ProjectsListHandler>()
         // Экспорт внешней декларации модуля (.d.tbsl) из редактора.

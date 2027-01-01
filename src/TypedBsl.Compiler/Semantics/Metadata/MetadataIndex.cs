@@ -24,6 +24,11 @@ public sealed record MetadataTabularSection(
 /// откуда объект и что открыть. <c>null</c> — путь неизвестен (объект собран
 /// вручную, не из файла).
 /// </param>
+/// <param name="ValueType">
+/// Тип значения объекта-значения (<c>Constant</c>, <c>SessionParameter</c>) из
+/// <c>Properties/Type</c>. <c>null</c> — вид не объект-значение либо тип в XML
+/// не указан («Любое»).
+/// </param>
 public sealed record MetadataEntity(
     string Kind,
     string Name,
@@ -33,7 +38,8 @@ public sealed record MetadataEntity(
     IReadOnlyList<MetadataAttribute>? Dimensions = null,
     IReadOnlyList<MetadataAttribute>? Resources = null,
     string? Uuid = null,
-    string? File = null)
+    string? File = null,
+    Type? ValueType = null)
 {
     public IReadOnlyList<MetadataTabularSection> TabularSectionsOrEmpty
         => TabularSections ?? Array.Empty<MetadataTabularSection>();

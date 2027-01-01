@@ -3,6 +3,7 @@ using TypedBsl.Compiler.Ast;
 using TypedBsl.Compiler.Compilation.Project;
 using TypedBsl.Compiler.Semantics;
 using TypedBsl.Compiler.Semantics.Analysis;
+using TypedBsl.Compiler.Semantics.Platform;
 using Xunit;
 
 namespace TypedBsl.Tests.Semantics;
@@ -48,6 +49,19 @@ public class MetadataRootTests
         </MetaDataObject>
         """;
 
+    private const string ConstantXml = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses"
+                        xmlns:v8="http://v8.1c.ru/8.1/data/core" version="2.18">
+            <Constant uuid="77777777-7777-7777-7777-777777777777">
+                <Properties>
+                    <Name>ЗдАдресСервиса</Name>
+                    <Type><v8:Type>xs:string</v8:Type></Type>
+                </Properties>
+            </Constant>
+        </MetaDataObject>
+        """;
+
     private static string CreateProject(bool withMetadata)
     {
         var dir = Path.Combine(Path.GetTempPath(), "mdroot_" + Guid.NewGuid().ToString("N"));
@@ -57,6 +71,7 @@ public class MetadataRootTests
             File.WriteAllText(Path.Combine(dir, "Configuration.xml"), ConfigXml);
             WriteFile(dir, "Catalogs/Номенклатура.xml", CatalogNomenclatureXml);
             WriteFile(dir, "Documents/ЗаказКлиента.xml", DocumentOrderXml);
+            WriteFile(dir, "Constants/Константа.ЗдАдресСервиса.xml", ConstantXml);
         }
         return dir;
     }
@@ -244,5 +259,44 @@ public class MetadataRootTests
         Assert.Contains(diags, d =>
             d.Severity == DiagnosticSeverity.Error &&
             d.Message.Contains("нет коллекции 'Справочник'"));
+    }
+
+    // ───────────── константа: менеджер и коллекция Метаданные ─────────────
+
+    [Fact]
+    public void Metadata_Constant_Entity_Has_Constant_Kind_Type()
+    {
+        // Константа читается из выгрузки как объект-значение (Properties/Type),
+        // поэтому `Метаданные.Константы.X` — ОбъектМетаданных.Константа.
+        var diags = Analyze("""
+        Процедура Тест()
+            М: ОбъектМетаданных.Константа = Метаданные.Константы.ЗдАдресСервиса;
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Constant_Manager_Root_Is_Typed()
+    {
+        // `Константы.X` — менеджер константы (КонстантаМенеджер.<Имя константы>):
+        // до появления вида Constant корень не был известен и вызов не типизировался.
+        var diags = Analyze("""
+        Процедура Тест()
+            Значение = Константы.ЗдАдресСервиса.Получить();
+        КонецПроцедуры
+        """);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void Http_Services_And_Session_Parameters_Are_Not_Manager_Roots()
+    {
+        // Вид в выгрузке — не повод придумывать тип языка: коллекции `HTTPСервисы`
+        // в BSL нет, а `ПараметрыСеанса` — свойство глобального контекста, а не
+        // менеджер вида.
+        Assert.False(PlatformTypeFactory.IsManagerRoot("HTTPСервисы"));
+        Assert.False(PlatformTypeFactory.IsManagerRoot("ПараметрыСеанса"));
+        Assert.True(PlatformTypeFactory.IsManagerRoot("Константы"));
     }
 }

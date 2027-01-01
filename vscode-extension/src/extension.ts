@@ -16,6 +16,7 @@ import {
 import { registerBslPreview } from './bslPreview';
 import { registerDeclarationExport } from './declarationExport';
 import { registerMetadataAdd } from './metadataAdd';
+import { registerMetadataEdit } from './metadataEdit';
 import { registerProblemBadges } from './problemBadges';
 import { registerProjectInit } from './projectInit';
 import { registerProjectTree } from './projectTree';
@@ -237,6 +238,7 @@ export function activate(context: vscode.ExtensionContext): void {
     // реквизиты) поверх `typedbsl metadata add` — файл вклада, uuid и правку
     // манифеста делает сервер (MetadataScaffolder, PKG-7h).
     registerMetadataAdd(context, () => client);
+registerMetadataEdit(context, () => client);
 
     // «TypedBSL: показать сгенерированный BSL»: виртуальный документ рядом с
     // исходником (запрос typedbsl/compile — тот же pipeline, что у CLI).

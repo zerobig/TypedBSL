@@ -26,6 +26,7 @@
     "workspaceContains:**/typedbsl.json",
     "onView:typedbsl.project",
     "onCommand:typedbsl.addMetadata",
+    "onCommand:typedbsl.editMetadata",
     "onCommand:typedbsl.initProject",
     "onCommand:typedbsl.insertBsldoc",
     "onCommand:typedbsl.showGeneratedBsl",
@@ -131,6 +132,11 @@
         "command": "typedbsl.addMetadata",
         "title": "TypedBSL: добавить объект метаданных (вклад)",
         "icon": "$(database)"
+      },
+      {
+        "command": "typedbsl.editMetadata",
+        "title": "TypedBSL: изменить объект метаданных (вклад)",
+        "icon": "$(edit)"
       }
     ],
     "menus": {
@@ -188,6 +194,11 @@
         {
           "command": "typedbsl.addMetadata",
           "when": "view == typedbsl.project && viewItem == typedbslProject",
+          "group": "2_metadata@1"
+        },
+        {
+          "command": "typedbsl.editMetadata",
+          "when": "view == typedbsl.project && viewItem == typedbslMetadataObject",
           "group": "2_metadata@1"
         }
       ],

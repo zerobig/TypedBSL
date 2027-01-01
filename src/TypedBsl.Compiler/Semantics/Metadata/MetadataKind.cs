@@ -24,6 +24,8 @@ namespace TypedBsl.Compiler.Semantics.Metadata;
 /// (<c>СправочникТабличнаяЧасть.X.Y</c>).</item>
 /// <item><see cref="Genitive"/> — название вида в родительном падеже для
 /// диагностик («в модуле объекта <b>справочника</b>»).</item>
+/// <item><see cref="HasValueType"/> — вид-«объект-значение»: у него не реквизиты,
+/// а тип значения (<c>Properties/Type</c>): константа, параметр сеанса.</item>
 /// </list>
 ///
 /// Таблица — единственный источник правды: из неё выводятся корни-менеджеры, префиксы
@@ -37,7 +39,8 @@ public sealed record MetadataKind(
     string Placeholder,
     IReadOnlyList<string> FamilySuffixes,
     bool HasTabularSections,
-    string Genitive)
+    string Genitive,
+    bool HasValueType = false)
 {
     private static readonly string[] _refFamilies =
         { "Ссылка", "Объект", "Менеджер", "Выборка" };
@@ -52,6 +55,21 @@ public sealed record MetadataKind(
     private static readonly string[] _registerFamilies =
         { "Менеджер", "НаборЗаписей", "КлючЗаписи" };
 
+    /// <summary>
+    /// Семейства константы: менеджер (<c>Константы.X</c> →
+    /// <c>КонстантаМенеджер.&lt;Имя константы&gt;</c>) есть, а ссылки/объекта/выборки
+    /// у константы не бывает — она не ссылочный объект.
+    /// </summary>
+    private static readonly string[] _constantFamilies = { "Менеджер" };
+
+    /// <summary>
+    /// Семейств платформенных типов нет вовсе: вид не даёт типов языка
+    /// (<c>HTTPСервисы.X</c> в BSL не существует), он нужен только как объект
+    /// выгрузки/вклада. Пустой список, а не <c>null</c> — чтобы
+    /// <see cref="FamilySuffixes"/> оставался неизменным.
+    /// </summary>
+    private static readonly string[] _noFamilies = Array.Empty<string>();
+
     /// <summary>Все виды, которые читает <see cref="MetadataLoader"/>.</summary>
     public static readonly IReadOnlyList<MetadataKind> All = new MetadataKind[]
     {
@@ -61,6 +79,12 @@ public sealed record MetadataKind(
             "<Имя документа>", _refFamilies, HasTabularSections: true, Genitive: "документа"),
         new("Enum", "Enums", "Перечисления", "Перечисление",
             "<Имя перечисления>", _enumFamilies, HasTabularSections: false, Genitive: "перечисления"),
+        new("Constant", "Constants", "Константы", "Константа",
+            "<Имя константы>", _constantFamilies, HasTabularSections: false, Genitive: "константы",
+            HasValueType: true),
+        new("SessionParameter", "SessionParameters", "ПараметрыСеанса", "ПараметрСеанса",
+            "<Имя параметра сеанса>", _noFamilies, HasTabularSections: false,
+            Genitive: "параметра сеанса", HasValueType: true),
         new("ChartOfCharacteristicTypes", "ChartsOfCharacteristicTypes",
             "ПланыВидовХарактеристик", "ПланВидовХарактеристик",
             "<Имя плана видов характеристик>", _refFamiliesWithoutSelection, HasTabularSections: true,
@@ -86,6 +110,13 @@ public sealed record MetadataKind(
         new("AccumulationRegister", "AccumulationRegisters", "РегистрыНакопления", "РегистрНакопления",
             "<Имя регистра накопления>", _registerFamilies, HasTabularSections: false,
             Genitive: "регистра накопления"),
+        // HTTP-сервис — объект конфигурации без типов языка: в BSL нет коллекции
+        // «HTTPСервисы», модуль сервиса вызывается платформой по URL. Вид нужен,
+        // чтобы сервис можно было объявить во вкладе (и увидеть в `metadata list`
+        // и в панели «Проект»), а не ради новых типов.
+        new("HTTPService", "HTTPServices", "HTTPСервисы", "HTTPСервис",
+            "<Имя HTTP-сервиса>", _noFamilies, HasTabularSections: false,
+            Genitive: "HTTP-сервиса"),
     };
 
     /// <summary>Префиксы всех платформенных типов вида (<c>СправочникСсылка</c>, <c>ОбработкаМенеджер</c>, ...).</summary>
@@ -124,13 +155,24 @@ public sealed record MetadataKind(
     /// принимаются XML-тег (<c>Document</c>), префикс вида (<c>Документ</c>) и
     /// корень-коллекция (<c>Документы</c>) — как удобнее автору модуля.
     /// <c>null</c> — сегмент видом метаданных не является.
+    ///
+    /// Понимает и kebab-case (<c>information-register</c>, <c>session-parameter</c>,
+    /// <c>http-service</c>) — так виды записаны в плане команд
+    /// (<c>docs/design/drafts/package-metadata.md</c> §10.2): дефисы и подчёркивания
+    /// в имени вида не значимы.
     /// </summary>
     public static MetadataKind? ByConfigPathSegment(string segment)
     {
         if (string.IsNullOrWhiteSpace(segment)) return null;
         var trimmed = segment.Trim();
-        return ByKind(trimmed) ?? ByRoot(trimmed)
+        var direct = ByKind(trimmed) ?? ByRoot(trimmed)
             ?? All.FirstOrDefault(k => k.Prefix.Equals(trimmed, StringComparison.OrdinalIgnoreCase));
+        if (direct is not null) return direct;
+
+        var compact = trimmed.Replace("-", string.Empty).Replace("_", string.Empty);
+        if (compact.Length == 0) return null;
+        return All.FirstOrDefault(
+            k => k.Kind.Equals(compact, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>

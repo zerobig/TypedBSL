@@ -26,6 +26,8 @@ export interface MetadataKindDto {
     enum: boolean;
     /// У вида бывают табличные части (в мастер не входят).
     tabularSections: boolean;
+    /// Вид — объект-значение (константа, параметр сеанса): спрашиваем тип значения.
+    valueType: boolean;
 }
 
 interface MetadataKindsResult {
@@ -51,6 +53,8 @@ export interface MetadataAddResult {
     contribution: string;
     attributes: string[];
     values: string[];
+    /// Тип значения объекта-значения (константа, параметр сеанса).
+    valueType?: string | null;
 }
 
 /// Реквизит в запросе `typedbsl/metadata/add`.
@@ -90,7 +94,7 @@ async function addMetadata(
     const name = await vscode.window.showInputBox({
         title: `${kind.title}: имя объекта`,
         prompt: 'Имя объекта — идентификатор 1С (буква или «_», затем буквы, цифры, «_»).',
-        placeHolder: kind.enum ? 'Зд_ВидыОбработки' : 'ЗдНастройки',
+        placeHolder: kind.enum ? 'Зд_ВидыОбработки' : kind.valueType ? 'ЗдАдресСервиса' : 'ЗдНастройки',
         validateInput: (value) => {
             const trimmed = value.trim();
             if (trimmed.length === 0) return undefined;
@@ -103,7 +107,22 @@ async function addMetadata(
 
     const attributes: MetadataAttributeParams[] = [];
     const values: string[] = [];
-    if (kind.enum) {
+    let valueType = '';
+    if (kind.valueType) {
+        // Константа и параметр сеанса: не реквизиты, а один тип значения —
+        // без него платформа объект не загрузит, поэтому поле обязательное.
+        const typeText = await vscode.window.showInputBox({
+            title: `${kind.title}.${name.trim()}: тип значения`,
+            prompt: 'Тип значения — как у реквизита: «Строка(200)», «Число(10,2)», «Булево», «СправочникСсылка.Товары».',
+            placeHolder: 'Строка(200)',
+            value: 'Строка(200)',
+            validateInput: (value) => value.trim().length === 0
+                ? 'Укажите тип значения — без него объект не загрузится платформой.'
+                : undefined,
+        });
+        if (typeText === undefined) return;
+        valueType = typeText.trim();
+    } else if (kind.enum) {
         if (!await collectValues(kind, name.trim(), values)) return;
     } else {
         if (!await collectAttributes(kind, name.trim(), attributes)) return;
@@ -117,6 +136,7 @@ async function addMetadata(
             name: name.trim(),
             attributes,
             values,
+            type: valueType,
         });
     } catch (error) {
         vscode.window.showErrorMessage(
@@ -130,8 +150,9 @@ async function addMetadata(
     }
 
     const relative = vscode.workspace.asRelativePath(result.fullPath);
+    const typeNote = result.valueType ? `, тип значения ${result.valueType}` : '';
     const summary = result.created
-        ? `создан ${result.kind}.${result.name} → ${relative} (uuid ${result.uuid})`
+        ? `создан ${result.kind}.${result.name} → ${relative} (uuid ${result.uuid}${typeNote})`
         : `${result.kind}.${result.name} уже есть → ${relative}; файл не изменён`;
     const manifestNote = result.manifestChanged
         ? ` · typedbsl.json: provides.metadata = "${result.contribution}"`
@@ -148,7 +169,7 @@ async function addMetadata(
 
 /// Манифест проекта, куда пишем вклад: аргумент команды (папка/файл из
 /// Explorer или узел панели «Проект») → поиск по папкам окна → выбор списком.
-async function pickManifest(arg?: unknown): Promise<string | undefined> {
+export async function pickManifest(arg?: unknown): Promise<string | undefined> {
     const fromArg = manifestFromArg(arg);
     if (fromArg) return fromArg;
 
@@ -187,10 +208,18 @@ function manifestFromArg(arg?: unknown): string | undefined {
     const fsPath = uri.fsPath;
     if (path.basename(fsPath) === 'typedbsl.json') return fsPath;
     // Папка (или файл в ней): манифест ищем в каталоге, а не выше — команда
-    // вызвана для конкретного проекта.
-    const directory = path.extname(fsPath) === '' ? fsPath : path.dirname(fsPath);
-    const manifest = path.join(directory, 'typedbsl.json');
-    return fs.existsSync(manifest) ? manifest : undefined;
+    // вызвана для конкретного проекта. Не нашли в самом каталоге — поднимаемся
+    // к родителям: узел «Метаданные вклада» это XML в `metadata/Catalogs/…`, а
+    // `typedbsl.json` лежит на два уровня выше.
+    let directory = path.extname(fsPath) === '' ? fsPath : path.dirname(fsPath);
+    for (let depth = 0; depth < 6; depth++) {
+        const manifest = path.join(directory, 'typedbsl.json');
+        if (fs.existsSync(manifest)) return manifest;
+        const parent = path.dirname(directory);
+        if (parent === directory) break;
+        directory = parent;
+    }
+    return undefined;
 }
 
 /// Вид объекта: список — у сервера (`typedbsl/metadata/kinds`), чтобы таблица
@@ -216,9 +245,11 @@ async function pickKind(client: LanguageClient): Promise<MetadataKindDto | undef
             description: `${dto.kind} · ${dto.folder}/`,
             detail: dto.enum
                 ? 'перечисление: значения задаются в мастере'
-                : dto.tabularSections
-                    ? 'табличные части и прочие свойства дописываются в XML'
-                    : undefined,
+                : dto.valueType
+                    ? 'тип значения задаётся в мастере'
+                    : dto.tabularSections
+                        ? 'табличные части и прочие свойства дописываются в XML'
+                        : undefined,
             dto,
         })),
         { placeHolder: 'Вид объекта метаданных' });
@@ -300,6 +331,6 @@ async function collectValues(
 
 /// Идентификатор 1С: буква (кириллица или латиница) либо «_», затем буквы,
 /// цифры и «_» — та же проверка, что у MetadataScaffolder.ValidateName.
-function isIdentifier(name: string): boolean {
+export function isIdentifier(name: string): boolean {
     return /^[\p{L}_][\p{L}\p{Nd}_]*$/u.test(name);
 }

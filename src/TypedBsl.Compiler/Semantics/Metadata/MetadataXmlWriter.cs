@@ -13,14 +13,20 @@ public sealed record MetadataEnumValueSpec(string Name, string Uuid);
 
 /// <summary>
 /// Объект метаданных для записи: вид (<c>Catalog</c>, <c>Enum</c>, …), имя,
-/// <c>uuid</c> и состав (реквизиты либо значения перечисления).
+/// <c>uuid</c> и состав (реквизиты, значения перечисления либо тип значения —
+/// у константы и параметра сеанса).
 /// </summary>
+/// <param name="ValueTypes">
+/// Части типа значения (<c>Properties/Type</c>) для видов-объектов-значений
+/// (<c>Constant</c>, <c>SessionParameter</c>); пусто — «Любое».
+/// </param>
 public sealed record MetadataObjectSpec(
     string Kind,
     string Name,
     string Uuid,
     IReadOnlyList<MetadataAttributeSpec>? Attributes = null,
-    IReadOnlyList<MetadataEnumValueSpec>? EnumValues = null);
+    IReadOnlyList<MetadataEnumValueSpec>? EnumValues = null,
+    IReadOnlyList<MetadataTypeEntry>? ValueTypes = null);
 
 /// <summary>
 /// Объект метаданных → XML выгрузки Designer (PKG-7h): обратная сторона
@@ -62,6 +68,19 @@ public static class MetadataXmlWriter
     private static XElement WriteObject(MetadataObjectSpec spec)
     {
         var isEnum = spec.Kind.Equals("Enum", StringComparison.OrdinalIgnoreCase);
+        // Константа и параметр сеанса — не реквизиты, а тип значения в Properties:
+        // <Properties><Name/><Type/></Properties>, ChildObjects им не нужен.
+        var isValueObject = MetadataKind.ByKind(spec.Kind)?.HasValueType == true;
+
+        var properties = new XElement(Md + "Properties", new XElement(Md + "Name", spec.Name));
+        if (isValueObject)
+            properties.Add(WriteType(spec.ValueTypes ?? Array.Empty<MetadataTypeEntry>()));
+
+        var obj = new XElement(Md + spec.Kind,
+            new XAttribute("uuid", spec.Uuid),
+            properties);
+
+        if (isValueObject) return obj;
 
         var childObjects = new XElement(Md + "ChildObjects");
         if (isEnum)
@@ -77,23 +96,25 @@ public static class MetadataXmlWriter
         else
         {
             foreach (var attribute in spec.Attributes ?? Array.Empty<MetadataAttributeSpec>())
-            {
-                childObjects.Add(new XElement(Md + "Attribute",
-                    new XAttribute("uuid", attribute.Uuid),
-                    new XElement(Md + "Properties",
-                        new XElement(Md + "Name", attribute.Name),
-                        WriteType(attribute.Types))));
-            }
+                childObjects.Add(AttributeElement(attribute));
         }
-
-        var obj = new XElement(Md + spec.Kind,
-            new XAttribute("uuid", spec.Uuid),
-            new XElement(Md + "Properties",
-                new XElement(Md + "Name", spec.Name)));
 
         if (childObjects.HasElements) obj.Add(childObjects);
         return obj;
     }
+
+    /// <summary>
+    /// Элемент <c>Attribute</c> с типом — часть <c>ChildObjects</c> объекта или
+    /// табличной части. Нужен и писателю объекта целиком (<see cref="Write"/>), и
+    /// правке существующего файла (<see cref="Compilation.Project.MetadataScaffolder"/>):
+    /// реквизит, дописанный в готовый объект, выглядит так же, как созданный с нуля.
+    /// </summary>
+    public static XElement AttributeElement(MetadataAttributeSpec spec)
+        => new(Md + "Attribute",
+            new XAttribute("uuid", spec.Uuid),
+            new XElement(Md + "Properties",
+                new XElement(Md + "Name", spec.Name),
+                WriteType(spec.Types)));
 
     /// <summary>
     /// <c>Properties/Type</c>: по <c>&lt;v8:Type&gt;</c> на часть типа (несколько

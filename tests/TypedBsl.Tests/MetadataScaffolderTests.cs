@@ -321,6 +321,327 @@ public class MetadataScaffolderTests
         Assert.Contains("дважды", error.Message);
     }
 
+    // ───────────── объекты-значения и HTTP-сервис ─────────────
+
+    [Fact]
+    public void Add_Constant_Writes_Value_Type_And_Is_Read_By_Loader()
+    {
+        // Константа — не реквизиты, а тип значения: XML тот же, что читает
+        // загрузчик выгрузки (Properties/Type), поэтому `typedbsl metadata list`
+        // и сборка видят её без Конфигуратора.
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+
+        var result = MetadataScaffolder.Add(
+            p.ManifestPath, MetadataKind.ByKind("Constant")!, "ЗдАдресСервиса",
+            valueType: "Строка(200)");
+
+        Assert.True(result.Created);
+        Assert.Equal("Constant.ЗдАдресСервиса", $"{result.Kind}.{result.Name}");
+        Assert.Equal("metadata/Constants/Константа.ЗдАдресСервиса.xml", result.File);
+        Assert.Equal("Строка(200)", result.ValueType);
+
+        var xml = p.Read(result.File);
+        Assert.Contains("xs:string", xml);
+        Assert.DoesNotContain("ChildObjects", xml);
+
+        var entity = Assert.Single(MetadataLoader.ReadContribution(Path.Combine(p.Root, "metadata")));
+        Assert.Equal("Constant", entity.Kind);
+        Assert.Empty(entity.Attributes);
+        Assert.Equal("Строка", entity.ValueType!.ToString());
+    }
+
+    [Fact]
+    public void Add_Session_Parameter_Writes_Value_Type()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+
+        var result = MetadataScaffolder.Add(
+            p.ManifestPath, MetadataKind.ByKind("SessionParameter")!, "ЗдРежим",
+            valueType: "Число(2,0)");
+
+        Assert.Equal("metadata/SessionParameters/ПараметрСеанса.ЗдРежим.xml", result.File);
+        var entity = Assert.Single(MetadataLoader.ReadContribution(Path.Combine(p.Root, "metadata")));
+        Assert.Equal("SessionParameter", entity.Kind);
+        Assert.Equal("Число", entity.ValueType!.ToString());
+    }
+
+    [Fact]
+    public void Add_Http_Service_Creates_Object_Without_Value_Type()
+    {
+        // У HTTP-сервиса нет ни реквизитов, ни типа значения: файл объявляет
+        // объект, шаблоны URL автор дописывает в XML (платформа их и читает).
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+
+        var result = MetadataScaffolder.Add(
+            p.ManifestPath, MetadataKind.ByKind("HTTPService")!, "ЗдAPI");
+
+        Assert.True(result.Created);
+        Assert.Equal("metadata/HTTPServices/HTTPСервис.ЗдAPI.xml", result.File);
+        Assert.Null(result.ValueType);
+
+        var entity = Assert.Single(MetadataLoader.ReadContribution(Path.Combine(p.Root, "metadata")));
+        Assert.Equal("HTTPService", entity.Kind);
+        Assert.Null(entity.ValueType);
+    }
+
+    [Fact]
+    public void Add_Value_Object_Without_Type_Throws_And_Creates_Nothing()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            MetadataScaffolder.Add(p.ManifestPath, MetadataKind.ByKind("Constant")!, "ЗдАдресСервиса"));
+
+        Assert.Contains("--type", error.Message);
+        Assert.False(Directory.Exists(Path.Combine(p.Root, "metadata")));
+    }
+
+    [Fact]
+    public void Add_Value_Type_Is_Rejected_For_Catalog()
+    {
+        // --type — не синоним --attr: у справочника тип значения не бывает.
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            MetadataScaffolder.Add(p.ManifestPath, Catalog, "ЗдНастройки", valueType: "Строка(200)"));
+
+        Assert.Contains("--attr", error.Message);
+    }
+
+    [Fact]
+    public void Add_Attribute_Is_Rejected_For_Constant()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            MetadataScaffolder.Add(
+                p.ManifestPath, MetadataKind.ByKind("Constant")!, "ЗдАдресСервиса",
+                [new MetadataAttributeRequest("Адрес", "Строка(200)")], valueType: "Строка(200)"));
+
+        Assert.Contains("нет реквизитов", error.Message);
+    }
+
+    // ───────────── правка существующего объекта: реквизиты ─────────────
+
+    [Fact]
+    public void AddAttribute_Appends_Attribute_To_Existing_Object()
+    {
+        // Справочник создан одной командой, реквизит дописан другой: файл
+        // меняется точечно, реквизиты, созданные раньше, остаются.
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        MetadataScaffolder.Add(
+            p.ManifestPath, Catalog, "ЗдНастройки",
+            [new MetadataAttributeRequest("АдресСервиса", "Строка(200)")]);
+
+        var result = MetadataScaffolder.AddAttribute(
+            p.ManifestPath, Catalog, "ЗдНастройки",
+            new MetadataAttributeRequest("Повторов", "Число(3,0)"));
+
+        Assert.True(result.Changed);
+        Assert.Equal("Attribute.Повторов", result.Element);
+        Assert.Equal("metadata/Catalogs/Справочник.ЗдНастройки.xml", result.File);
+
+        var entity = Assert.Single(MetadataLoader.ReadContribution(Path.Combine(p.Root, "metadata")));
+        Assert.Equal(["АдресСервиса", "Повторов"], entity.Attributes.Select(a => a.Name).ToArray());
+        Assert.Equal("Число", entity.Attributes[1].Type.ToString());
+    }
+
+    [Fact]
+    public void AddAttribute_Twice_Is_Not_Error_And_Does_Not_Duplicate()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        MetadataScaffolder.Add(p.ManifestPath, Catalog, "ЗдНастройки");
+        MetadataScaffolder.AddAttribute(
+            p.ManifestPath, Catalog, "ЗдНастройки", new MetadataAttributeRequest("Повторов", "Число(3,0)"));
+        var before = p.Read("metadata/Catalogs/Справочник.ЗдНастройки.xml");
+
+        var second = MetadataScaffolder.AddAttribute(
+            p.ManifestPath, Catalog, "ЗдНастройки", new MetadataAttributeRequest("Повторов", "Число(3,0)"));
+
+        Assert.False(second.Changed);
+        Assert.Equal(before, p.Read("metadata/Catalogs/Справочник.ЗдНастройки.xml"));
+    }
+
+    [Fact]
+    public void AddAttribute_Keeps_Handwritten_Properties()
+    {
+        // Правка точечная: то, что автор дописал в XML руками, не теряется —
+        // в отличие от перезаписи файла по MetadataObjectSpec.
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        MetadataScaffolder.Add(p.ManifestPath, Catalog, "ЗдНастройки");
+        var path = Path.Combine(p.Root, "metadata/Catalogs/Справочник.ЗдНастройки.xml");
+        File.WriteAllText(path, File.ReadAllText(path).Replace(
+            "<Name>ЗдНастройки</Name>", "<Name>ЗдНастройки</Name><Hierarchical>true</Hierarchical>"));
+
+        MetadataScaffolder.AddAttribute(
+            p.ManifestPath, Catalog, "ЗдНастройки", new MetadataAttributeRequest("Повторов", "Число(3,0)"));
+
+        var xml = File.ReadAllText(path);
+        Assert.Contains("<Hierarchical>true</Hierarchical>", xml);
+        Assert.Contains("Повторов", xml);
+    }
+
+    [Fact]
+    public void AddAttribute_For_Missing_Object_Throws_With_Hint()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            MetadataScaffolder.AddAttribute(
+                p.ManifestPath, Catalog, "ЗдНастройки", new MetadataAttributeRequest("Повторов", "Число(3,0)")));
+
+        Assert.Contains("не найден", error.Message);
+        Assert.Contains("metadata add catalog ЗдНастройки", error.Message);
+    }
+
+    [Fact]
+    public void AddAttribute_For_Enum_And_Constant_Throws()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        MetadataScaffolder.Add(p.ManifestPath, Enum, "Зд_ВидыОбработки", enumValues: ["Чтение"]);
+        MetadataScaffolder.Add(
+            p.ManifestPath, MetadataKind.ByKind("Constant")!, "ЗдАдресСервиса", valueType: "Строка(200)");
+
+        var enumError = Assert.Throws<InvalidOperationException>(() =>
+            MetadataScaffolder.AddAttribute(
+                p.ManifestPath, Enum, "Зд_ВидыОбработки", new MetadataAttributeRequest("X", "Строка")));
+        Assert.Contains("значения", enumError.Message);
+
+        var constantError = Assert.Throws<InvalidOperationException>(() =>
+            MetadataScaffolder.AddAttribute(
+                p.ManifestPath, MetadataKind.ByKind("Constant")!, "ЗдАдресСервиса",
+                new MetadataAttributeRequest("X", "Строка")));
+        Assert.Contains("нет реквизитов", constantError.Message);
+    }
+
+    // ───────────── правка существующего объекта: табличные части ─────────────
+
+    [Fact]
+    public void AddTabularSection_With_Columns_Is_Read_By_Loader()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        MetadataScaffolder.Add(p.ManifestPath, Catalog, "ЗдНастройки");
+
+        var result = MetadataScaffolder.AddTabularSection(
+            p.ManifestPath, Catalog, "ЗдНастройки", "Товары",
+            [new MetadataAttributeRequest("Номенклатура", "Строка(100)")]);
+
+        Assert.True(result.Changed);
+        Assert.Equal("TabularSection.Товары", result.Element);
+
+        var entity = Assert.Single(MetadataLoader.ReadContribution(Path.Combine(p.Root, "metadata")));
+        var ts = Assert.Single(entity.TabularSectionsOrEmpty);
+        Assert.Equal("Товары", ts.Name);
+        Assert.Equal("Номенклатура", Assert.Single(ts.Columns).Name);
+    }
+
+    [Fact]
+    public void AddTabularSectionAttribute_Appends_Column_To_Existing_Section()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        MetadataScaffolder.Add(p.ManifestPath, Catalog, "ЗдНастройки");
+        MetadataScaffolder.AddTabularSection(p.ManifestPath, Catalog, "ЗдНастройки", "Товары");
+
+        var result = MetadataScaffolder.AddTabularSectionAttribute(
+            p.ManifestPath, Catalog, "ЗдНастройки", "Товары",
+            new MetadataAttributeRequest("Количество", "Число(10,2)"));
+
+        Assert.True(result.Changed);
+        Assert.Equal("TabularSection.Товары.Количество", result.Element);
+
+        var entity = Assert.Single(MetadataLoader.ReadContribution(Path.Combine(p.Root, "metadata")));
+        var ts = Assert.Single(entity.TabularSectionsOrEmpty);
+        Assert.Equal("Количество", Assert.Single(ts.Columns).Name);
+    }
+
+    [Fact]
+    public void AddTabularSectionAttribute_For_Missing_Section_Throws_With_Hint()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        MetadataScaffolder.Add(p.ManifestPath, Catalog, "ЗдНастройки");
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            MetadataScaffolder.AddTabularSectionAttribute(
+                p.ManifestPath, Catalog, "ЗдНастройки", "Товары",
+                new MetadataAttributeRequest("Количество", "Число(10,2)")));
+
+        Assert.Contains("нет табличной части 'Товары'", error.Message);
+        Assert.Contains("add tabular-section", error.Message);
+    }
+
+    [Fact]
+    public void AddTabularSection_For_View_Without_Sections_Throws()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        MetadataScaffolder.Add(p.ManifestPath, Enum, "Зд_ВидыОбработки");
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            MetadataScaffolder.AddTabularSection(p.ManifestPath, Enum, "Зд_ВидыОбработки", "Товары"));
+
+        Assert.Contains("табличных частей не бывает", error.Message);
+    }
+
+    // ───────────── удаление объекта ─────────────
+
+    [Fact]
+    public void Remove_Deletes_Object_File_And_Empty_Folder()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        MetadataScaffolder.Add(p.ManifestPath, Catalog, "ЗдНастройки");
+
+        var result = MetadataScaffolder.Remove(p.ManifestPath, Catalog, "ЗдНастройки");
+
+        Assert.True(result.Changed);
+        Assert.Equal("Object", result.Element);
+        Assert.Equal("metadata/Catalogs/Справочник.ЗдНастройки.xml", result.File);
+        Assert.False(File.Exists(Path.Combine(p.Root, result.File)));
+        Assert.False(Directory.Exists(Path.Combine(p.Root, "metadata", "Catalogs")));
+        Assert.Empty(MetadataLoader.ReadContribution(Path.Combine(p.Root, "metadata")));
+    }
+
+    [Fact]
+    public void Remove_Keeps_Other_Objects_And_Manifest()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        MetadataScaffolder.Add(p.ManifestPath, Catalog, "ЗдНастройки");
+        MetadataScaffolder.Add(p.ManifestPath, Catalog, "ЗдОтчёты");
+
+        MetadataScaffolder.Remove(p.ManifestPath, Catalog, "ЗдНастройки");
+
+        var entity = Assert.Single(MetadataLoader.ReadContribution(Path.Combine(p.Root, "metadata")));
+        Assert.Equal("ЗдОтчёты", entity.Name);
+        Assert.Equal("metadata", ProjectManifest.Load(p.ManifestPath).Provides?.Metadata);
+    }
+
+    [Fact]
+    public void Remove_Missing_Object_Throws()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            MetadataScaffolder.Remove(p.ManifestPath, Catalog, "ЗдНастройки"));
+
+        Assert.Contains("не найден", error.Message);
+    }
+
     // ───────────── вклад, объявленный не в metadata ─────────────
 
     [Fact]

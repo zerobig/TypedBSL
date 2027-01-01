@@ -60,6 +60,29 @@ public class MetadataToolsTests
         Assert.False(@enum.TabularSections);
     }
 
+    [Fact]
+    public async Task Kinds_Mark_Value_Object_And_No_Type_Kinds()
+    {
+        // Константа и параметр сеанса — «объекты-значения» (мастер спрашивает
+        // тип значения, а не реквизиты); HTTP-сервис — вид без типов языка.
+        var handler = new MetadataKindsHandler();
+
+        var result = await handler.Handle(new MetadataKindsParams(), CancellationToken.None);
+
+        var constant = Assert.Single(result.Kinds, k => k.Kind == "Constant");
+        Assert.Equal("Константа", constant.Title);
+        Assert.True(constant.ValueType);
+        Assert.False(constant.Enum);
+
+        var session = Assert.Single(result.Kinds, k => k.Kind == "SessionParameter");
+        Assert.True(session.ValueType);
+
+        var http = Assert.Single(result.Kinds, k => k.Kind == "HTTPService");
+        Assert.Equal("HTTPСервис", http.Title);
+        Assert.False(http.ValueType);
+        Assert.False(http.TabularSections);
+    }
+
     // ───────────── typedbsl/metadata/add ─────────────
 
     [Fact]
@@ -285,6 +308,119 @@ public class MetadataToolsTests
         Assert.Empty(project.Metadata);
     }
 
+    // ───────────── typedbsl/metadata/edit ─────────────
+
+    [Fact]
+    public async Task Edit_Adds_Attribute_To_Existing_Object()
+    {
+        using var p = new TempProject();
+        var add = new MetadataAddHandler(new ProjectLoader());
+        await add.Handle(new MetadataAddParams
+        {
+            Manifest = p.ManifestPath, Kind = "Catalog", Name = "ЗдНастройки",
+        }, CancellationToken.None);
+
+        var edit = new MetadataEditHandler(new ProjectLoader());
+        var result = await edit.Handle(new MetadataEditParams
+        {
+            Manifest = p.ManifestPath, Action = "add-attribute",
+            Kind = "Catalog", Object = "ЗдНастройки", Name = "Повторов", Type = "Число(3,0)",
+        }, CancellationToken.None);
+
+        Assert.True(result.Ok, result.Error);
+        Assert.True(result.Changed);
+        Assert.Equal("Attribute.Повторов", result.Element);
+        Assert.Equal("metadata/Catalogs/Справочник.ЗдНастройки.xml", result.File);
+        Assert.Contains("Повторов", File.ReadAllText(result.FullPath));
+
+        // Повторное добавление того же реквизита — не ошибка и не дубль.
+        var second = await edit.Handle(new MetadataEditParams
+        {
+            Manifest = p.ManifestPath, Action = "add-attribute",
+            Kind = "Catalog", Object = "ЗдНастройки", Name = "Повторов", Type = "Число(3,0)",
+        }, CancellationToken.None);
+        Assert.True(second.Ok, second.Error);
+        Assert.False(second.Changed);
+    }
+
+    [Fact]
+    public async Task Edit_Adds_TabularSection_With_Columns_And_Removes_Object()
+    {
+        using var p = new TempProject();
+        var add = new MetadataAddHandler(new ProjectLoader());
+        await add.Handle(new MetadataAddParams
+        {
+            Manifest = p.ManifestPath, Kind = "Catalog", Name = "ЗдНастройки",
+        }, CancellationToken.None);
+
+        var edit = new MetadataEditHandler(new ProjectLoader());
+        var section = await edit.Handle(new MetadataEditParams
+        {
+            Manifest = p.ManifestPath, Action = "add-tabular-section",
+            Kind = "Catalog", Object = "ЗдНастройки", Name = "Товары",
+            Attributes = new List<MetadataAttributeParams>
+            {
+                new() { Name = "Номенклатура", Type = "Строка(100)" },
+            },
+        }, CancellationToken.None);
+        Assert.True(section.Ok, section.Error);
+        Assert.Equal("TabularSection.Товары", section.Element);
+        Assert.Contains("Номенклатура", File.ReadAllText(section.FullPath));
+
+        var removed = await edit.Handle(new MetadataEditParams
+        {
+            Manifest = p.ManifestPath, Action = "remove",
+            Kind = "Catalog", Object = "ЗдНастройки",
+        }, CancellationToken.None);
+        Assert.True(removed.Ok, removed.Error);
+        Assert.Equal("Object", removed.Element);
+        Assert.False(File.Exists(removed.FullPath));
+    }
+
+    [Fact]
+    public async Task Edit_Unknown_Action_And_Missing_Object_Fail_With_Text()
+    {
+        using var p = new TempProject();
+        var edit = new MetadataEditHandler(new ProjectLoader());
+
+        var unknown = await edit.Handle(new MetadataEditParams
+        {
+            Manifest = p.ManifestPath, Action = "rename",
+            Kind = "Catalog", Object = "ЗдНастройки",
+        }, CancellationToken.None);
+        Assert.False(unknown.Ok);
+        Assert.Contains("неизвестное действие", unknown.Error!);
+
+        var missing = await edit.Handle(new MetadataEditParams
+        {
+            Manifest = p.ManifestPath, Action = "add-attribute",
+            Kind = "Catalog", Object = "ЗдНастройки", Name = "Повторов", Type = "Число(3,0)",
+        }, CancellationToken.None);
+        Assert.False(missing.Ok);
+        Assert.Contains("не найден", missing.Error!);
+    }
+
+    [Fact]
+    public async Task Edit_Constant_Add_Attribute_Fails_With_Text()
+    {
+        using var p = new TempProject();
+        var add = new MetadataAddHandler(new ProjectLoader());
+        await add.Handle(new MetadataAddParams
+        {
+            Manifest = p.ManifestPath, Kind = "Constant", Name = "ЗдАдресСервиса", Type = "Строка(200)",
+        }, CancellationToken.None);
+
+        var edit = new MetadataEditHandler(new ProjectLoader());
+        var result = await edit.Handle(new MetadataEditParams
+        {
+            Manifest = p.ManifestPath, Action = "add-attribute",
+            Kind = "Constant", Object = "ЗдАдресСервиса", Name = "X", Type = "Строка",
+        }, CancellationToken.None);
+
+        Assert.False(result.Ok);
+        Assert.Contains("нет реквизитов", result.Error!);
+    }
+
     // ───────────── контракт с расширением VS Code ─────────────
 
     /// <summary>
@@ -298,14 +434,19 @@ public class MetadataToolsTests
     {
         var extension = Path.Combine(RepoRoot(), "vscode-extension");
         var command = File.ReadAllText(Path.Combine(extension, "src", "metadataAdd.ts"));
+        var editCommand = File.ReadAllText(Path.Combine(extension, "src", "metadataEdit.ts"));
         var activation = File.ReadAllText(Path.Combine(extension, "src", "extension.ts"));
         var manifest = File.ReadAllText(Path.Combine(extension, "package.json"));
 
         Assert.Contains("'typedbsl/metadata/add'", command);
         Assert.Contains("'typedbsl/metadata/kinds'", command);
         Assert.Contains("'typedbsl.addMetadata'", command);
+        Assert.Contains("'typedbsl/metadata/edit'", editCommand);
+        Assert.Contains("'typedbsl.editMetadata'", editCommand);
         Assert.Contains("registerMetadataAdd(", activation);
+        Assert.Contains("registerMetadataEdit(", activation);
         Assert.Contains("\"typedbsl.addMetadata\"", manifest);
+        Assert.Contains("\"typedbsl.editMetadata\"", manifest);
     }
 
     /// <summary>

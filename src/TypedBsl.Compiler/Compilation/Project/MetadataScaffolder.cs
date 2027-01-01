@@ -14,6 +14,10 @@ public sealed record MetadataAttributeRequest(string Name, string? TypeText = nu
 /// <param name="Created"><c>false</c> — объект уже был, файл не изменён.</param>
 /// <param name="File">Путь XML объекта относительно каталога манифеста (POSIX-вид).</param>
 /// <param name="ManifestChanged">Манифест изменён (<c>provides.metadata</c> и/или <c>version</c>).</param>
+/// <param name="ValueType">
+/// Тип значения объекта-значения (<c>Constant</c>, <c>SessionParameter</c>);
+/// <c>null</c> — вид не объект-значение либо объект уже был.
+/// </param>
 public sealed record MetadataAddResult(
     string Kind,
     string Name,
@@ -23,7 +27,8 @@ public sealed record MetadataAddResult(
     string Contribution,
     bool ManifestChanged,
     IReadOnlyList<string> Attributes,
-    IReadOnlyList<string> EnumValues);
+    IReadOnlyList<string> EnumValues,
+    string? ValueType = null);
 
 /// <summary>Состав вклада метаданных проекта (результат <see cref="MetadataScaffolder.List"/>).</summary>
 /// <param name="DeclaredPath">Путь вклада из манифеста (<c>provides.metadata</c>); <c>null</c> — вклад не объявлен.</param>
@@ -51,7 +56,7 @@ public sealed record MetadataContributionView(
 ///   • манифест правит команда — автору не нужно помнить ни имя поля, ни
 ///     минимальную версию формата (<see cref="ProjectManifest.ProvidesVersion"/>).
 /// </summary>
-public static class MetadataScaffolder
+public static partial class MetadataScaffolder
 {
     /// <summary>Папка вклада по умолчанию — когда <c>provides.metadata</c> ещё не задан.</summary>
     public const string DefaultContributionPath = "metadata";
@@ -60,6 +65,11 @@ public static class MetadataScaffolder
     /// Добавляет объект метаданных в вклад проекта. Файл объекта не переписывает,
     /// если объект уже есть (тогда <see cref="MetadataAddResult.Created"/> = <c>false</c>).
     /// </summary>
+    /// <param name="valueType">
+    /// Тип значения для видов-объектов-значений (константа, параметр сеанса) —
+    /// в синтаксисе TypedBSL (<c>Строка(200)</c>). У них тип обязателен: без него
+    /// платформа не загрузит объект. Для остальных видов — ошибка (это не реквизит).
+    /// </param>
     /// <exception cref="InvalidOperationException">
     /// Ошибка для человека: манифест — не JSON, имя не идентификатор 1С, тип
     /// реквизита не распознан, реквизит объявлен дважды.
@@ -69,7 +79,8 @@ public static class MetadataScaffolder
         MetadataKind kind,
         string name,
         IReadOnlyList<MetadataAttributeRequest>? attributes = null,
-        IReadOnlyList<string>? enumValues = null)
+        IReadOnlyList<string>? enumValues = null,
+        string? valueType = null)
     {
         var fullPath = Path.GetFullPath(manifestPath);
         var manifestDir = Path.GetDirectoryName(fullPath)!;
@@ -103,11 +114,18 @@ public static class MetadataScaffolder
 
         ValidateName(name, "Имя объекта");
 
-        var uuid = MetadataUuid.Entity(package, kind.Kind, name);
-        var attributeSpecs = BuildAttributes(attributes, name, uuid);
-        var valueSpecs = BuildEnumValues(enumValues, name, uuid);
+        var valueEntries = BuildValueType(kind, valueType, attributes, enumValues);
 
-        var xml = MetadataXmlWriter.Write(new MetadataObjectSpec(kind.Kind, name, uuid, attributeSpecs, valueSpecs));
+        var uuid = MetadataUuid.Entity(package, kind.Kind, name);
+        var attributeSpecs = kind.HasValueType
+            ? Array.Empty<MetadataAttributeSpec>()
+            : BuildAttributes(attributes, name, uuid);
+        var valueSpecs = kind.HasValueType
+            ? Array.Empty<MetadataEnumValueSpec>()
+            : BuildEnumValues(enumValues, name, uuid);
+
+        var xml = MetadataXmlWriter.Write(new MetadataObjectSpec(
+            kind.Kind, name, uuid, attributeSpecs, valueSpecs, valueEntries));
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         File.WriteAllText(file, xml);
 
@@ -117,7 +135,8 @@ public static class MetadataScaffolder
         return new MetadataAddResult(
             kind.Kind, name, uuid, relativeFile, Created: true, contributionPath, manifestChanged,
             attributeSpecs.Select(a => a.Name).ToList(),
-            valueSpecs.Select(v => v.Name).ToList());
+            valueSpecs.Select(v => v.Name).ToList(),
+            kind.HasValueType ? valueType!.Trim() : null);
     }
 
     /// <summary>Путь вклада в POSIX-виде и с завершающим «/» — для путей в выводе.</summary>
@@ -273,6 +292,41 @@ public static class MetadataScaffolder
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Тип значения объекта-значения (константа, параметр сеанса). У этих видов нет
+    /// ни реквизитов, ни значений перечисления, зато тип обязателен: константа без
+    /// типа не загрузится платформой. <c>null</c> — вид не объект-значение.
+    /// </summary>
+    private static IReadOnlyList<MetadataTypeEntry>? BuildValueType(
+        MetadataKind kind, string? valueType,
+        IReadOnlyList<MetadataAttributeRequest>? attributes, IReadOnlyList<string>? enumValues)
+    {
+        if (!kind.HasValueType)
+        {
+            if (!string.IsNullOrWhiteSpace(valueType))
+                throw new InvalidOperationException(
+                    "Тип значения (--type) задаётся только у вида с типом значения " +
+                    $"({string.Join(", ", MetadataKind.All.Where(k => k.HasValueType).Select(k => k.Prefix))}), " +
+                    $"а не у вида {kind.Prefix} ({kind.Kind}): у него реквизиты — --attr \"Имя: Тип\".");
+            return null;
+        }
+
+        if (attributes is { Count: > 0 } || enumValues is { Count: > 0 })
+            throw new InvalidOperationException(
+                $"У вида {kind.Prefix} ({kind.Kind}) нет реквизитов и значений: у него одно значение — " +
+                "тип значения (--type \"Строка(200)\").");
+
+        if (string.IsNullOrWhiteSpace(valueType))
+            throw new InvalidOperationException(
+                $"Вид {kind.Prefix}: укажите тип значения — --type \"Строка(200)\" " +
+                "(без типа объект не загрузится платформой).");
+
+        if (!MetadataTypeText.TryParse(valueType, out var entries, out var error))
+            throw new InvalidOperationException($"Тип значения '{valueType}': {error}");
+
+        return entries;
     }
 
     private static IReadOnlyList<MetadataEnumValueSpec> BuildEnumValues(

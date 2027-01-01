@@ -85,6 +85,203 @@ public class MetadataCommandTests
         Assert.Contains("файл не изменён", stdout);
     }
 
+    // ───────────── правка существующего объекта ─────────────
+
+    [Fact]
+    public void AddAttribute_To_Existing_Object_Prints_Element()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+        env.Run("add", "catalog", "ЗдНастройки");
+
+        var (code, stdout, stderr) = env.Run(
+            "add", "attribute", "catalog.ЗдНастройки", "Повторов", "--type", "Число(3,0)");
+
+        Assert.Equal(MetadataCommand.ExitOk, code);
+        Assert.Equal("", stderr);
+        Assert.Contains("Добавлено: Attribute.Повторов у Catalog.ЗдНастройки", stdout);
+    }
+
+    [Fact]
+    public void AddAttribute_Repeated_Reports_Already_Exists()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+        env.Run("add", "catalog", "ЗдНастройки");
+        env.Run("add", "attribute", "catalog.ЗдНастройки", "Повторов", "--type", "Число(3,0)");
+
+        var (code, stdout, _) = env.Run(
+            "add", "attribute", "catalog.ЗдНастройки", "Повторов", "--type", "Число(3,0)");
+
+        Assert.Equal(MetadataCommand.ExitOk, code);
+        Assert.Contains("Уже есть: Attribute.Повторов", stdout);
+    }
+
+    [Fact]
+    public void AddTabularSection_And_TsAttribute_Build_Section_With_Columns()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+        env.Run("add", "catalog", "ЗдНастройки");
+
+        var (sectionCode, sectionOut, _) = env.Run(
+            "add", "tabular-section", "catalog.ЗдНастройки", "Товары",
+            "--attr", "Номенклатура: Строка(100)");
+        var (columnCode, columnOut, _) = env.Run(
+            "add", "ts-attribute", "catalog.ЗдНастройки", "Товары", "Количество", "--type", "Число(10,2)");
+
+        Assert.Equal(MetadataCommand.ExitOk, sectionCode);
+        Assert.Contains("Добавлено: TabularSection.Товары", sectionOut);
+        Assert.Equal(MetadataCommand.ExitOk, columnCode);
+        Assert.Contains("Добавлено: TabularSection.Товары.Количество", columnOut);
+    }
+
+    [Fact]
+    public void AddAttribute_Without_Object_Qualifier_Is_Usage_Error()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+
+        var (code, _, stderr) = env.Run("add", "attribute", "ЗдНастройки", "Повторов", "--type", "Число(3,0)");
+
+        Assert.Equal(MetadataCommand.ExitUsage, code);
+        Assert.Contains("catalog.ЗдНастройки", stderr);
+    }
+
+    [Fact]
+    public void AddAttribute_Without_Type_Is_Usage_Error()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+        env.Run("add", "catalog", "ЗдНастройки");
+
+        var (code, _, stderr) = env.Run("add", "attribute", "catalog.ЗдНастройки", "Повторов");
+
+        Assert.Equal(MetadataCommand.ExitUsage, code);
+        Assert.Contains("--type", stderr);
+    }
+
+    [Fact]
+    public void AddAttribute_For_Missing_Object_Is_Error_With_Hint()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+
+        var (code, _, stderr) = env.Run(
+            "add", "attribute", "catalog.ЗдНастройки", "Повторов", "--type", "Число(3,0)");
+
+        Assert.Equal(MetadataCommand.ExitError, code);
+        Assert.Contains("не найден", stderr);
+    }
+
+    [Fact]
+    public void Remove_Deletes_Object_And_Prints_Path()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+        env.Run("add", "catalog", "ЗдНастройки");
+
+        var (code, stdout, stderr) = env.Run("remove", "catalog", "ЗдНастройки");
+
+        Assert.Equal(MetadataCommand.ExitOk, code);
+        Assert.Equal("", stderr);
+        Assert.Contains("Удалён Catalog.ЗдНастройки → metadata/Catalogs/Справочник.ЗдНастройки.xml", stdout);
+        Assert.False(File.Exists(
+            Path.Combine(env.Project, "metadata", "Catalogs", "Справочник.ЗдНастройки.xml")));
+    }
+
+    [Fact]
+    public void Remove_Requires_Kind_And_Name()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+
+        var (code, _, stderr) = env.Run("remove", "catalog");
+
+        Assert.Equal(MetadataCommand.ExitUsage, code);
+        Assert.Contains("remove", stderr);
+    }
+
+    [Fact]
+    public void Add_Constant_Takes_Value_Type_And_Prints_It()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+
+        var (code, stdout, stderr) = env.Run(
+            "add", "constant", "ЗдАдресСервиса", "--type", "Строка(200)");
+
+        Assert.Equal(MetadataCommand.ExitOk, code);
+        Assert.Equal("", stderr);
+        Assert.Contains(
+            "Создан Constant.ЗдАдресСервиса → metadata/Constants/Константа.ЗдАдресСервиса.xml", stdout);
+        Assert.Contains("Тип значения: Строка(200)", stdout);
+    }
+
+    [Fact]
+    public void Add_Session_Parameter_Accepts_Kebab_Kind_Name()
+    {
+        // Виды в плане команд — kebab-case (`session-parameter`), как
+        // `information-register`; дефис в имени вида не значим.
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+
+        var (code, stdout, _) = env.Run(
+            "add", "session-parameter", "ЗдРежим", "--type", "Строка(50)");
+
+        Assert.Equal(MetadataCommand.ExitOk, code);
+        Assert.Contains("Создан SessionParameter.ЗдРежим", stdout);
+    }
+
+    [Fact]
+    public void Add_Http_Service_Needs_No_Type_And_No_Attributes()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+
+        var (code, stdout, _) = env.Run("add", "http-service", "ЗдAPI");
+
+        Assert.Equal(MetadataCommand.ExitOk, code);
+        Assert.Contains("Создан HTTPService.ЗдAPI", stdout);
+    }
+
+    [Fact]
+    public void Add_Constant_Without_Type_Is_Usage_Error()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+
+        var (code, _, stderr) = env.Run("add", "constant", "ЗдАдресСервиса");
+
+        Assert.Equal(MetadataCommand.ExitUsage, code);
+        Assert.Contains("--type", stderr);
+    }
+
+    [Fact]
+    public void Add_Type_For_Catalog_Is_Usage_Error()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+
+        var (code, _, stderr) = env.Run("add", "catalog", "ЗдНастройки", "--type", "Строка(200)");
+
+        Assert.Equal(MetadataCommand.ExitUsage, code);
+        Assert.Contains("--attr", stderr);
+    }
+
+    [Fact]
+    public void Add_Attribute_For_Constant_Is_Usage_Error()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+
+        var (code, _, stderr) = env.Run(
+            "add", "constant", "ЗдАдресСервиса", "--type", "Строка(200)", "--attr", "Адрес: Строка(200)");
+
+        Assert.Equal(MetadataCommand.ExitUsage, code);
+        Assert.Contains("нет реквизитов", stderr);
+    }
+
     [Fact]
     public void Add_Enum_With_Values_Prints_Values()
     {
@@ -203,6 +400,23 @@ public class MetadataCommandTests
         Assert.Contains("Реквизиты: АдресСервиса: Строка", stdout);
         // Файл объекта в выводе: видно, что править руками.
         Assert.Contains("metadata/Catalogs/Справочник.ЗдНастройки.xml", stdout);
+    }
+
+    [Fact]
+    public void List_Shows_Tabular_Sections_And_Value_Type()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+        env.Run("add", "catalog", "ЗдНастройки");
+        env.Run("add", "tabular-section", "catalog.ЗдНастройки", "Товары",
+            "--attr", "Номенклатура: Строка(100)");
+        env.Run("add", "constant", "ЗдАдресСервиса", "--type", "Строка(200)");
+
+        var (code, stdout, _) = env.Run("list");
+
+        Assert.Equal(MetadataCommand.ExitOk, code);
+        Assert.Contains("Табличная часть Товары: Номенклатура: Строка", stdout);
+        Assert.Contains("Тип значения: Строка", stdout);
     }
 
     [Fact]

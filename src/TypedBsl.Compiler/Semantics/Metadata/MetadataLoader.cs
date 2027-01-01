@@ -313,6 +313,15 @@ public static class MetadataLoader
         var name = root.Element(Md + "Properties")?.Element(Md + "Name")?.Value;
         if (string.IsNullOrEmpty(name)) return null;
 
+        // Константа и параметр сеанса: не реквизиты, а тип значения в Properties.
+        // Пустой <Type/> («Любое») — это не тип: в индексе остаётся null, иначе
+        // `metadata list` печатал бы «Неизвестно» вместо отсутствия типа.
+        var valueType = MetadataKind.ByKind(kind)?.HasValueType == true
+            ? MetadataTypeMapper.MapTypeElement(
+                root.Element(Md + "Properties")?.Element(Md + "Type"), index)
+            : null;
+        if (valueType is null or UnknownType) valueType = null;
+
         var attributes = new List<MetadataAttribute>();
         var dimensions = new List<MetadataAttribute>();
         var resources = new List<MetadataAttribute>();
@@ -351,7 +360,8 @@ public static class MetadataLoader
             tabularSections.Count > 0 ? tabularSections : null,
             dimensions.Count > 0 ? dimensions : null,
             resources.Count > 0 ? resources : null,
-            Uuid(root));
+            Uuid(root),
+            ValueType: valueType);
     }
 
     private static MetadataAttribute? ParseAttribute(XElement attr, MetadataIndex index)

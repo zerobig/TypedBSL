@@ -26,8 +26,14 @@ public static class PlatformTypeFactory
     // Корни-коллекции глобального контекста (Справочники, Обработки, ...) и префиксы
     // платформенных типов (СправочникСсылка, ОбработкаМенеджер, ...) выводятся из
     // единой таблицы видов метаданных — см. MetadataKind.All.
+    //
+    // Корень — это менеджер вида (`Справочники.X` → `СправочникМенеджер.X`), поэтому
+    // в набор попадают только виды с семейством «Менеджер»: у HTTP-сервиса и
+    // параметра сеанса такого семейства нет (в BSL нет `HTTPСервисы.X`), и
+    // придумывать им фиктивный менеджер нельзя.
     private static readonly HashSet<string> _managerRoots = new(
-        MetadataKind.All.Select(k => k.Root), StringComparer.OrdinalIgnoreCase);
+        MetadataKind.All.Where(k => k.HasManagerModule).Select(k => k.Root),
+        StringComparer.OrdinalIgnoreCase);
 
     private static readonly HashSet<string> _refTypePrefixes = new(
         MetadataKind.All.SelectMany(k => k.TypePrefixes), StringComparer.OrdinalIgnoreCase);
@@ -38,7 +44,8 @@ public static class PlatformTypeFactory
     public static bool IsManagerRoot(string name) => _managerRoots.Contains(name);
 
     /// <summary><c>Справочники</c> → <c>Справочник</c>, <c>Обработки</c> → <c>Обработка</c>.</summary>
-    public static string? ManagerRootCategory(string name) => MetadataKind.ByRoot(name)?.Prefix;
+    public static string? ManagerRootCategory(string name)
+        => MetadataKind.ByRoot(name) is { HasManagerModule: true } kind ? kind.Prefix : null;
 
     /// <summary><c>Справочники.X</c> → <c>PlatformType("СправочникМенеджер.X", methods)</c>.</summary>
     public static PlatformType? ResolveManager(string rootName, string entityName)

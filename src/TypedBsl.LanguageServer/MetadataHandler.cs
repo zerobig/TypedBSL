@@ -45,6 +45,12 @@ public sealed class MetadataKindDto
 
     /// <summary>У вида бывают табличные части (в мастер не входят — дописываются в XML).</summary>
     public bool TabularSections { get; set; }
+
+    /// <summary>
+    /// Вид — объект-значение (константа, параметр сеанса): спрашиваем тип значения,
+    /// а не реквизиты.
+    /// </summary>
+    public bool ValueType { get; set; }
 }
 
 /// <summary>
@@ -67,6 +73,7 @@ public sealed class MetadataKindsHandler
                 Folder = kind.Folder,
                 Enum = kind.Kind.Equals("Enum", StringComparison.OrdinalIgnoreCase),
                 TabularSections = kind.HasTabularSections,
+                ValueType = kind.HasValueType,
             });
         }
         return Task.FromResult(result);
@@ -94,6 +101,12 @@ public sealed class MetadataAddParams : IRequest<MetadataAddResponse>
 
     /// <summary>Значения перечисления (только для вида <c>Enum</c>).</summary>
     public List<string>? Values { get; set; }
+
+    /// <summary>
+    /// Тип значения (только для константы и параметра сеанса) в синтаксисе TypedBSL
+    /// (<c>Строка(200)</c>). У этих видов он обязателен.
+    /// </summary>
+    public string? Type { get; set; }
 }
 
 /// <summary>Реквизит объекта в параметрах <c>typedbsl/metadata/add</c>.</summary>
@@ -138,6 +151,9 @@ public sealed class MetadataAddResponse
     public List<string> Attributes { get; set; } = new();
 
     public List<string> Values { get; set; } = new();
+
+    /// <summary>Тип значения объекта-значения (константа, параметр сеанса).</summary>
+    public string? ValueType { get; set; }
 }
 
 /// <summary>
@@ -187,7 +203,9 @@ public sealed class MetadataAddHandler : IJsonRpcRequestHandler<MetadataAddParam
 
         try
         {
-            var added = MetadataScaffolder.Add(manifest, kind, request.Name, attributes, values);
+            var added = MetadataScaffolder.Add(
+                manifest, kind, request.Name, attributes, values,
+                string.IsNullOrWhiteSpace(request.Type) ? null : request.Type!.Trim());
             _loader.ReloadManifest(manifest);
 
             // added.File уже включает путь вклада («metadata/Catalogs/…») —
@@ -206,6 +224,7 @@ public sealed class MetadataAddHandler : IJsonRpcRequestHandler<MetadataAddParam
                 Contribution = added.Contribution,
                 Attributes = added.Attributes.ToList(),
                 Values = added.EnumValues.ToList(),
+                ValueType = added.ValueType,
             });
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException
@@ -215,5 +234,151 @@ public sealed class MetadataAddHandler : IJsonRpcRequestHandler<MetadataAddParam
         }
 
         static MetadataAddResponse Fail(string error) => new() { Ok = false, Error = error };
+    }
+}
+
+// ───────────── typedbsl/metadata/edit ─────────────
+
+/// <summary>
+/// Параметры <c>typedbsl/metadata/edit</c>: правка уже существующего объекта
+/// вклада — реквизит, табличная часть, реквизит ТЧ, удаление объекта.
+/// </summary>
+[Method("typedbsl/metadata/edit")]
+public sealed class MetadataEditParams : IRequest<MetadataEditResponse>
+{
+    /// <summary>Абсолютный путь к <c>typedbsl.json</c> проекта.</summary>
+    public string Manifest { get; set; } = "";
+
+    /// <summary>
+    /// Действие: <c>add-attribute</c>, <c>add-tabular-section</c>,
+    /// <c>add-ts-attribute</c>, <c>remove</c>.
+    /// </summary>
+    public string Action { get; set; } = "";
+
+    /// <summary>Вид: XML-тег (<c>Catalog</c>) либо русское имя (<c>Справочник</c>).</summary>
+    public string Kind { get; set; } = "";
+
+    /// <summary>Имя существующего объекта вклада.</summary>
+    public string Object { get; set; } = "";
+
+    /// <summary>
+    /// Имя реквизита (<c>add-attribute</c>/<c>add-ts-attribute</c>) либо
+    /// табличной части (<c>add-tabular-section</c>).
+    /// </summary>
+    public string? Name { get; set; }
+
+    /// <summary>Тип реквизита в синтаксисе TypedBSL (<c>Строка(200)</c>).</summary>
+    public string? Type { get; set; }
+
+    /// <summary>Табличная часть для <c>add-ts-attribute</c>.</summary>
+    public string? TabularSection { get; set; }
+
+    /// <summary>Колонки новой табличной части (<c>add-tabular-section</c>).</summary>
+    public List<MetadataAttributeParams>? Attributes { get; set; }
+}
+
+/// <summary>Ответ <c>typedbsl/metadata/edit</c>: итог либо причина отказа.</summary>
+public sealed class MetadataEditResponse
+{
+    public bool Ok { get; set; }
+
+    /// <summary>Причина отказа для человека (<c>Ok = false</c>) — текст как у CLI.</summary>
+    public string? Error { get; set; }
+
+    public string Kind { get; set; } = "";
+
+    public string Object { get; set; } = "";
+
+    /// <summary>Что изменено: <c>Attribute.X</c>, <c>TabularSection.X</c>, <c>Object</c>.</summary>
+    public string Element { get; set; } = "";
+
+    /// <summary>Путь XML относительно каталога манифеста (<c>metadata/…</c>).</summary>
+    public string File { get; set; } = "";
+
+    /// <summary>Абсолютный путь XML — его открывает редактор.</summary>
+    public string FullPath { get; set; } = "";
+
+    /// <summary><c>false</c> — такой реквизит/ТЧ уже был, файл не изменён.</summary>
+    public bool Changed { get; set; }
+}
+
+/// <summary>
+/// <c>typedbsl/metadata/edit</c>: <see cref="MetadataScaffolder.AddAttribute"/>,
+/// <see cref="MetadataScaffolder.AddTabularSection"/>,
+/// <see cref="MetadataScaffolder.AddTabularSectionAttribute"/> и
+/// <see cref="MetadataScaffolder.Remove"/> по манифесту проекта — то же, что
+/// <c>typedbsl metadata add attribute|tabular-section|ts-attribute</c> и
+/// <c>typedbsl metadata remove</c>.
+/// </summary>
+public sealed class MetadataEditHandler : IJsonRpcRequestHandler<MetadataEditParams, MetadataEditResponse>
+{
+    private readonly ProjectLoader _loader;
+
+    public MetadataEditHandler(ProjectLoader loader) => _loader = loader;
+
+    public Task<MetadataEditResponse> Handle(
+        MetadataEditParams request, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(request.Manifest))
+            return Task.FromResult(Fail("Не указан манифест проекта (typedbsl.json)."));
+
+        var kind = MetadataKind.ByConfigPathSegment(request.Kind);
+        if (kind is null)
+            return Task.FromResult(Fail(
+                $"неизвестный вид '{request.Kind}'. Виды: " +
+                $"{string.Join(", ", MetadataKind.All.Select(k => k.Kind))}."));
+
+        var manifest = Path.GetFullPath(request.Manifest);
+        var entityName = (request.Object ?? string.Empty).Trim();
+        var name = (request.Name ?? string.Empty).Trim();
+        var type = string.IsNullOrWhiteSpace(request.Type) ? null : request.Type!.Trim();
+
+        try
+        {
+            var edited = request.Action.Trim().ToLowerInvariant() switch
+            {
+                "add-attribute" => MetadataScaffolder.AddAttribute(
+                    manifest, kind, entityName, new MetadataAttributeRequest(name, type)),
+
+                "add-tabular-section" => MetadataScaffolder.AddTabularSection(
+                    manifest, kind, entityName, name,
+                    (request.Attributes ?? new List<MetadataAttributeParams>())
+                        .Select(a => new MetadataAttributeRequest(
+                            (a.Name ?? string.Empty).Trim(),
+                            string.IsNullOrWhiteSpace(a.Type) ? null : a.Type!.Trim()))
+                        .ToList()),
+
+                "add-ts-attribute" => MetadataScaffolder.AddTabularSectionAttribute(
+                    manifest, kind, entityName, (request.TabularSection ?? string.Empty).Trim(),
+                    new MetadataAttributeRequest(name, type)),
+
+                "remove" => MetadataScaffolder.Remove(manifest, kind, entityName),
+
+                _ => throw new InvalidOperationException(
+                    $"неизвестное действие '{request.Action}'. Действия: " +
+                    "add-attribute, add-tabular-section, add-ts-attribute, remove."),
+            };
+
+            _loader.ReloadManifest(manifest);
+
+            var manifestDir = Path.GetDirectoryName(manifest)!;
+            return Task.FromResult(new MetadataEditResponse
+            {
+                Ok = true,
+                Kind = edited.Kind,
+                Object = edited.Name,
+                Element = edited.Element,
+                File = edited.File,
+                FullPath = Path.GetFullPath(Path.Combine(manifestDir, edited.File)),
+                Changed = edited.Changed,
+            });
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException
+            or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            return Task.FromResult(Fail(ex.Message));
+        }
+
+        static MetadataEditResponse Fail(string error) => new() { Ok = false, Error = error };
     }
 }

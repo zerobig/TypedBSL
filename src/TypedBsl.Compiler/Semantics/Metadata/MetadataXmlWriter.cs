@@ -74,7 +74,7 @@ public static class MetadataXmlWriter
 
         var properties = new XElement(Md + "Properties", new XElement(Md + "Name", spec.Name));
         if (isValueObject)
-            properties.Add(WriteType(spec.ValueTypes ?? Array.Empty<MetadataTypeEntry>()));
+            properties.Add(TypeElement(spec.ValueTypes ?? Array.Empty<MetadataTypeEntry>()));
 
         var obj = new XElement(Md + spec.Kind,
             new XAttribute("uuid", spec.Uuid),
@@ -114,15 +114,19 @@ public static class MetadataXmlWriter
             new XAttribute("uuid", spec.Uuid),
             new XElement(Md + "Properties",
                 new XElement(Md + "Name", spec.Name),
-                WriteType(spec.Types)));
+                TypeElement(spec.Types)));
 
     /// <summary>
     /// <c>Properties/Type</c>: по <c>&lt;v8:Type&gt;</c> на часть типа (несколько
     /// частей — union), квалификаторы — в элементах <c>v8:StringQualifiers</c> /
     /// <c>v8:NumberQualifiers</c>. Частей нет — пустой <c>&lt;Type/&gt;</c>
     /// («Любое», как его понимает <see cref="MetadataTypeMapper"/>).
+    ///
+    /// Публичный: тем же элементом правка существующего объекта меняет тип
+    /// реквизита (<see cref="Compilation.Project.MetadataScaffolder.SetAttributeType"/>),
+    /// поэтому «созданный с нуля» и «перетипизированный» XML не отличаются.
     /// </summary>
-    private static XElement WriteType(IReadOnlyList<MetadataTypeEntry> types)
+    public static XElement TypeElement(IReadOnlyList<MetadataTypeEntry> types)
     {
         var type = new XElement(Md + "Type");
         foreach (var entry in types)

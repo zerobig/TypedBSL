@@ -251,7 +251,10 @@ public sealed class MetadataEditParams : IRequest<MetadataEditResponse>
 
     /// <summary>
     /// Действие: <c>add-attribute</c>, <c>add-tabular-section</c>,
-    /// <c>add-ts-attribute</c>, <c>remove</c>.
+    /// <c>add-ts-attribute</c>, <c>set-attribute-type</c>,
+    /// <c>set-ts-attribute-type</c>, <c>set-value-type</c>,
+    /// <c>remove-attribute</c>, <c>remove-tabular-section</c>,
+    /// <c>remove-ts-attribute</c>, <c>remove</c> (объект целиком).
     /// </summary>
     public string Action { get; set; } = "";
 
@@ -289,7 +292,7 @@ public sealed class MetadataEditResponse
 
     public string Object { get; set; } = "";
 
-    /// <summary>Что изменено: <c>Attribute.X</c>, <c>TabularSection.X</c>, <c>Object</c>.</summary>
+    /// <summary>Что изменено: <c>Attribute.X</c>, <c>TabularSection.X</c>, <c>ValueType</c>, <c>Object</c>.</summary>
     public string Element { get; set; } = "";
 
     /// <summary>Путь XML относительно каталога манифеста (<c>metadata/…</c>).</summary>
@@ -298,17 +301,23 @@ public sealed class MetadataEditResponse
     /// <summary>Абсолютный путь XML — его открывает редактор.</summary>
     public string FullPath { get; set; } = "";
 
-    /// <summary><c>false</c> — такой реквизит/ТЧ уже был, файл не изменён.</summary>
+    /// <summary><c>false</c> — файл не изменён: элемент уже был либо тип уже такой.</summary>
     public bool Changed { get; set; }
 }
 
 /// <summary>
-/// <c>typedbsl/metadata/edit</c>: <see cref="MetadataScaffolder.AddAttribute"/>,
+/// <c>typedbsl/metadata/edit</c>: правка состава объекта вклада —
+/// <see cref="MetadataScaffolder.AddAttribute"/>,
 /// <see cref="MetadataScaffolder.AddTabularSection"/>,
-/// <see cref="MetadataScaffolder.AddTabularSectionAttribute"/> и
+/// <see cref="MetadataScaffolder.AddTabularSectionAttribute"/>,
+/// <see cref="MetadataScaffolder.SetAttributeType"/>,
+/// <see cref="MetadataScaffolder.SetTabularSectionAttributeType"/>,
+/// <see cref="MetadataScaffolder.SetValueType"/>,
+/// <see cref="MetadataScaffolder.RemoveAttribute"/>,
+/// <see cref="MetadataScaffolder.RemoveTabularSection"/>,
+/// <see cref="MetadataScaffolder.RemoveTabularSectionAttribute"/> и
 /// <see cref="MetadataScaffolder.Remove"/> по манифесту проекта — то же, что
-/// <c>typedbsl metadata add attribute|tabular-section|ts-attribute</c> и
-/// <c>typedbsl metadata remove</c>.
+/// <c>typedbsl metadata add|set-type|remove …</c>.
 /// </summary>
 public sealed class MetadataEditHandler : IJsonRpcRequestHandler<MetadataEditParams, MetadataEditResponse>
 {
@@ -352,11 +361,32 @@ public sealed class MetadataEditHandler : IJsonRpcRequestHandler<MetadataEditPar
                     manifest, kind, entityName, (request.TabularSection ?? string.Empty).Trim(),
                     new MetadataAttributeRequest(name, type)),
 
+                "set-attribute-type" => MetadataScaffolder.SetAttributeType(
+                    manifest, kind, entityName, name, type),
+
+                "set-ts-attribute-type" => MetadataScaffolder.SetTabularSectionAttributeType(
+                    manifest, kind, entityName, (request.TabularSection ?? string.Empty).Trim(),
+                    name, type),
+
+                "set-value-type" => MetadataScaffolder.SetValueType(
+                    manifest, kind, entityName, type),
+
+                "remove-attribute" => MetadataScaffolder.RemoveAttribute(
+                    manifest, kind, entityName, name),
+
+                "remove-tabular-section" => MetadataScaffolder.RemoveTabularSection(
+                    manifest, kind, entityName, name),
+
+                "remove-ts-attribute" => MetadataScaffolder.RemoveTabularSectionAttribute(
+                    manifest, kind, entityName, (request.TabularSection ?? string.Empty).Trim(), name),
+
                 "remove" => MetadataScaffolder.Remove(manifest, kind, entityName),
 
                 _ => throw new InvalidOperationException(
                     $"неизвестное действие '{request.Action}'. Действия: " +
-                    "add-attribute, add-tabular-section, add-ts-attribute, remove."),
+                    "add-attribute, add-tabular-section, add-ts-attribute, " +
+                    "set-attribute-type, set-ts-attribute-type, set-value-type, " +
+                    "remove-attribute, remove-tabular-section, remove-ts-attribute, remove."),
             };
 
             _loader.ReloadManifest(manifest);

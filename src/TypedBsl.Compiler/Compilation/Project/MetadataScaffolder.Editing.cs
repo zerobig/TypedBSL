@@ -3,31 +3,53 @@ using TypedBsl.Compiler.Semantics.Metadata;
 
 namespace TypedBsl.Compiler.Compilation.Project;
 
+/// <summary>Что сделала правка вклада — по этому CLI и мастер выбирают текст итога.</summary>
+public enum MetadataEditOperation
+{
+    /// <summary>Элемент состава добавлен (или уже был — см. <see cref="MetadataEditResult.Changed"/>).</summary>
+    Added,
+
+    /// <summary>Элемент состава удалён.</summary>
+    Removed,
+
+    /// <summary>Тип реквизита или тип значения заменён (или уже такой).</summary>
+    TypeChanged,
+}
+
 /// <summary>Результат правки существующего объекта вклада (PKG-7h).</summary>
 /// <param name="File">Путь XML объекта относительно каталога манифеста (POSIX-вид).</param>
 /// <param name="Element">
 /// Что изменено: <c>Attribute.АдресСервиса</c>, <c>TabularSection.Товары</c>,
-/// <c>TabularSection.Товары.Количество</c>, <c>Object</c> (удаление целиком).
+/// <c>TabularSection.Товары.Количество</c>, <c>ValueType</c> (тип значения
+/// константы/параметра сеанса), <c>Object</c> (удаление объекта целиком).
 /// </param>
-/// <param name="Changed"><c>false</c> — такой реквизит/ТЧ уже был, файл не изменён.</param>
+/// <param name="Changed">
+/// <c>false</c> — файл не изменён: такой реквизит/ТЧ уже был либо тип уже такой.
+/// </param>
 public sealed record MetadataEditResult(
     string Kind,
     string Name,
     string File,
     string Element,
-    bool Changed);
+    bool Changed,
+    MetadataEditOperation Operation = MetadataEditOperation.Added);
 
 /// <summary>
 /// Правка уже существующего объекта вклада (PKG-7h): дописать реквизит, табличную
-/// часть, реквизит табличной части, удалить объект. Продолжение
-/// <see cref="MetadataScaffolder.Add"/>: сначала объект создаётся, потом
-/// обрастает составом — без Конфигуратора и без переписывания файла целиком.
+/// часть, реквизит табличной части, удалить их (<c>Remove*</c>), сменить тип
+/// реквизита или тип значения (<c>Set*Type</c>), удалить объект целиком.
+/// Продолжение <see cref="MetadataScaffolder.Add"/>: сначала объект создаётся,
+/// потом обрастает составом — без Конфигуратора и без переписывания файла целиком.
 ///
 /// Файл читается как <see cref="XDocument"/> и меняется точечно: свойства, формы,
 /// права и всё, что автор дописал руками, остаётся на месте (в отличие от
 /// перезаписи по <see cref="MetadataObjectSpec"/>). Повторное добавление того же
 /// реквизита — не ошибка и не дубль: <see cref="MetadataEditResult.Changed"/> =
-/// <c>false</c>, файл не тронут.
+/// <c>false</c>, файл не тронут; смена типа на уже действующий — тоже.
+///
+/// Чего правка не делает: не переименовывает реквизиты и не удаляет значения
+/// перечисления — имя реквизита может быть завязано на формы и роли (это работа
+/// Конфигуратора), а значения перечисления правятся вручную.
 /// </summary>
 public static partial class MetadataScaffolder
 {
@@ -38,12 +60,7 @@ public static partial class MetadataScaffolder
         string manifestPath, MetadataKind kind, string entityName, MetadataAttributeRequest attribute)
     {
         ValidateName(attribute.Name, $"Имя реквизита {entityName}");
-        if (kind.HasValueType)
-            throw new InvalidOperationException(
-                $"У вида {kind.Prefix} ({kind.Kind}) нет реквизитов: у него одно значение — тип значения.");
-        if (kind.Kind.Equals("Enum", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException(
-                "У перечисления не бывает реквизитов — его состав это значения (add enum <Имя> --value …).");
+        EnsureCanHaveAttributes(kind);
 
         var target = OpenExisting(manifestPath, kind, entityName);
         var childObjects = EnsureChildObjects(target.Object);
@@ -69,9 +86,7 @@ public static partial class MetadataScaffolder
         IReadOnlyList<MetadataAttributeRequest>? columns = null)
     {
         ValidateName(sectionName, $"Имя табличной части {entityName}");
-        if (!kind.HasTabularSections)
-            throw new InvalidOperationException(
-                $"У вида {kind.Prefix} ({kind.Kind}) табличных частей не бывает.");
+        EnsureCanHaveTabularSections(kind);
 
         var target = OpenExisting(manifestPath, kind, entityName);
         var childObjects = EnsureChildObjects(target.Object);
@@ -108,20 +123,12 @@ public static partial class MetadataScaffolder
         MetadataAttributeRequest attribute)
     {
         ValidateName(attribute.Name, $"Имя реквизита табличной части {sectionName}");
-        if (!kind.HasTabularSections)
-            throw new InvalidOperationException(
-                $"У вида {kind.Prefix} ({kind.Kind}) табличных частей не бывает.");
+        EnsureCanHaveTabularSections(kind);
 
         var target = OpenExisting(manifestPath, kind, entityName);
-        var childObjects = EnsureChildObjects(target.Object);
         var element = $"TabularSection.{sectionName}.{attribute.Name}";
 
-        var section = FindChild(childObjects, "TabularSection", sectionName)
-            ?? throw new InvalidOperationException(
-                $"У объекта {kind.Prefix}.{entityName} нет табличной части '{sectionName}'. " +
-                "Сначала создайте её: typedbsl metadata add tabular-section " +
-                $"{kind.Kind.ToLowerInvariant()}.{entityName} {sectionName}");
-
+        var section = FindSection(target, kind, entityName, sectionName);
         var sectionChildren = EnsureChildObjects(section);
         if (FindChild(sectionChildren, "Attribute", attribute.Name) is not null)
             return new MetadataEditResult(kind.Kind, entityName, target.RelativeFile, element, Changed: false);
@@ -157,8 +164,188 @@ public static partial class MetadataScaffolder
 
         return new MetadataEditResult(
             kind.Kind, entityName, $"{ContributionPrefix(contributionPath)}{existing.File}",
-            "Object", Changed: true);
+            "Object", Changed: true, MetadataEditOperation.Removed);
     }
+
+    // ───────────── удаление из состава ─────────────
+
+    /// <summary>
+    /// Удаляет реквизит объекта. Реквизита нет — ошибка для человека со списком
+    /// того, что в объекте есть (опечатка в имени не должна выглядеть успехом).
+    /// </summary>
+    public static MetadataEditResult RemoveAttribute(
+        string manifestPath, MetadataKind kind, string entityName, string attributeName)
+    {
+        EnsureCanHaveAttributes(kind);
+        var target = OpenExisting(manifestPath, kind, entityName);
+        var childObjects = EnsureChildObjects(target.Object);
+        var element = $"Attribute.{attributeName}";
+
+        var attribute = FindChild(childObjects, "Attribute", attributeName)
+            ?? throw NotFound(kind, entityName, "реквизита", attributeName, ListNames(childObjects, "Attribute"));
+        attribute.Remove();
+        PruneChildObjects(target.Object, childObjects);
+        target.Document.Save(target.FullPath);
+
+        return new MetadataEditResult(
+            kind.Kind, entityName, target.RelativeFile, element, Changed: true,
+            MetadataEditOperation.Removed);
+    }
+
+    /// <summary>Удаляет табличную часть вместе с её реквизитами.</summary>
+    public static MetadataEditResult RemoveTabularSection(
+        string manifestPath, MetadataKind kind, string entityName, string sectionName)
+    {
+        EnsureCanHaveTabularSections(kind);
+        var target = OpenExisting(manifestPath, kind, entityName);
+        var childObjects = EnsureChildObjects(target.Object);
+        var element = $"TabularSection.{sectionName}";
+
+        var section = FindChild(childObjects, "TabularSection", sectionName)
+            ?? throw NotFound(kind, entityName, "табличной части", sectionName,
+                ListNames(childObjects, "TabularSection"));
+        section.Remove();
+        PruneChildObjects(target.Object, childObjects);
+        target.Document.Save(target.FullPath);
+
+        return new MetadataEditResult(
+            kind.Kind, entityName, target.RelativeFile, element, Changed: true,
+            MetadataEditOperation.Removed);
+    }
+
+    /// <summary>Удаляет реквизит табличной части (сама ТЧ остаётся).</summary>
+    public static MetadataEditResult RemoveTabularSectionAttribute(
+        string manifestPath, MetadataKind kind, string entityName, string sectionName,
+        string attributeName)
+    {
+        EnsureCanHaveTabularSections(kind);
+        var target = OpenExisting(manifestPath, kind, entityName);
+        var section = FindSection(target, kind, entityName, sectionName);
+        var sectionChildren = EnsureChildObjects(section);
+        var element = $"TabularSection.{sectionName}.{attributeName}";
+
+        var column = FindChild(sectionChildren, "Attribute", attributeName)
+            ?? throw NotFound(kind, entityName, $"реквизита табличной части {sectionName}",
+                attributeName, ListNames(sectionChildren, "Attribute"));
+        column.Remove();
+        PruneChildObjects(section, sectionChildren);
+        target.Document.Save(target.FullPath);
+
+        return new MetadataEditResult(
+            kind.Kind, entityName, target.RelativeFile, element, Changed: true,
+            MetadataEditOperation.Removed);
+    }
+
+    // ───────────── смена типа ─────────────
+
+    /// <summary>
+    /// Меняет тип реквизита объекта. Меняется только <c>Properties/Type</c>:
+    /// <c>uuid</c>, рукописные свойства и формы остаются. Тип уже такой — файл не
+    /// тронут (<see cref="MetadataEditResult.Changed"/> = <c>false</c>).
+    /// </summary>
+    public static MetadataEditResult SetAttributeType(
+        string manifestPath, MetadataKind kind, string entityName, string attributeName, string? typeText)
+    {
+        EnsureCanHaveAttributes(kind);
+        var target = OpenExisting(manifestPath, kind, entityName);
+        var childObjects = EnsureChildObjects(target.Object);
+        var element = $"Attribute.{attributeName}";
+
+        var attribute = FindChild(childObjects, "Attribute", attributeName)
+            ?? throw NotFound(kind, entityName, "реквизита", attributeName, ListNames(childObjects, "Attribute"));
+        var changed = SetTypeElement(PropertiesOf(attribute, element),
+            ParseTypes(typeText, $"Тип реквизита '{attributeName}'"));
+        if (changed) target.Document.Save(target.FullPath);
+
+        return new MetadataEditResult(
+            kind.Kind, entityName, target.RelativeFile, element, changed,
+            MetadataEditOperation.TypeChanged);
+    }
+
+    /// <summary>Меняет тип реквизита табличной части (сама ТЧ не меняется).</summary>
+    public static MetadataEditResult SetTabularSectionAttributeType(
+        string manifestPath, MetadataKind kind, string entityName, string sectionName,
+        string attributeName, string? typeText)
+    {
+        EnsureCanHaveTabularSections(kind);
+        var target = OpenExisting(manifestPath, kind, entityName);
+        var section = FindSection(target, kind, entityName, sectionName);
+        var sectionChildren = EnsureChildObjects(section);
+        var element = $"TabularSection.{sectionName}.{attributeName}";
+
+        var column = FindChild(sectionChildren, "Attribute", attributeName)
+            ?? throw NotFound(kind, entityName, $"реквизита табличной части {sectionName}",
+                attributeName, ListNames(sectionChildren, "Attribute"));
+        var changed = SetTypeElement(PropertiesOf(column, element),
+            ParseTypes(typeText, $"Тип реквизита '{attributeName}'"));
+        if (changed) target.Document.Save(target.FullPath);
+
+        return new MetadataEditResult(
+            kind.Kind, entityName, target.RelativeFile, element, changed,
+            MetadataEditOperation.TypeChanged);
+    }
+
+    /// <summary>
+    /// Меняет тип значения константы или параметра сеанса
+    /// (<c>Properties/Type</c> самого объекта). Единственный способ поправить
+    /// константу, созданную с неверным <c>--type</c>.
+    /// </summary>
+    public static MetadataEditResult SetValueType(
+        string manifestPath, MetadataKind kind, string entityName, string? typeText)
+    {
+        if (!kind.HasValueType)
+            throw new InvalidOperationException(
+                $"У вида {kind.Prefix} ({kind.Kind}) нет типа значения: тип меняется у реквизита — " +
+                $"typedbsl metadata set-type {kind.Kind.ToLowerInvariant()}.{entityName} <Реквизит> --type \"…\".");
+
+        var target = OpenExisting(manifestPath, kind, entityName);
+        var properties = target.Object.Element(Md + "Properties")
+            ?? throw new InvalidOperationException(
+                $"У {kind.Kind}.{entityName} в файле нет Properties — файл не нашего формата.");
+
+        var changed = SetTypeElement(properties, ParseTypes(typeText, $"Тип значения '{entityName}'"));
+        if (changed) target.Document.Save(target.FullPath);
+
+        return new MetadataEditResult(
+            kind.Kind, entityName, target.RelativeFile, "ValueType", changed,
+            MetadataEditOperation.TypeChanged);
+    }
+
+    /// <summary>
+    /// Приводит <c>Properties/Type</c> к данному типу. <c>true</c> — элемент
+    /// изменён (или дописан). Сравнение — по сгенерированному дереву
+    /// (<see cref="System.Xml.Linq.XNode.DeepEquals"/>): повторный
+    /// <c>set-type</c> с тем же типом файл не трогает.
+    /// </summary>
+    private static bool SetTypeElement(XElement properties, IReadOnlyList<MetadataTypeEntry> types)
+    {
+        var generated = MetadataXmlWriter.TypeElement(types);
+        var existing = properties.Element(Md + "Type");
+
+        if (existing is not null)
+        {
+            if (System.Xml.Linq.XNode.DeepEquals(existing, generated)) return false;
+            existing.ReplaceWith(generated);
+            return true;
+        }
+
+        // <Type> не было (рукописный XML) — ставим сразу после <Name>, как у писателя.
+        var name = properties.Element(Md + "Name");
+        if (name is not null) name.AddAfterSelf(generated);
+        else properties.AddFirst(generated);
+        return true;
+    }
+
+    private static IReadOnlyList<MetadataTypeEntry> ParseTypes(string? typeText, string what)
+    {
+        if (!MetadataTypeText.TryParse(typeText, out var types, out var error))
+            throw new InvalidOperationException($"{what}: {error}");
+        return types;
+    }
+
+    private static XElement PropertiesOf(XElement owner, string element)
+        => owner.Element(Md + "Properties")
+           ?? throw new InvalidOperationException($"У {element} в файле нет Properties — файл не нашего формата.");
 
     // ───────────── общее для правок ─────────────
 
@@ -226,4 +413,65 @@ public static partial class MetadataScaffolder
         => childObjects.Elements(Md + tag).FirstOrDefault(e => string.Equals(
             e.Element(Md + "Properties")?.Element(Md + "Name")?.Value, name,
             StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Табличная часть объекта. Её нет — ошибка с готовой командой: автор чаще
+    /// забывает создать ТЧ, чем ошибается в её имени.
+    /// </summary>
+    private static XElement FindSection(
+        ObjectFile target, MetadataKind kind, string entityName, string sectionName)
+    {
+        var childObjects = EnsureChildObjects(target.Object);
+        return FindChild(childObjects, "TabularSection", sectionName)
+            ?? throw new InvalidOperationException(
+                $"У объекта {kind.Prefix}.{entityName} нет табличной части '{sectionName}'. " +
+                "Сначала создайте её: typedbsl metadata add tabular-section " +
+                $"{kind.Kind.ToLowerInvariant()}.{entityName} {sectionName}");
+    }
+
+    /// <summary>Имена детей вида <paramref name="tag"/> — для подсказки «есть: …».</summary>
+    private static IReadOnlyList<string> ListNames(XElement childObjects, string tag)
+        => childObjects.Elements(Md + tag)
+            .Select(e => e.Element(Md + "Properties")?.Element(Md + "Name")?.Value)
+            .Where(n => !string.IsNullOrEmpty(n))
+            .Select(n => n!)
+            .ToList();
+
+    /// <summary>
+    /// «Не найден» с перечислением того, что есть: опечатка в имени реквизита
+    /// должна показывать, из чего выбирать.
+    /// </summary>
+    private static InvalidOperationException NotFound(
+        MetadataKind kind, string entityName, string what, string name, IReadOnlyList<string> available)
+        => new($"У объекта {kind.Prefix}.{entityName} нет {what} '{name}'." +
+               (available.Count == 0 ? " Состав пуст." : $" Есть: {string.Join(", ", available)}."));
+
+    /// <summary>
+    /// Опустевший <c>ChildObjects</c> убираем: писатель (<see cref="MetadataXmlWriter"/>)
+    /// пустой элемент не пишет, и файл после удаления последнего реквизита должен
+    /// выглядеть так же, как созданный с нуля.
+    /// </summary>
+    private static void PruneChildObjects(XElement owner, XElement childObjects)
+    {
+        if (!childObjects.HasElements) childObjects.Remove();
+    }
+
+    /// <summary>Реквизиты есть не у всех видов: у константы/параметра сеанса — тип значения, у перечисления — значения.</summary>
+    private static void EnsureCanHaveAttributes(MetadataKind kind)
+    {
+        if (kind.HasValueType)
+            throw new InvalidOperationException(
+                $"У вида {kind.Prefix} ({kind.Kind}) нет реквизитов: у него одно значение — тип значения " +
+                $"(typedbsl metadata set-type {kind.Kind.ToLowerInvariant()}.<Объект> --type \"…\").");
+        if (kind.Kind.Equals("Enum", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                "У перечисления не бывает реквизитов — его состав это значения.");
+    }
+
+    private static void EnsureCanHaveTabularSections(MetadataKind kind)
+    {
+        if (!kind.HasTabularSections)
+            throw new InvalidOperationException(
+                $"У вида {kind.Prefix} ({kind.Kind}) табличных частей не бывает.");
+    }
 }

@@ -222,18 +222,25 @@ function manifestFromArg(arg?: unknown): string | undefined {
     return undefined;
 }
 
-/// Вид объекта: список — у сервера (`typedbsl/metadata/kinds`), чтобы таблица
-/// видов не дублировалась в TypeScript.
-async function pickKind(client: LanguageClient): Promise<MetadataKindDto | undefined> {
-    let kinds: MetadataKindDto[];
+/// Виды объектов метаданных (`typedbsl/metadata/kinds`). `undefined` — запрос не
+/// удался (сообщение уже показано). Экспорт нужен мастеру правки
+/// (`metadataEdit.ts`): по виду объекта он решает, какие действия предлагать.
+export async function loadKinds(client: LanguageClient): Promise<MetadataKindDto[] | undefined> {
     try {
         const result = await client.sendRequest<MetadataKindsResult>('typedbsl/metadata/kinds', {});
-        kinds = result.kinds ?? [];
+        return result.kinds ?? [];
     } catch (error) {
         vscode.window.showErrorMessage(
             `TypedBSL: не удалось получить виды метаданных: ${error instanceof Error ? error.message : String(error)}`);
         return undefined;
     }
+}
+
+/// Вид объекта: список — у сервера (`typedbsl/metadata/kinds`), чтобы таблица
+/// видов не дублировалась в TypeScript.
+async function pickKind(client: LanguageClient): Promise<MetadataKindDto | undefined> {
+    const kinds = await loadKinds(client);
+    if (!kinds) return undefined;
     if (kinds.length === 0) {
         vscode.window.showWarningMessage('TypedBSL: сервер не вернул ни одного вида метаданных.');
         return undefined;
@@ -248,7 +255,7 @@ async function pickKind(client: LanguageClient): Promise<MetadataKindDto | undef
                 : dto.valueType
                     ? 'тип значения задаётся в мастере'
                     : dto.tabularSections
-                        ? 'табличные части и прочие свойства дописываются в XML'
+                        ? 'табличные части добавляются правкой объекта'
                         : undefined,
             dto,
         })),

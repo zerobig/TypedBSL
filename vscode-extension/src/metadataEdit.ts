@@ -1,12 +1,12 @@
 import * as vscode from 'vscode';
 import { LanguageClient } from 'vscode-languageclient/node';
-import { isIdentifier, pickManifest } from './metadataAdd';
+import { isIdentifier, loadKinds, MetadataKindDto, pickManifest } from './metadataAdd';
 import { samePath } from './workspaceProjects';
 
 // Команда «TypedBSL: изменить объект метаданных (вклад)» (PKG-7h): дописать
-// реквизит, табличную часть, реквизит ТЧ или удалить объект — то же, что
-// `typedbsl metadata add attribute|tabular-section|ts-attribute` и
-// `typedbsl metadata remove`, но мастером в редакторе.
+// реквизит, табличную часть, реквизит ТЧ, сменить тип реквизита или типа
+// значения, удалить элемент состава или объект целиком — то же, что
+// `typedbsl metadata add|set-type|remove …`, но мастером в редакторе.
 //
 // Расширение только спрашивает (проект → объект вклада → действие → имена и
 // типы); правку файла делает сервер (`typedbsl/metadata/edit` →
@@ -19,22 +19,35 @@ export interface MetadataEditResult {
     error?: string | null;
     kind: string;
     object: string;
-    /// Что изменено: `Attribute.X`, `TabularSection.X`, `Object` (удаление).
+    /// Что изменено: `Attribute.X`, `TabularSection.X`, `ValueType`, `Object` (удаление).
     element: string;
     /// Путь XML относительно каталога манифеста (`metadata/…`).
     file: string;
     /// Абсолютный путь XML.
     fullPath: string;
-    /// `false` — такой реквизит/ТЧ уже был, файл не изменён.
+    /// `false` — файл не изменён: элемент уже был либо тип уже такой.
     changed: boolean;
 }
 
-/// Объект вклада в ответе `typedbsl/projects/list` (нужен вид, имя и файл).
+/// Табличная часть объекта вклада (`typedbsl/projects/list`).
+interface ProjectTabularSectionDto {
+    name: string;
+    /// Колонки строками «Имя: Тип».
+    columns: string[];
+}
+
+/// Объект вклада в ответе `typedbsl/projects/list` (состав нужен мастеру:
+/// выбрать реквизит или ТЧ для правки можно только из готового списка).
 interface ProjectMetadataDto {
     kind: string;
     title: string;
     name: string;
     file: string;
+    attributes: string[];
+    values: string[];
+    /// Тип значения константы/параметра сеанса; пусто — вид не объект-значение.
+    valueType?: string | null;
+    tabularSections: ProjectTabularSectionDto[];
 }
 
 interface ProjectsListResult {
@@ -45,6 +58,20 @@ interface ProjectsListResult {
 interface AttributeParams {
     name: string;
     type: string;
+}
+
+/// Элемент состава объекта: реквизит, табличная часть или реквизит ТЧ.
+interface Member {
+    /// Что это: от этого зависит действие для сервера.
+    kind: 'attribute' | 'tabular-section' | 'ts-attribute';
+    /// Имя реквизита, табличной части или колонки.
+    name: string;
+    /// Табличная часть — только для колонки.
+    section?: string;
+    /// Текущий тип реквизита/колонки; пусто — «Любое» либо не применимо (ТЧ).
+    type: string;
+    label: string;
+    description: string;
 }
 
 /// Регистрирует команду `typedbsl.editMetadata`.
@@ -87,7 +114,13 @@ async function editMetadata(
         ?? await pickObject(objects);
     if (!entity) return;
 
-    const action = await pickAction(entity);
+    // Вид объекта (есть ли табличные части, тип значения) — от него зависит
+    // список действий: предлагать «добавить ТЧ» перечислению незачем.
+    const kinds = await loadKinds(client);
+    const kindDto = (kinds ?? []).find(
+        (k) => k.kind.toLowerCase() === entity.kind.toLowerCase());
+
+    const action = await pickAction(entity, kindDto);
     if (!action) return;
 
     const request: Record<string, unknown> = {
@@ -118,8 +151,7 @@ async function editMetadata(
             break;
         }
         case 'add-ts-attribute': {
-            const section = await askIdentifier(
-                `Табличная часть ${entity.title}.${entity.name}`, 'Товары');
+            const section = await pickSection(entity);
             if (!section) return;
             const name = await askIdentifier(`Реквизит ${entity.name}.${section}`, 'Количество');
             if (!name) return;
@@ -128,6 +160,47 @@ async function editMetadata(
             request.tabularSection = section;
             request.name = name;
             request.type = type;
+            break;
+        }
+        case 'set-type': {
+            // У константы и параметра сеанса реквизитов нет — тип один, значение.
+            if (kindDto?.valueType) {
+                const type = await askType(
+                    `Тип значения ${entity.title}.${entity.name}`, entity.valueType ?? '');
+                if (type === undefined) return;
+                request.action = 'set-value-type';
+                request.type = type;
+                break;
+            }
+            const member = await pickMember(entity, 'Чей тип менять');
+            if (!member) return;
+            const type = await askType(`Тип ${member.label} у ${entity.name}`, member.type);
+            if (type === undefined) return;
+            request.action = member.kind === 'attribute' ? 'set-attribute-type' : 'set-ts-attribute-type';
+            request.name = member.name;
+            if (member.section) request.tabularSection = member.section;
+            request.type = type;
+            break;
+        }
+        case 'remove-member': {
+            const member = await pickMember(entity, 'Что удалить');
+            if (!member) return;
+            const title = member.kind === 'tabular-section'
+                ? `удалить табличную часть ${member.name} (со всеми реквизитами)`
+                : `удалить реквизит ${member.label}`;
+            const confirm = await vscode.window.showWarningMessage(
+                `TypedBSL: ${title} у ${entity.title}.${entity.name}?`,
+                {
+                    modal: true,
+                    detail: 'Правка точечная: остальной состав и рукописные свойства файла сохраняются.',
+                },
+                'Удалить');
+            if (confirm !== 'Удалить') return;
+            request.action = member.kind === 'attribute'
+                ? 'remove-attribute'
+                : member.kind === 'tabular-section' ? 'remove-tabular-section' : 'remove-ts-attribute';
+            request.name = member.name;
+            if (member.section) request.tabularSection = member.section;
             break;
         }
         case 'remove': {
@@ -155,20 +228,32 @@ async function editMetadata(
     }
 
     const relative = vscode.workspace.asRelativePath(result.fullPath);
-    const summary = action === 'remove'
-        ? `удалён ${result.kind}.${result.object} → ${relative}`
-        : result.changed
-            ? `добавлено ${result.element} у ${result.kind}.${result.object} → ${relative}`
-            : `${result.element} уже есть у ${result.kind}.${result.object}; файл не изменён`;
-    vscode.window.showInformationMessage(`TypedBSL: ${summary}.`);
+    vscode.window.showInformationMessage(
+        `TypedBSL: ${summaryOf(action, result, relative)}.`);
 
     // Дерево «Проект» перечитывает состав вклада: манифест при правке не
     // меняется, и watcher его не заметит.
     void vscode.commands.executeCommand('typedbsl.refreshProject');
 
+    // Удалённый объект открывать нечем — файла больше нет.
     if (action !== 'remove') {
         await vscode.window.showTextDocument(vscode.Uri.file(result.fullPath), { preview: true });
     }
+}
+
+/// Итог правки одной строкой: что именно сделано (добавлено/удалено/сменён тип).
+function summaryOf(action: string, result: MetadataEditResult, relativePath: string): string {
+    const what = `${result.kind}.${result.object}`;
+    if (action === 'remove') return `удалён ${what} → ${relativePath}`;
+    if (action.startsWith('remove-')) return `удалено ${result.element} у ${what} → ${relativePath}`;
+    if (action.startsWith('set-')) {
+        return result.changed
+            ? `тип изменён: ${result.element} у ${what} → ${relativePath}`
+            : `тип уже такой: ${result.element} у ${what}; файл не изменён`;
+    }
+    return result.changed
+        ? `добавлено ${result.element} у ${what} → ${relativePath}`
+        : `${result.element} уже есть у ${what}; файл не изменён`;
 }
 
 /// Объекты вклада проекта — из `typedbsl/projects/list` (тот же список, что
@@ -214,18 +299,119 @@ function fileFromArg(arg?: unknown): string | undefined {
     return uri && uri.scheme === 'file' ? uri.fsPath : undefined;
 }
 
-/// Действие над объектом вклада.
-async function pickAction(entity: ProjectMetadataDto): Promise<string | undefined> {
-    const actions = [
-        { action: 'add-attribute', label: 'Добавить реквизит' },
-        { action: 'add-tabular-section', label: 'Добавить табличную часть' },
-        { action: 'add-ts-attribute', label: 'Добавить реквизит табличной части' },
-        { action: 'remove', label: '$(trash) Удалить объект из вклада' },
-    ];
+/// Действие над объектом вклада. Список зависит от вида: у перечисления нет
+/// реквизитов, у константы — один тип значения, табличные части есть не у всех.
+async function pickAction(
+    entity: ProjectMetadataDto,
+    kind: MetadataKindDto | undefined,
+): Promise<string | undefined> {
+    const members = membersOf(entity);
+    const actions: Array<{ action: string; label: string; description?: string }> = [];
+
+    if (kind?.valueType) {
+        actions.push({
+            action: 'set-type',
+            label: 'Изменить тип значения',
+            description: entity.valueType ?? 'Любое',
+        });
+    } else if (!kind?.enum) {
+        actions.push({ action: 'add-attribute', label: 'Добавить реквизит' });
+        if (kind?.tabularSections ?? entity.tabularSections.length > 0) {
+            actions.push({ action: 'add-tabular-section', label: 'Добавить табличную часть' });
+            if (entity.tabularSections.length > 0) {
+                actions.push({ action: 'add-ts-attribute', label: 'Добавить реквизит табличной части' });
+            }
+        }
+        if (members.length > 0) {
+            actions.push({
+                action: 'set-type',
+                label: 'Изменить тип реквизита…',
+                description: 'реквизита объекта или табличной части',
+            });
+            actions.push({
+                action: 'remove-member',
+                label: '$(trash) Удалить реквизит или табличную часть…',
+            });
+        }
+    }
+
+    actions.push({ action: 'remove', label: '$(trash) Удалить объект из вклада' });
+
     const picked = await vscode.window.showQuickPick(actions, {
         placeHolder: `${entity.title}.${entity.name}: что сделать`,
     });
     return picked?.action;
+}
+
+/// Состав объекта списком: реквизиты, табличные части и их колонки.
+function membersOf(entity: ProjectMetadataDto): Member[] {
+    const members: Member[] = [];
+    for (const raw of entity.attributes ?? []) {
+        const { name, type } = splitAttribute(raw);
+        members.push({
+            kind: 'attribute', name, type, label: name,
+            description: `реквизит · ${type || 'Любое'}`,
+        });
+    }
+    for (const ts of entity.tabularSections ?? []) {
+        members.push({
+            kind: 'tabular-section', name: ts.name, type: '', label: ts.name,
+            description: `табличная часть · колонок: ${ts.columns.length}`,
+        });
+        for (const raw of ts.columns) {
+            const { name, type } = splitAttribute(raw);
+            members.push({
+                kind: 'ts-attribute', name, section: ts.name, type,
+                label: `${ts.name}.${name}`,
+                description: `реквизит ТЧ · ${type || 'Любое'}`,
+            });
+        }
+    }
+    return members;
+}
+
+/// «Имя: Тип» → имя и тип (пустой тип — «Любое»).
+function splitAttribute(raw: string): { name: string; type: string } {
+    const colon = raw.indexOf(':');
+    if (colon < 0) return { name: raw.trim(), type: '' };
+    return { name: raw.slice(0, colon).trim(), type: raw.slice(colon + 1).trim() };
+}
+
+/// Элемент состава для правки: реквизит, табличная часть или колонка ТЧ.
+async function pickMember(
+    entity: ProjectMetadataDto,
+    placeHolder: string,
+): Promise<Member | undefined> {
+    const members = membersOf(entity);
+    if (members.length === 0) {
+        vscode.window.showWarningMessage(
+            `TypedBSL: у ${entity.title}.${entity.name} нет реквизитов и табличных частей — выбирать не из чего.`);
+        return undefined;
+    }
+    const picked = await vscode.window.showQuickPick(
+        members.map((m) => ({ label: m.label, description: m.description, m })),
+        { placeHolder: `${entity.name}: ${placeHolder}` });
+    return picked?.m;
+}
+
+/// Табличная часть объекта для нового реквизита ТЧ.
+async function pickSection(entity: ProjectMetadataDto): Promise<string | undefined> {
+    const sections = entity.tabularSections ?? [];
+    if (sections.length === 0) {
+        vscode.window.showWarningMessage(
+            `TypedBSL: у ${entity.title}.${entity.name} нет табличных частей. Сначала «Добавить табличную часть».`);
+        return undefined;
+    }
+    if (sections.length === 1) return sections[0].name;
+
+    const picked = await vscode.window.showQuickPick(
+        sections.map((ts) => ({
+            label: ts.name,
+            description: `колонок: ${ts.columns.length}`,
+            name: ts.name,
+        })),
+        { placeHolder: `Табличная часть ${entity.name}` });
+    return picked?.name;
 }
 
 /// Имя реквизита/ТЧ: идентификатор 1С (та же проверка, что у сервера).
@@ -247,12 +433,13 @@ async function askIdentifier(title: string, placeHolder: string): Promise<string
 }
 
 /// Тип реквизита в синтаксисе TypedBSL. Пустая строка — «Любое».
-async function askType(title: string): Promise<string | undefined> {
+/// `current` — то, что стоит в поле по умолчанию (при смене типа — текущий тип).
+async function askType(title: string, current = 'Строка(200)'): Promise<string | undefined> {
     return vscode.window.showInputBox({
         title,
-        prompt: 'Тип — как у реквизита: «Строка(200)», «Число(10,2)», «Булево», «СправочникСсылка.Товары».',
+        prompt: 'Тип — как у реквизита: «Строка(200)», «Число(10,2)», «Булево», «СправочникСсылка.Товары». Пустое поле — «Любое».',
         placeHolder: 'Строка(200)',
-        value: 'Строка(200)',
+        value: current,
     });
 }
 

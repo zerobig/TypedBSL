@@ -421,6 +421,136 @@ public class MetadataToolsTests
         Assert.Contains("нет реквизитов", result.Error!);
     }
 
+    [Fact]
+    public async Task Edit_Sets_Type_And_Removes_Members()
+    {
+        using var p = new TempProject();
+        var add = new MetadataAddHandler(new ProjectLoader());
+        await add.Handle(new MetadataAddParams
+        {
+            Manifest = p.ManifestPath, Kind = "Catalog", Name = "ЗдНастройки",
+            Attributes = new List<MetadataAttributeParams>
+            {
+                new() { Name = "Повторов", Type = "Число(3,0)" },
+            },
+        }, CancellationToken.None);
+        await add.Handle(new MetadataAddParams
+        {
+            Manifest = p.ManifestPath, Kind = "Constant", Name = "ЗдАдресСервиса", Type = "Строка(200)",
+        }, CancellationToken.None);
+
+        var edit = new MetadataEditHandler(new ProjectLoader());
+        var section = await edit.Handle(new MetadataEditParams
+        {
+            Manifest = p.ManifestPath, Action = "add-tabular-section",
+            Kind = "Catalog", Object = "ЗдНастройки", Name = "Товары",
+            Attributes = new List<MetadataAttributeParams>
+            {
+                new() { Name = "Количество", Type = "Число(10,2)" },
+            },
+        }, CancellationToken.None);
+        Assert.True(section.Ok, section.Error);
+
+        // Смена типа: реквизит объекта, реквизит ТЧ и тип значения константы.
+        var attribute = await edit.Handle(new MetadataEditParams
+        {
+            Manifest = p.ManifestPath, Action = "set-attribute-type",
+            Kind = "Catalog", Object = "ЗдНастройки", Name = "Повторов", Type = "Число(5,0)",
+        }, CancellationToken.None);
+        Assert.True(attribute.Ok, attribute.Error);
+        Assert.True(attribute.Changed);
+        Assert.Equal("Attribute.Повторов", attribute.Element);
+
+        var column = await edit.Handle(new MetadataEditParams
+        {
+            Manifest = p.ManifestPath, Action = "set-ts-attribute-type",
+            Kind = "Catalog", Object = "ЗдНастройки", TabularSection = "Товары",
+            Name = "Количество", Type = "Число(15,3)",
+        }, CancellationToken.None);
+        Assert.True(column.Ok, column.Error);
+        Assert.Equal("TabularSection.Товары.Количество", column.Element);
+
+        var value = await edit.Handle(new MetadataEditParams
+        {
+            Manifest = p.ManifestPath, Action = "set-value-type",
+            Kind = "Constant", Object = "ЗдАдресСервиса", Type = "Строка(500)",
+        }, CancellationToken.None);
+        Assert.True(value.Ok, value.Error);
+        Assert.Equal("ValueType", value.Element);
+
+        Assert.Contains("<v8:Digits>15</v8:Digits>", File.ReadAllText(attribute.FullPath));
+        Assert.Contains("<v8:Length>500</v8:Length>", File.ReadAllText(value.FullPath));
+
+        // Удаление из состава: колонка, ТЧ, реквизит.
+        var removedColumn = await edit.Handle(new MetadataEditParams
+        {
+            Manifest = p.ManifestPath, Action = "remove-ts-attribute",
+            Kind = "Catalog", Object = "ЗдНастройки", TabularSection = "Товары", Name = "Количество",
+        }, CancellationToken.None);
+        Assert.True(removedColumn.Ok, removedColumn.Error);
+        Assert.Equal("TabularSection.Товары.Количество", removedColumn.Element);
+
+        var removedSection = await edit.Handle(new MetadataEditParams
+        {
+            Manifest = p.ManifestPath, Action = "remove-tabular-section",
+            Kind = "Catalog", Object = "ЗдНастройки", Name = "Товары",
+        }, CancellationToken.None);
+        Assert.True(removedSection.Ok, removedSection.Error);
+
+        var removedAttribute = await edit.Handle(new MetadataEditParams
+        {
+            Manifest = p.ManifestPath, Action = "remove-attribute",
+            Kind = "Catalog", Object = "ЗдНастройки", Name = "Повторов",
+        }, CancellationToken.None);
+        Assert.True(removedAttribute.Ok, removedAttribute.Error);
+
+        var final = File.ReadAllText(removedAttribute.FullPath);
+        Assert.DoesNotContain("Повторов", final);
+        Assert.DoesNotContain("TabularSection", final);
+    }
+
+    [Fact]
+    public async Task ProjectsList_Shows_Tabular_Sections_And_Value_Type()
+    {
+        using var p = new TempProject();
+        var add = new MetadataAddHandler(new ProjectLoader());
+        await add.Handle(new MetadataAddParams
+        {
+            Manifest = p.ManifestPath, Kind = "Catalog", Name = "ЗдНастройки",
+        }, CancellationToken.None);
+        await add.Handle(new MetadataAddParams
+        {
+            Manifest = p.ManifestPath, Kind = "Constant", Name = "ЗдАдресСервиса", Type = "Строка(200)",
+        }, CancellationToken.None);
+        var edit = new MetadataEditHandler(new ProjectLoader());
+        var section = await edit.Handle(new MetadataEditParams
+        {
+            Manifest = p.ManifestPath, Action = "add-tabular-section",
+            Kind = "Catalog", Object = "ЗдНастройки", Name = "Товары",
+            Attributes = new List<MetadataAttributeParams>
+            {
+                new() { Name = "Количество", Type = "Число(10,2)" },
+            },
+        }, CancellationToken.None);
+        Assert.True(section.Ok, section.Error);
+
+        var handler = new ProjectsListHandler(new ProjectLoader(), new WorkspaceState());
+        var list = await handler.Handle(
+            new ProjectsListParams { Manifests = new List<string> { p.ManifestPath } },
+            CancellationToken.None);
+
+        var project = Assert.Single(list.Projects);
+        var catalog = Assert.Single(project.Metadata, m => m.Kind == "Catalog");
+        var ts = Assert.Single(catalog.TabularSections);
+        Assert.Equal("Товары", ts.Name);
+        Assert.StartsWith("Количество: Число", Assert.Single(ts.Columns));
+        Assert.Null(catalog.ValueType);
+
+        var constant = Assert.Single(project.Metadata, m => m.Kind == "Constant");
+        Assert.Equal("Строка", constant.ValueType);
+        Assert.Empty(constant.TabularSections);
+    }
+
     // ───────────── контракт с расширением VS Code ─────────────
 
     /// <summary>
@@ -443,6 +573,19 @@ public class MetadataToolsTests
         Assert.Contains("'typedbsl.addMetadata'", command);
         Assert.Contains("'typedbsl/metadata/edit'", editCommand);
         Assert.Contains("'typedbsl.editMetadata'", editCommand);
+        // Действия правки — те же имена, что в MetadataEditHandler.
+        foreach (var action in new[]
+                 {
+                     "add-attribute", "add-tabular-section", "add-ts-attribute",
+                     "set-attribute-type", "set-ts-attribute-type", "set-value-type",
+                     "remove-attribute", "remove-tabular-section", "remove-ts-attribute", "remove",
+                 })
+        {
+            Assert.Contains($"'{action}'", editCommand);
+        }
+        // Состав объекта мастер берёт из typedbsl/projects/list — поля DTO те же.
+        Assert.Contains("tabularSections", editCommand);
+        Assert.Contains("valueType", editCommand);
         Assert.Contains("registerMetadataAdd(", activation);
         Assert.Contains("registerMetadataEdit(", activation);
         Assert.Contains("\"typedbsl.addMetadata\"", manifest);

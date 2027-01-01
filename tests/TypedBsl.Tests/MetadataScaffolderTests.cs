@@ -716,4 +716,217 @@ public class MetadataScaffolderTests
 
         Assert.Contains("Манифест не найден", error.Message);
     }
+
+    // ───────────── удаление из состава ─────────────
+
+    [Fact]
+    public void RemoveAttribute_Deletes_Only_That_Attribute()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        MetadataScaffolder.Add(p.ManifestPath, Catalog, "ЗдНастройки",
+            [new MetadataAttributeRequest("АдресСервиса", "Строка(200)"),
+             new MetadataAttributeRequest("Повторов", "Число(3,0)")]);
+
+        var result = MetadataScaffolder.RemoveAttribute(p.ManifestPath, Catalog, "ЗдНастройки", "Повторов");
+
+        Assert.True(result.Changed);
+        Assert.Equal("Attribute.Повторов", result.Element);
+        Assert.Equal(MetadataEditOperation.Removed, result.Operation);
+        // Остаётся именно тот реквизит, который не назван.
+        var entity = Assert.Single(MetadataLoader.ReadContribution(Path.Combine(p.Root, "metadata")));
+        Assert.Equal("АдресСервиса", Assert.Single(entity.Attributes).Name);
+    }
+
+    [Fact]
+    public void RemoveAttribute_Of_Last_One_Drops_Empty_ChildObjects()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        MetadataScaffolder.Add(p.ManifestPath, Catalog, "ЗдНастройки",
+            [new MetadataAttributeRequest("АдресСервиса", "Строка(200)")]);
+
+        MetadataScaffolder.RemoveAttribute(p.ManifestPath, Catalog, "ЗдНастройки", "АдресСервиса");
+
+        var xml = p.Read("metadata/Catalogs/Справочник.ЗдНастройки.xml");
+        Assert.DoesNotContain("ChildObjects", xml);
+        Assert.Empty(Assert.Single(
+            MetadataLoader.ReadContribution(Path.Combine(p.Root, "metadata"))).Attributes);
+    }
+
+    [Fact]
+    public void RemoveAttribute_Of_Missing_Lists_Available()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        MetadataScaffolder.Add(p.ManifestPath, Catalog, "ЗдНастройки",
+            [new MetadataAttributeRequest("АдресСервиса", "Строка(200)")]);
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            MetadataScaffolder.RemoveAttribute(p.ManifestPath, Catalog, "ЗдНастройки", "АресСервиса"));
+
+        Assert.Contains("нет реквизита 'АресСервиса'", error.Message);
+        Assert.Contains("Есть: АдресСервиса", error.Message);
+    }
+
+    [Fact]
+    public void RemoveTabularSection_Deletes_Section_With_Columns()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        MetadataScaffolder.Add(p.ManifestPath, Catalog, "ЗдНастройки",
+            [new MetadataAttributeRequest("АдресСервиса", "Строка(200)")]);
+        MetadataScaffolder.AddTabularSection(p.ManifestPath, Catalog, "ЗдНастройки", "Товары",
+            [new MetadataAttributeRequest("Номенклатура", "Строка(100)")]);
+
+        var result = MetadataScaffolder.RemoveTabularSection(p.ManifestPath, Catalog, "ЗдНастройки", "Товары");
+
+        Assert.Equal("TabularSection.Товары", result.Element);
+        var entity = Assert.Single(MetadataLoader.ReadContribution(Path.Combine(p.Root, "metadata")));
+        Assert.Empty(entity.TabularSectionsOrEmpty);
+        Assert.Equal("АдресСервиса", Assert.Single(entity.Attributes).Name);
+    }
+
+    [Fact]
+    public void RemoveTabularSectionAttribute_Keeps_Section_And_Other_Columns()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        MetadataScaffolder.Add(p.ManifestPath, Catalog, "ЗдНастройки");
+        MetadataScaffolder.AddTabularSection(p.ManifestPath, Catalog, "ЗдНастройки", "Товары",
+            [new MetadataAttributeRequest("Номенклатура", "Строка(100)"),
+             new MetadataAttributeRequest("Количество", "Число(10,2)")]);
+
+        var result = MetadataScaffolder.RemoveTabularSectionAttribute(
+            p.ManifestPath, Catalog, "ЗдНастройки", "Товары", "Количество");
+
+        Assert.Equal("TabularSection.Товары.Количество", result.Element);
+        var ts = Assert.Single(Assert.Single(
+            MetadataLoader.ReadContribution(Path.Combine(p.Root, "metadata"))).TabularSectionsOrEmpty);
+        Assert.Equal("Номенклатура", Assert.Single(ts.Columns).Name);
+    }
+
+    // ───────────── смена типа ─────────────
+
+    [Fact]
+    public void SetAttributeType_Changes_Type_And_Keeps_Uuid()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        MetadataScaffolder.Add(p.ManifestPath, Catalog, "ЗдНастройки",
+            [new MetadataAttributeRequest("Повторов", "Число(3,0)")]);
+        var path = Path.Combine(p.Root, "metadata/Catalogs/Справочник.ЗдНастройки.xml");
+        var uuidBefore = AttributeUuid(File.ReadAllText(path));
+
+        var result = MetadataScaffolder.SetAttributeType(
+            p.ManifestPath, Catalog, "ЗдНастройки", "Повторов", "Строка(50)");
+
+        Assert.True(result.Changed);
+        Assert.Equal(MetadataEditOperation.TypeChanged, result.Operation);
+        Assert.Equal("Attribute.Повторов", result.Element);
+
+        var after = File.ReadAllText(path);
+        Assert.Contains("<v8:Type>xs:string</v8:Type>", after);
+        Assert.Contains("<v8:Length>50</v8:Length>", after);
+        // uuid реквизита тот же: у платформы это тот же реквизит, а не новый.
+        Assert.Equal(uuidBefore, AttributeUuid(after));
+        Assert.Equal("Строка",
+            Assert.Single(MetadataLoader.ReadContribution(Path.Combine(p.Root, "metadata"))).Attributes[0].Type.ToString());
+
+        // Тот же тип ещё раз — файл не тронут.
+        var second = MetadataScaffolder.SetAttributeType(
+            p.ManifestPath, Catalog, "ЗдНастройки", "Повторов", "Строка(50)");
+        Assert.False(second.Changed);
+        Assert.Equal(after, File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void SetAttributeType_Keeps_Handwritten_Properties()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        MetadataScaffolder.Add(p.ManifestPath, Catalog, "ЗдНастройки",
+            [new MetadataAttributeRequest("Повторов", "Число(3,0)")]);
+        var path = Path.Combine(p.Root, "metadata/Catalogs/Справочник.ЗдНастройки.xml");
+        File.WriteAllText(path, File.ReadAllText(path).Replace(
+            "<Name>Повторов</Name>", "<Name>Повторов</Name><ToolTip>Сколько раз повторить</ToolTip>"));
+
+        MetadataScaffolder.SetAttributeType(p.ManifestPath, Catalog, "ЗдНастройки", "Повторов", "Число(5,0)");
+
+        var xml = File.ReadAllText(path);
+        Assert.Contains("<ToolTip>Сколько раз повторить</ToolTip>", xml);
+        Assert.Contains("<v8:Digits>5</v8:Digits>", xml);
+        Assert.DoesNotContain("<v8:Digits>3</v8:Digits>", xml);
+    }
+
+    [Fact]
+    public void SetAttributeType_Of_Missing_Attribute_Throws_With_List()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        MetadataScaffolder.Add(p.ManifestPath, Catalog, "ЗдНастройки",
+            [new MetadataAttributeRequest("Повторов", "Число(3,0)")]);
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            MetadataScaffolder.SetAttributeType(
+                p.ManifestPath, Catalog, "ЗдНастройки", "Повтор", "Число(5,0)"));
+
+        Assert.Contains("нет реквизита 'Повтор'", error.Message);
+        Assert.Contains("Есть: Повторов", error.Message);
+    }
+
+    [Fact]
+    public void SetTabularSectionAttributeType_Changes_Column_Type()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        MetadataScaffolder.Add(p.ManifestPath, Catalog, "ЗдНастройки");
+        MetadataScaffolder.AddTabularSection(p.ManifestPath, Catalog, "ЗдНастройки", "Товары",
+            [new MetadataAttributeRequest("Количество", "Число(10,2)")]);
+
+        var result = MetadataScaffolder.SetTabularSectionAttributeType(
+            p.ManifestPath, Catalog, "ЗдНастройки", "Товары", "Количество", "Число(15,3)");
+
+        Assert.Equal("TabularSection.Товары.Количество", result.Element);
+        var xml = p.Read("metadata/Catalogs/Справочник.ЗдНастройки.xml");
+        Assert.Contains("<v8:Digits>15</v8:Digits>", xml);
+        Assert.Contains("<v8:FractionDigits>3</v8:FractionDigits>", xml);
+    }
+
+    [Fact]
+    public void SetValueType_Changes_Constant_Type()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        var constant = MetadataKind.ByKind("Constant")!;
+        MetadataScaffolder.Add(p.ManifestPath, constant, "ЗдАдресСервиса", valueType: "Строка(200)");
+
+        var result = MetadataScaffolder.SetValueType(p.ManifestPath, constant, "ЗдАдресСервиса", "Строка(500)");
+
+        Assert.True(result.Changed);
+        Assert.Equal("ValueType", result.Element);
+        Assert.Equal("Строка", Assert.Single(
+            MetadataLoader.ReadContribution(Path.Combine(p.Root, "metadata"))).ValueType!.ToString());
+        Assert.Contains("<v8:Length>500</v8:Length>",
+            p.Read("metadata/Constants/Константа.ЗдАдресСервиса.xml"));
+    }
+
+    [Fact]
+    public void SetValueType_For_Catalog_Throws_With_Hint()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        MetadataScaffolder.Add(p.ManifestPath, Catalog, "ЗдНастройки");
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            MetadataScaffolder.SetValueType(p.ManifestPath, Catalog, "ЗдНастройки", "Строка"));
+
+        Assert.Contains("нет типа значения", error.Message);
+        Assert.Contains("set-type catalog.ЗдНастройки", error.Message);
+    }
+
+    /// <summary><c>uuid</c> реквизита из XML вклада — для проверки, что смена типа его не меняет.</summary>
+    private static string? AttributeUuid(string xml)
+        => System.Text.RegularExpressions.Regex.Match(xml, "<Attribute uuid=\"([^\"]+)\"")
+            .Groups[1].Value;
 }

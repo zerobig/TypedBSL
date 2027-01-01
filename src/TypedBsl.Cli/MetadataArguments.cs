@@ -22,7 +22,7 @@ public sealed record MetadataArguments(
     string? Error)
 {
     /// <summary>Глаголы команды — для справки и сообщения о неизвестной команде.</summary>
-    public static readonly string[] Verbs = { "add", "list", "remove" };
+    public static readonly string[] Verbs = { "add", "list", "remove", "set-type" };
 
     public static MetadataArguments Parse(string[] args)
     {

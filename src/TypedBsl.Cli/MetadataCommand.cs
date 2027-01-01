@@ -54,6 +54,7 @@ public static class MetadataCommand
                 "add" => Add(parsed, stdout, stderr),
                 "list" => List(parsed, stdout, stderr),
                 "remove" => Remove(parsed, stdout, stderr),
+                "set-type" => SetType(parsed, stdout, stderr),
                 _ => UnknownVerb(parsed.Verb, stderr),
             };
         }
@@ -334,16 +335,77 @@ public static class MetadataCommand
 
     private static int PrintEdit(TextWriter stdout, MetadataEditResult result)
     {
-        stdout.WriteLine(result.Changed
-            ? $"Добавлено: {result.Element} у {result.Kind}.{result.Name} → {result.File}"
-            : $"Уже есть: {result.Element} у {result.Kind}.{result.Name} → {result.File}; файл не изменён");
+        var head = result.Operation switch
+        {
+            MetadataEditOperation.Removed => "Удалено",
+            MetadataEditOperation.TypeChanged => result.Changed ? "Тип изменён" : "Тип уже такой",
+            _ => result.Changed ? "Добавлено" : "Уже есть",
+        };
+        var tail = result.Changed ? string.Empty : "; файл не изменён";
+        stdout.WriteLine($"{head}: {result.Element} у {result.Kind}.{result.Name} → {result.File}{tail}");
         return ExitOk;
+    }
+
+    // ── set-type ────────────────────────────────────────────────────────────
+
+    private static int SetType(MetadataArguments parsed, TextWriter stdout, TextWriter stderr)
+    {
+        // set-type <вид>.<Объект> [<Реквизит> | <ТЧ>.<Реквизит>] --type "…":
+        // без второго аргумента — тип значения константы/параметра сеанса.
+        if (parsed.Positional.Count < 1 || parsed.Positional.Count > 2)
+            return Usage(stderr,
+                "укажите объект и реквизит: set-type <вид>.<Объект> [<Реквизит> | <ТЧ>.<Реквизит>] --type \"Строка(200)\".");
+
+        if (parsed.Attributes.Count > 0 || parsed.Values.Count > 0)
+            return Usage(stderr, "у set-type только один флаг — --type \"Строка(200)\".");
+
+        if (string.IsNullOrWhiteSpace(parsed.TypeText))
+            return Usage(stderr,
+                "укажите новый тип: --type \"Строка(200)\" (\"Любое\" — пустой тип).");
+
+        if (!TryParseTarget(parsed.Positional[0], out var kind, out var entityName, out var targetError))
+            return Usage(stderr, targetError!);
+
+        var manifest = ManifestPath(parsed);
+
+        if (parsed.Positional.Count == 1)
+        {
+            if (!kind!.HasValueType)
+                return Usage(stderr,
+                    $"у вида {kind.Prefix} нет типа значения — укажите реквизит: " +
+                    $"set-type {kind.Kind.ToLowerInvariant()}.{entityName} <Реквизит> --type \"…\".");
+
+            return PrintEdit(stdout, MetadataScaffolder.SetValueType(
+                manifest, kind, entityName, parsed.TypeText));
+        }
+
+        var path = parsed.Positional[1];
+        var dot = path.IndexOf('.');
+        if (dot <= 0)
+        {
+            // Реквизит объекта: «Повторов».
+            return PrintEdit(stdout, MetadataScaffolder.SetAttributeType(
+                manifest, kind!, entityName, path, parsed.TypeText));
+        }
+
+        if (dot == path.Length - 1)
+            return Usage(stderr,
+                $"пустой реквизит в '{path}': укажите «<ТЧ>.<Реквизит>» или просто «<Реквизит>».");
+
+        return PrintEdit(stdout, MetadataScaffolder.SetTabularSectionAttributeType(
+            manifest, kind!, entityName, path[..dot], path[(dot + 1)..], parsed.TypeText));
     }
 
     // ── remove ──────────────────────────────────────────────────────────────
 
     private static int Remove(MetadataArguments parsed, TextWriter stdout, TextWriter stderr)
     {
+        // `remove attribute|tabular-section|ts-attribute …` — из состава объекта,
+        // `remove <вид> <Имя>` — объект целиком.
+        if (parsed.Positional.Count > 0 && parsed.Positional[0].ToLowerInvariant() is
+            "attribute" or "tabular-section" or "ts-attribute")
+            return RemoveFromExisting(parsed, stdout, stderr);
+
         if (parsed.Positional.Count != 2)
             return Usage(stderr, "укажите вид и имя объекта: typedbsl metadata remove <вид> <Имя>.");
 
@@ -358,6 +420,47 @@ public static class MetadataCommand
             $"Удалён {result.Kind}.{result.Name} → {result.File} " +
             "(файл удалён; typedbsl.json не менялся — вклад остаётся объявленным).");
         return ExitOk;
+    }
+
+    // ── remove attribute|tabular-section|ts-attribute ───────────────────────
+
+    private static int RemoveFromExisting(MetadataArguments parsed, TextWriter stdout, TextWriter stderr)
+    {
+        var sub = parsed.Positional[0].ToLowerInvariant();
+
+        if (parsed.Positional.Count < 2)
+            return Usage(stderr, sub switch
+            {
+                "attribute" => "укажите объект и реквизит: remove attribute <вид>.<Объект> <Имя>.",
+                "tabular-section" => "укажите объект и табличную часть: remove tabular-section <вид>.<Объект> <Имя>.",
+                _ => "укажите объект, табличную часть и реквизит: remove ts-attribute <вид>.<Объект> <ТЧ> <Имя>.",
+            });
+
+        if (!TryParseTarget(parsed.Positional[1], out var kind, out var entityName, out var targetError))
+            return Usage(stderr, targetError!);
+
+        if (!string.IsNullOrWhiteSpace(parsed.TypeText) || parsed.Attributes.Count > 0 || parsed.Values.Count > 0)
+            return Usage(stderr, "у remove нет флагов: удаляется то, что названо в аргументах.");
+
+        var needed = sub == "ts-attribute" ? 4 : 3;
+        if (parsed.Positional.Count != needed)
+            return Usage(stderr, sub switch
+            {
+                "attribute" => "у remove attribute один аргумент после вида: <Имя реквизита>.",
+                "tabular-section" => "у remove tabular-section один аргумент после вида: <Имя табличной части>.",
+                _ => "у remove ts-attribute два аргумента после вида: <ТЧ> <Имя реквизита>.",
+            });
+
+        var manifest = ManifestPath(parsed);
+        return PrintEdit(stdout, sub switch
+        {
+            "attribute" => MetadataScaffolder.RemoveAttribute(
+                manifest, kind!, entityName, parsed.Positional[2]),
+            "tabular-section" => MetadataScaffolder.RemoveTabularSection(
+                manifest, kind!, entityName, parsed.Positional[2]),
+            _ => MetadataScaffolder.RemoveTabularSectionAttribute(
+                manifest, kind!, entityName, parsed.Positional[2], parsed.Positional[3]),
+        });
     }
 
     // ── list ────────────────────────────────────────────────────────────────
@@ -455,10 +558,19 @@ public static class MetadataCommand
                   табличная часть существующего объекта (сразу с колонками или пустая)
               add ts-attribute <вид>.<Объект> <ТЧ> <Имя> --type "Число(10,2)"
                   реквизит существующей табличной части
+              set-type <вид>.<Объект> [<Реквизит> | <ТЧ>.<Реквизит>] --type "Строка(500)"
+                  сменить тип реквизита (без реквизита — тип значения константы
+                  или параметра сеанса); меняется только Properties/Type
               remove <вид> <Имя>
                   удалить объект из вклада (файл XML; typedbsl.json не меняется)
+              remove attribute <вид>.<Объект> <Имя>
+                  удалить реквизит объекта
+              remove tabular-section <вид>.<Объект> <Имя>
+                  удалить табличную часть вместе с её реквизитами
+              remove ts-attribute <вид>.<Объект> <ТЧ> <Имя>
+                  удалить реквизит табличной части
               list
-                  что во вкладе: вид, имя, uuid, реквизиты и тип значения
+                  что во вкладе: вид, имя, uuid, реквизиты, табличные части и тип значения
 
             Флаги:
               --attr "Имя: Тип"                   реквизит объекта (повторяемый)
@@ -485,6 +597,12 @@ public static class MetadataCommand
               typedbsl metadata add attribute catalog.ЗдНастройки Повторов --type "Число(3,0)"
               typedbsl metadata add tabular-section catalog.ЗдНастройки Товары --attr "Номенклатура: Строка(100)"
               typedbsl metadata add ts-attribute catalog.ЗдНастройки Товары Количество --type "Число(10,2)"
+              typedbsl metadata set-type catalog.ЗдНастройки Повторов --type "Число(5,0)"
+              typedbsl metadata set-type catalog.ЗдНастройки Товары.Количество --type "Число(15,2)"
+              typedbsl metadata set-type constant.ЗдАдресСервиса --type "Строка(500)"
+              typedbsl metadata remove attribute catalog.ЗдНастройки Повторов
+              typedbsl metadata remove ts-attribute catalog.ЗдНастройки Товары Количество
+              typedbsl metadata remove tabular-section catalog.ЗдНастройки Товары
               typedbsl metadata remove catalog.ЗдНастройки
               typedbsl metadata list
             """);

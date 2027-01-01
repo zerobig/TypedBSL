@@ -431,4 +431,154 @@ public class MetadataCommandTests
         Assert.Contains("не объявлен", stdout);
         Assert.Contains("typedbsl metadata add catalog", stdout);
     }
+
+    // ───────────── set-type ─────────────
+
+    [Fact]
+    public void SetType_Changes_Attribute_And_Value_Type()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+        env.Run("add", "catalog", "ЗдНастройки", "--attr", "Повторов: Число(3,0)");
+        env.Run("add", "constant", "ЗдАдресСервиса", "--type", "Строка(200)");
+
+        var (attrCode, attrOut, attrErr) = env.Run(
+            "set-type", "catalog.ЗдНастройки", "Повторов", "--type", "Число(5,0)");
+        var (valueCode, valueOut, _) = env.Run(
+            "set-type", "constant.ЗдАдресСервиса", "--type", "Строка(500)");
+
+        Assert.Equal(MetadataCommand.ExitOk, attrCode);
+        Assert.Equal("", attrErr);
+        Assert.Contains("Тип изменён: Attribute.Повторов у Catalog.ЗдНастройки", attrOut);
+        Assert.Equal(MetadataCommand.ExitOk, valueCode);
+        Assert.Contains("Тип изменён: ValueType у Constant.ЗдАдресСервиса", valueOut);
+    }
+
+    [Fact]
+    public void SetType_Repeated_Reports_Same_Type()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+        env.Run("add", "catalog", "ЗдНастройки", "--attr", "Повторов: Число(3,0)");
+        env.Run("set-type", "catalog.ЗдНастройки", "Повторов", "--type", "Число(5,0)");
+
+        var (code, stdout, _) = env.Run(
+            "set-type", "catalog.ЗдНастройки", "Повторов", "--type", "Число(5,0)");
+
+        Assert.Equal(MetadataCommand.ExitOk, code);
+        Assert.Contains("Тип уже такой: Attribute.Повторов", stdout);
+    }
+
+    [Fact]
+    public void SetType_For_Tabular_Section_Attribute_Uses_Dotted_Path()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+        env.Run("add", "catalog", "ЗдНастройки");
+        env.Run("add", "tabular-section", "catalog.ЗдНастройки", "Товары",
+            "--attr", "Количество: Число(10,2)");
+
+        var (code, stdout, stderr) = env.Run(
+            "set-type", "catalog.ЗдНастройки", "Товары.Количество", "--type", "Число(15,3)");
+
+        Assert.Equal(MetadataCommand.ExitOk, code);
+        Assert.Equal("", stderr);
+        Assert.Contains("Тип изменён: TabularSection.Товары.Количество", stdout);
+    }
+
+    [Fact]
+    public void SetType_Without_Type_Is_Usage_Error()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+        env.Run("add", "catalog", "ЗдНастройки");
+
+        var (code, _, stderr) = env.Run("set-type", "catalog.ЗдНастройки", "Повторов");
+
+        Assert.Equal(MetadataCommand.ExitUsage, code);
+        Assert.Contains("укажите новый тип", stderr);
+    }
+
+    [Fact]
+    public void SetType_Of_Value_For_Catalog_Is_Usage_Error()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+        env.Run("add", "catalog", "ЗдНастройки");
+
+        var (code, _, stderr) = env.Run("set-type", "catalog.ЗдНастройки", "--type", "Строка");
+
+        Assert.Equal(MetadataCommand.ExitUsage, code);
+        Assert.Contains("нет типа значения", stderr);
+    }
+
+    [Fact]
+    public void SetType_Of_Missing_Attribute_Is_Runtime_Error()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+        env.Run("add", "catalog", "ЗдНастройки", "--attr", "Повторов: Число(3,0)");
+
+        var (code, _, stderr) = env.Run(
+            "set-type", "catalog.ЗдНастройки", "Повтор", "--type", "Число(5,0)");
+
+        Assert.Equal(MetadataCommand.ExitError, code);
+        Assert.Contains("нет реквизита 'Повтор'", stderr);
+        Assert.Contains("Есть: Повторов", stderr);
+    }
+
+    // ───────────── remove attribute|tabular-section|ts-attribute ─────────────
+
+    [Fact]
+    public void Remove_Attribute_And_Tabular_Section_From_Object()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+        env.Run("add", "catalog", "ЗдНастройки", "--attr", "Повторов: Число(3,0)");
+        env.Run("add", "tabular-section", "catalog.ЗдНастройки", "Товары",
+            "--attr", "Количество: Число(10,2)");
+
+        var (attrCode, attrOut, _) = env.Run(
+            "remove", "attribute", "catalog.ЗдНастройки", "Повторов");
+        var (columnCode, columnOut, _) = env.Run(
+            "remove", "ts-attribute", "catalog.ЗдНастройки", "Товары", "Количество");
+        var (sectionCode, sectionOut, _) = env.Run(
+            "remove", "tabular-section", "catalog.ЗдНастройки", "Товары");
+
+        Assert.Equal(MetadataCommand.ExitOk, attrCode);
+        Assert.Contains("Удалено: Attribute.Повторов", attrOut);
+        Assert.Equal(MetadataCommand.ExitOk, columnCode);
+        Assert.Contains("Удалено: TabularSection.Товары.Количество", columnOut);
+        Assert.Equal(MetadataCommand.ExitOk, sectionCode);
+        Assert.Contains("Удалено: TabularSection.Товары", sectionOut);
+    }
+
+    [Fact]
+    public void Remove_Attribute_Of_Missing_Is_Runtime_Error()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+        env.Run("add", "catalog", "ЗдНастройки");
+
+        var (code, _, stderr) = env.Run(
+            "remove", "attribute", "catalog.ЗдНастройки", "Повторов");
+
+        Assert.Equal(MetadataCommand.ExitError, code);
+        Assert.Contains("нет реквизита 'Повторов'", stderr);
+        Assert.Contains("Состав пуст", stderr);
+    }
+
+    [Fact]
+    public void Remove_Attribute_With_Flags_Is_Usage_Error()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+        env.Run("add", "catalog", "ЗдНастройки", "--attr", "Повторов: Число(3,0)");
+
+        var (code, _, stderr) = env.Run(
+            "remove", "attribute", "catalog.ЗдНастройки", "Повторов", "--type", "Число");
+
+        Assert.Equal(MetadataCommand.ExitUsage, code);
+        Assert.Contains("у remove нет флагов", stderr);
+    }
 }

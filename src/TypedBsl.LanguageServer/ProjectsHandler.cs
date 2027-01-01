@@ -175,6 +175,29 @@ public sealed class ProjectMetadataDto
 
     /// <summary>Значения перечисления (для вида <c>Enum</c>).</summary>
     public List<string> Values { get; set; } = new();
+
+    /// <summary>
+    /// Тип значения константы/параметра сеанса (<c>Строка</c>); пусто — вид не
+    /// объект-значение либо тип «Любое». Мастер правки показывает его как
+    /// текущее значение поля типа.
+    /// </summary>
+    public string? ValueType { get; set; }
+
+    /// <summary>
+    /// Табличные части объекта с колонками. Нужны мастеру правки
+    /// (<c>typedbsl.editMetadata</c>): выбрать ТЧ или её реквизит для удаления
+    /// или смены типа можно только из готового списка.
+    /// </summary>
+    public List<ProjectTabularSectionDto> TabularSections { get; set; } = new();
+}
+
+/// <summary>Табличная часть объекта вклада (узел состава в списке проектов).</summary>
+public sealed class ProjectTabularSectionDto
+{
+    public string Name { get; set; } = "";
+
+    /// <summary>Колонки строками «Имя: Тип» — как реквизиты объекта.</summary>
+    public List<string> Columns { get; set; } = new();
 }
 
 /// <summary>Модуль проекта: имя в 1С, файл, вид.</summary>
@@ -310,6 +333,12 @@ public sealed class ProjectsListHandler : IJsonRpcRequestHandler<ProjectsListPar
                         : Path.GetFullPath(Path.Combine(view.Directory, entity.File)),
                     Attributes = entity.Attributes.Select(a => $"{a.Name}: {a.Type}").ToList(),
                     Values = entity.EnumValues.ToList(),
+                    ValueType = entity.ValueType?.ToString(),
+                    TabularSections = entity.TabularSectionsOrEmpty.Select(ts => new ProjectTabularSectionDto
+                    {
+                        Name = ts.Name,
+                        Columns = ts.Columns.Select(c => $"{c.Name}: {c.Type}").ToList(),
+                    }).ToList(),
                 });
             }
         }

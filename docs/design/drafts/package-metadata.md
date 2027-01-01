@@ -284,8 +284,18 @@ UX: `package list`/`info` показывают вклад («метаданны�
 `xs:*`/`cfg:*`), `MetadataUuid` (v5), `MetadataScaffolder` (файл вклада +
 идемпотентная правка манифеста), `MetadataCommand`/`MetadataArguments` в CLI.
 Осталось из §10.2: `add attribute`, `add tabular-section|dimension|resource`,
-`metadata import <XML>`, подсказка в диагностике (§10.2, последний пункт),
-команда в палитре VS Code.
+`metadata import <XML>`, подсказка в диагностике (§10.2, последний пункт).
+
+**В VS Code** тот же сценарий — мастером: команда `TypedBSL: добавить объект
+метаданных (вклад)` (палитра, меню узла проекта в панели «Проект», контекстное
+меню папки) спрашивает проект → вид → имя → реквизиты (`Имя: Тип`) или значения
+перечисления и вызывает сервер: `typedbsl/metadata/add` →
+`MetadataScaffolder.Add` (тот же код, что у CLI), список видов —
+`typedbsl/metadata/kinds` (`MetadataKind.All`, чтобы таблица видов не
+дублировалась в TypeScript). Состав вклада виден в панели «Проект» группой
+«Метаданные вклада» (`typedbsl/projects/list` отдаёт его тем же
+`MetadataScaffolder.List`), у `MetadataEntity` появилось поле `File` — путь
+объекта от корня выгрузки/вклада.
 
 ### 10.1. Что не так с «выгрузкой из Конфигуратора»
 
@@ -313,7 +323,7 @@ typedbsl metadata add catalog ЗдНастройки --attr "АдресСерв�
   uuid: 9f2c1b7e-… (детерминированный: имя пакета + Catalog.ЗдНастройки)
 Манифест: typedbsl.json — version 3, provides.metadata = "metadata"
 Дальше: typedbsl metadata add attribute ЗдНастройки Кэшировать --type Булево
-Проверить: typedbsl build
+Проверить: typedbsl --project typedbsl.json --out-dir out
 ```
 
 Дальше — тот же инструмент, точечно и идемпотентно:
@@ -382,4 +392,4 @@ typedbsl metadata add catalog ЗдНастройки --attr "АдресСерв�
 | `Semantics/Metadata/` | обратный маппинг типа `--type` → `xs:*`/`cfg:*` + квалификаторы |
 | `MetadataScaffolder` (новый, рядом с `ProjectInitializer`) | `add`/`list`/`import`: файлы вклада + правка манифеста (`provides.metadata`, `version: 3`) |
 | `src/TypedBsl.Cli/Program.cs` | подкоманда `metadata` (как `package`: своя ветка до `ArgumentParser`) |
-| VS Code | позже: команда в палитре, вызывающая тот же CLI |
+| VS Code | сделано: `vscode-extension/src/metadataAdd.ts` (мастер) → `typedbsl/metadata/add`, список видов — `typedbsl/metadata/kinds` (`MetadataHandler.cs`); состав вклада — в панели «Проект» (`projectTree.ts`, `ProjectsHandler.cs`) |

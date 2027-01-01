@@ -1,0 +1,323 @@
+using TypedBsl.Compiler.Compilation.Project;
+using TypedBsl.Compiler.Semantics.Metadata;
+using TypedBsl.LanguageServer;
+using Xunit;
+
+namespace TypedBsl.LanguageServer.Tests;
+
+/// <summary>
+/// Кастомные запросы мастера «TypedBSL: добавить объект метаданных» (PKG-7h):
+/// <c>typedbsl/metadata/kinds</c> (список видов для QuickPick) и
+/// <c>typedbsl/metadata/add</c> (тот же <see cref="MetadataScaffolder"/>, что у
+/// <c>typedbsl metadata add</c>), плюс состав вклада в
+/// <c>typedbsl/projects/list</c> (группа «Метаданные вклада» в панели «Проект»).
+/// </summary>
+public class MetadataToolsTests
+{
+    private sealed class TempProject : IDisposable
+    {
+        public string Root { get; }
+        public string ManifestPath { get; }
+
+        public TempProject(string version = "2")
+        {
+            Root = Path.Combine(Path.GetTempPath(), "ls-metadata-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Root);
+            ManifestPath = Path.Combine(Root, "typedbsl.json");
+            File.WriteAllText(ManifestPath,
+                $$"""{ "version": {{version}}, "name": "zod-1c", "modules": [] }""");
+        }
+
+        public string ContributionFile(string relative)
+            => Path.Combine(Root, "metadata", relative.Replace('/', Path.DirectorySeparatorChar));
+
+        public void Dispose()
+        {
+            try { Directory.Delete(Root, recursive: true); } catch { }
+        }
+    }
+
+    // ───────────── typedbsl/metadata/kinds ─────────────
+
+    [Fact]
+    public async Task Kinds_Lists_Every_Metadata_Kind_With_Russian_Title()
+    {
+        var handler = new MetadataKindsHandler();
+
+        var result = await handler.Handle(new MetadataKindsParams(), CancellationToken.None);
+
+        Assert.Equal(MetadataKind.All.Count, result.Kinds.Count);
+        var catalog = Assert.Single(result.Kinds, k => k.Kind == "Catalog");
+        Assert.Equal("Справочник", catalog.Title);
+        Assert.Equal("Catalogs", catalog.Folder);
+        Assert.False(catalog.Enum);
+        Assert.True(catalog.TabularSections);
+
+        // Перечисление помечено: мастер спрашивает значения, а не реквизиты.
+        var @enum = Assert.Single(result.Kinds, k => k.Kind == "Enum");
+        Assert.True(@enum.Enum);
+        Assert.False(@enum.TabularSections);
+    }
+
+    // ───────────── typedbsl/metadata/add ─────────────
+
+    [Fact]
+    public async Task Add_Creates_Object_With_Attributes_And_Deterministic_Uuid()
+    {
+        using var p = new TempProject();
+        var handler = new MetadataAddHandler(new ProjectLoader());
+
+        var result = await handler.Handle(new MetadataAddParams
+        {
+            Manifest = p.ManifestPath,
+            Kind = "Catalog",
+            Name = "ЗдНастройки",
+            Attributes = new List<MetadataAttributeParams>
+            {
+                new() { Name = "АдресСервиса", Type = "Строка(200)" },
+            },
+        }, CancellationToken.None);
+
+        Assert.True(result.Ok, result.Error);
+        Assert.True(result.Created);
+        Assert.Equal("Catalog", result.Kind);
+        Assert.Equal("ЗдНастройки", result.Name);
+        Assert.Equal(new[] { "АдресСервиса" }, result.Attributes);
+        // uuid детерминированный: тот же, что посчитал бы CLI для этого пакета.
+        Assert.Equal(MetadataUuid.Entity("zod-1c", "Catalog", "ЗдНастройки"), result.Uuid);
+        Assert.Equal("metadata/Catalogs/Справочник.ЗдНастройки.xml", result.File);
+        Assert.True(File.Exists(result.FullPath));
+        Assert.Equal(p.ContributionFile("Catalogs/Справочник.ЗдНастройки.xml"), result.FullPath);
+
+        // Манифест дописан командой: provides.metadata и версия формата.
+        Assert.True(result.ManifestChanged);
+        var manifest = File.ReadAllText(p.ManifestPath);
+        Assert.Contains("\"metadata\": \"metadata\"", manifest);
+        Assert.Contains("\"version\": 3", manifest);
+    }
+
+    [Fact]
+    public async Task Add_Repeated_Keeps_Hand_Edited_File()
+    {
+        using var p = new TempProject();
+        var handler = new MetadataAddHandler(new ProjectLoader());
+        var first = await handler.Handle(new MetadataAddParams
+        {
+            Manifest = p.ManifestPath, Kind = "Catalog", Name = "ЗдНастройки",
+        }, CancellationToken.None);
+        Assert.True(first.Created);
+
+        // Автор дописал в XML своё свойство — повторный add его не затирает.
+        var xml = File.ReadAllText(first.FullPath);
+        var edited = xml.Replace("<Name>ЗдНастройки</Name>", "<Name>ЗдНастройки</Name><!-- ручная правка -->");
+        File.WriteAllText(first.FullPath, edited);
+
+        var second = await handler.Handle(new MetadataAddParams
+        {
+            Manifest = p.ManifestPath, Kind = "Catalog", Name = "ЗдНастройки",
+        }, CancellationToken.None);
+
+        Assert.True(second.Ok, second.Error);
+        Assert.False(second.Created);
+        Assert.Equal(first.Uuid, second.Uuid);
+        Assert.Equal(edited, File.ReadAllText(first.FullPath));
+    }
+
+    [Fact]
+    public async Task Add_Accepts_Russian_Kind_Name()
+    {
+        using var p = new TempProject();
+        var handler = new MetadataAddHandler(new ProjectLoader());
+
+        var result = await handler.Handle(new MetadataAddParams
+        {
+            Manifest = p.ManifestPath, Kind = "Справочник", Name = "ЗдНастройки",
+        }, CancellationToken.None);
+
+        Assert.True(result.Ok, result.Error);
+        Assert.Equal("Catalog", result.Kind);
+        Assert.True(File.Exists(result.FullPath));
+    }
+
+    [Fact]
+    public async Task Add_Enum_With_Values_Writes_Values()
+    {
+        using var p = new TempProject();
+        var handler = new MetadataAddHandler(new ProjectLoader());
+
+        var result = await handler.Handle(new MetadataAddParams
+        {
+            Manifest = p.ManifestPath,
+            Kind = "Enum",
+            Name = "Зд_ВидыОбработки",
+            Values = new List<string> { "Чтение", "Запись" },
+        }, CancellationToken.None);
+
+        Assert.True(result.Ok, result.Error);
+        Assert.Equal(new[] { "Чтение", "Запись" }, result.Values);
+        Assert.Equal("metadata/Enums/Перечисление.Зд_ВидыОбработки.xml", result.File);
+        Assert.Contains("Чтение", File.ReadAllText(result.FullPath));
+    }
+
+    // ───────────── ошибки ввода: ответ с текстом, а не исключение ─────────────
+
+    [Fact]
+    public async Task Add_Unknown_Kind_Is_Error_With_Available_Kinds()
+    {
+        using var p = new TempProject();
+        var handler = new MetadataAddHandler(new ProjectLoader());
+
+        var result = await handler.Handle(new MetadataAddParams
+        {
+            Manifest = p.ManifestPath, Kind = "spravochnik", Name = "ЗдНастройки",
+        }, CancellationToken.None);
+
+        Assert.False(result.Ok);
+        Assert.Contains("неизвестный вид 'spravochnik'", result.Error);
+        Assert.Contains("Catalog", result.Error);
+        // Ничего не записано: ни файла вклада, ни правки манифеста.
+        Assert.False(Directory.Exists(Path.Combine(p.Root, "metadata")));
+        Assert.DoesNotContain("provides", File.ReadAllText(p.ManifestPath));
+    }
+
+    [Fact]
+    public async Task Add_Unrecognized_Attribute_Type_Is_Error()
+    {
+        using var p = new TempProject();
+        var handler = new MetadataAddHandler(new ProjectLoader());
+
+        var result = await handler.Handle(new MetadataAddParams
+        {
+            Manifest = p.ManifestPath,
+            Kind = "Catalog",
+            Name = "ЗдНастройки",
+            Attributes = new List<MetadataAttributeParams>
+            {
+                new() { Name = "АдресСервиса", Type = "СправочникСсылка." },
+            },
+        }, CancellationToken.None);
+
+        Assert.False(result.Ok);
+        Assert.Contains("АдресСервиса", result.Error);
+    }
+
+    [Fact]
+    public async Task Add_Values_For_Non_Enum_Is_Error()
+    {
+        using var p = new TempProject();
+        var handler = new MetadataAddHandler(new ProjectLoader());
+
+        var result = await handler.Handle(new MetadataAddParams
+        {
+            Manifest = p.ManifestPath,
+            Kind = "Catalog",
+            Name = "ЗдНастройки",
+            Values = new List<string> { "Чтение" },
+        }, CancellationToken.None);
+
+        Assert.False(result.Ok);
+        Assert.Contains("перечислени", result.Error);
+    }
+
+    [Fact]
+    public async Task Add_Without_Manifest_Is_Error()
+    {
+        var handler = new MetadataAddHandler(new ProjectLoader());
+
+        var result = await handler.Handle(new MetadataAddParams
+        {
+            Manifest = "", Kind = "Catalog", Name = "ЗдНастройки",
+        }, CancellationToken.None);
+
+        Assert.False(result.Ok);
+        Assert.Contains("манифест", (result.Error ?? string.Empty).ToLowerInvariant());
+    }
+
+    // ───────────── состав вклада в панели «Проект» ─────────────
+
+    [Fact]
+    public async Task ProjectsList_Shows_Contribution_Objects()
+    {
+        using var p = new TempProject();
+        var added = await new MetadataAddHandler(new ProjectLoader()).Handle(
+            new MetadataAddParams
+            {
+                Manifest = p.ManifestPath,
+                Kind = "Catalog",
+                Name = "ЗдНастройки",
+                Attributes = new List<MetadataAttributeParams>
+                {
+                    new() { Name = "АдресСервиса", Type = "Строка(200)" },
+                },
+            }, CancellationToken.None);
+        Assert.True(added.Ok, added.Error);
+
+        var handler = new ProjectsListHandler(new ProjectLoader(), new WorkspaceState());
+        var list = await handler.Handle(
+            new ProjectsListParams { Manifests = new List<string> { p.ManifestPath } },
+            CancellationToken.None);
+
+        var project = Assert.Single(list.Projects);
+        Assert.Equal("metadata", project.MetadataContribution);
+        var entity = Assert.Single(project.Metadata);
+        Assert.Equal("Catalog", entity.Kind);
+        Assert.Equal("Справочник", entity.Title);
+        Assert.Equal("ЗдНастройки", entity.Name);
+        Assert.Equal(added.Uuid, entity.Uuid);
+        Assert.Equal(added.FullPath, entity.File);
+        var attribute = Assert.Single(entity.Attributes);
+        Assert.StartsWith("АдресСервиса: Строка", attribute);
+    }
+
+    [Fact]
+    public async Task ProjectsList_Without_Contribution_Has_No_Metadata_Group()
+    {
+        using var p = new TempProject();
+        var handler = new ProjectsListHandler(new ProjectLoader(), new WorkspaceState());
+
+        var list = await handler.Handle(
+            new ProjectsListParams { Manifests = new List<string> { p.ManifestPath } },
+            CancellationToken.None);
+
+        var project = Assert.Single(list.Projects);
+        Assert.Null(project.MetadataContribution);
+        Assert.Empty(project.Metadata);
+    }
+
+    // ───────────── контракт с расширением VS Code ─────────────
+
+    /// <summary>
+    /// Команда мастера в расширении и её запросы не разъехались с сервером:
+    /// одни и те же имена методов LSP (`typedbsl/metadata/add`,
+    /// `typedbsl/metadata/kinds`) и зарегистрированная в <c>package.json</c>
+    /// команда. Ловит переименование в C# без правки TypeScript (и наоборот).
+    /// </summary>
+    [Fact]
+    public void Extension_Command_Uses_The_Same_Requests()
+    {
+        var extension = Path.Combine(RepoRoot(), "vscode-extension");
+        var command = File.ReadAllText(Path.Combine(extension, "src", "metadataAdd.ts"));
+        var activation = File.ReadAllText(Path.Combine(extension, "src", "extension.ts"));
+        var manifest = File.ReadAllText(Path.Combine(extension, "package.json"));
+
+        Assert.Contains("'typedbsl/metadata/add'", command);
+        Assert.Contains("'typedbsl/metadata/kinds'", command);
+        Assert.Contains("'typedbsl.addMetadata'", command);
+        Assert.Contains("registerMetadataAdd(", activation);
+        Assert.Contains("\"typedbsl.addMetadata\"", manifest);
+    }
+
+    private static string RepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "vscode-extension", "package.json")))
+                return dir.FullName;
+            dir = dir.Parent;
+        }
+        throw new InvalidOperationException(
+            "Корень репозитория не найден (искали vscode-extension/package.json) " +
+            $"от '{AppContext.BaseDirectory}'.");
+    }
+}

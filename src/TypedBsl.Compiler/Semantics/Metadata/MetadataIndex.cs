@@ -17,6 +17,13 @@ public sealed record MetadataTabularSection(
 /// (вид, имя) совпадает и uuid тот же. <c>null</c> — uuid в XML не указан
 /// (рукописная выгрузка, вклад без него): объект считается другим.
 /// </param>
+/// <param name="File">
+/// Файл объекта относительно корня выгрузки/вклада, POSIX-вид
+/// (<c>Catalogs/Справочник.ЗдНастройки.xml</c>). Нужен тем, кто показывает
+/// состав вклада (<c>typedbsl metadata list</c>, панель «Проект» в VS Code):
+/// откуда объект и что открыть. <c>null</c> — путь неизвестен (объект собран
+/// вручную, не из файла).
+/// </param>
 public sealed record MetadataEntity(
     string Kind,
     string Name,
@@ -25,7 +32,8 @@ public sealed record MetadataEntity(
     IReadOnlyList<MetadataTabularSection>? TabularSections = null,
     IReadOnlyList<MetadataAttribute>? Dimensions = null,
     IReadOnlyList<MetadataAttribute>? Resources = null,
-    string? Uuid = null)
+    string? Uuid = null,
+    string? File = null)
 {
     public IReadOnlyList<MetadataTabularSection> TabularSectionsOrEmpty
         => TabularSections ?? Array.Empty<MetadataTabularSection>();

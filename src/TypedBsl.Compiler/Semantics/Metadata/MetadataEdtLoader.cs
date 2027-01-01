@@ -72,7 +72,7 @@ public static class MetadataEdtLoader
         // Папка вида и тег корня — из единой таблицы MetadataKind.All:
         // Catalogs/Catalog, Documents/Document, ..., InformationRegisters/InformationRegister.
         foreach (var kind in MetadataKind.All)
-            LoadKind(index, Path.Combine(sourceRoot, kind.Folder), kind.Kind);
+            LoadKind(index, Path.Combine(sourceRoot, kind.Folder), kind.Kind, sourceRoot);
 
         // Имена значений глобальных «библиотек значений»: в Designer они лежат списком
         // в Configuration.xml → ChildObjects, в EDT — папками объектов.
@@ -125,7 +125,7 @@ public static class MetadataEdtLoader
     /// Корень файла — <c>mdclass:&lt;Вид&gt;</c>; файлы с другим корнем (например,
     /// <c>StyleItem</c> в <c>StyleItems</c> или форма внутри папки объекта) пропускаем.
     /// </summary>
-    private static void LoadKind(MetadataIndex index, string dir, string kind)
+    private static void LoadKind(MetadataIndex index, string dir, string kind, string sourceRoot)
     {
         if (!Directory.Exists(dir)) return;
         foreach (var file in EnumerateObjectFiles(dir))
@@ -139,7 +139,13 @@ public static class MetadataEdtLoader
                 var entity = kind.Equals("Enum", StringComparison.OrdinalIgnoreCase)
                     ? ParseEnum(root)
                     : ParseEntity(root, kind, index);
-                if (entity is not null) index.Add(entity);
+                // Файл объекта (PKG-7h): путь от корня выгрузки в POSIX-виде —
+                // по нему `metadata list` и панель «Проект» показывают, что открыть.
+                if (entity is not null)
+                    index.Add(entity with
+                    {
+                        File = Path.GetRelativePath(sourceRoot, file).Replace('\\', '/'),
+                    });
             }
             catch
             {

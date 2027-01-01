@@ -81,6 +81,10 @@ var server = await LanguageServer.From(options =>
         .WithHandler<TestsListHandler>()
         .WithHandler<TestsRunHandler>()
         .WithHandler<ProjectInitHandler>()
+        // Вклад метаданных: мастер «TypedBSL: добавить объект метаданных»
+        // (список видов и создание объекта тем же MetadataScaffolder, что у CLI).
+        .WithHandler<MetadataKindsHandler>()
+        .WithHandler<MetadataAddHandler>()
         // Панель «TypedBSL: Проект»: проекты окна → модули → Records.
         .WithHandler<ProjectsListHandler>()
         // Экспорт внешней декларации модуля (.d.tbsl) из редактора.

@@ -3,6 +3,7 @@ using OmniSharp.Extensions.JsonRpc;
 using OmniSharp.Extensions.LanguageServer.Protocol.Models;
 using TypedBsl.Compiler.Compilation;
 using TypedBsl.Compiler.Compilation.Project;
+using TypedBsl.Compiler.Semantics.Metadata;
 using TypedBsl.Compiler.Semantics.Query;
 using Range = OmniSharp.Extensions.LanguageServer.Protocol.Models.Range;
 
@@ -131,11 +132,49 @@ public sealed class ProjectDto
     public List<ProjectModuleDto> Modules { get; set; } = new();
 
     /// <summary>
+    /// Путь вклада метаданных из манифеста (<c>provides.metadata</c>);
+    /// <c>null</c> — вклад не объявлен. Панель «Проект» показывает по нему
+    /// группу «Метаданные вклада».
+    /// </summary>
+    public string? MetadataContribution { get; set; }
+
+    /// <summary>
+    /// Объекты вклада метаданных проекта (PKG-7h): тот же список, что у
+    /// <c>typedbsl metadata list</c> — <see cref="MetadataScaffolder.List"/>.
+    /// Пусто — вклада нет или он пуст.
+    /// </summary>
+    public List<ProjectMetadataDto> Metadata { get; set; } = new();
+
+    /// <summary>
     /// Диагностики загрузки проекта (<c>LoadProjectPass</c>): битый манифест,
     /// нет файла модуля, ошибка разбора модуля. Показываются у узла проекта,
     /// чтобы пустой список модулей не выглядел нормой.
     /// </summary>
     public List<string> Errors { get; set; } = new();
+}
+
+/// <summary>Объект вклада метаданных проекта (узел панели «Проект»).</summary>
+public sealed class ProjectMetadataDto
+{
+    /// <summary>XML-тег вида (<c>Catalog</c>).</summary>
+    public string Kind { get; set; } = "";
+
+    /// <summary>Русское имя вида (<c>Справочник</c>) — то, что видно в дереве.</summary>
+    public string Title { get; set; } = "";
+
+    public string Name { get; set; } = "";
+
+    /// <summary>Детерминированный uuid объекта; <c>null</c> — в XML не указан.</summary>
+    public string? Uuid { get; set; }
+
+    /// <summary>Абсолютный путь XML объекта — узел дерева открывает его.</summary>
+    public string File { get; set; } = "";
+
+    /// <summary>Реквизиты строками «Имя: Тип» (как их печатает <c>metadata list</c>).</summary>
+    public List<string> Attributes { get; set; } = new();
+
+    /// <summary>Значения перечисления (для вида <c>Enum</c>).</summary>
+    public List<string> Values { get; set; } = new();
 }
 
 /// <summary>Модуль проекта: имя в 1С, файл, вид.</summary>
@@ -234,9 +273,51 @@ public sealed class ProjectsListHandler : IJsonRpcRequestHandler<ProjectsListPar
                 }
                 project.Modules.Add(dto);
             }
+            AddMetadata(project, full);
             result.Projects.Add(project);
         }
         return Task.FromResult(result);
+    }
+
+    /// <summary>
+    /// Объекты вклада метаданных проекта (PKG-7h): тот же список, что у
+    /// <c>typedbsl metadata list</c> (<see cref="MetadataScaffolder.List"/>).
+    /// Вклад не объявлен, папки нет или манифест не читается — группа
+    /// «Метаданные вклада» в панели просто не появляется (ошибки манифеста уже
+    /// лежат в <see cref="ProjectDto.Errors"/>).
+    /// </summary>
+    private static void AddMetadata(ProjectDto project, string manifest)
+    {
+        try
+        {
+            var view = MetadataScaffolder.List(manifest);
+            project.MetadataContribution = view.DeclaredPath;
+            if (view.Directory is null || !view.Exists) return;
+
+            foreach (var entity in view.Entities.OrderBy(e => e.Kind).ThenBy(e => e.Name))
+            {
+                project.Metadata.Add(new ProjectMetadataDto
+                {
+                    Kind = entity.Kind,
+                    Title = MetadataKind.ByKind(entity.Kind)?.Prefix ?? entity.Kind,
+                    Name = entity.Name,
+                    Uuid = entity.Uuid,
+                    // Файл объекта — абсолютный: узел дерева открывает его в
+                    // редакторе. `entity.File` в POSIX-виде, поэтому GetFullPath
+                    // (а не просто Combine) — он приводит разделители к ОС.
+                    File = entity.File is null
+                        ? ""
+                        : Path.GetFullPath(Path.Combine(view.Directory, entity.File)),
+                    Attributes = entity.Attributes.Select(a => $"{a.Name}: {a.Type}").ToList(),
+                    Values = entity.EnumValues.ToList(),
+                });
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException
+            or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            // Манифест не читается — состав вклада неизвестен.
+        }
     }
 
     private IEnumerable<string> Manifests(ProjectsListParams request)

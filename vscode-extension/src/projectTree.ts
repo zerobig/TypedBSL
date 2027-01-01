@@ -30,12 +30,29 @@ interface ProjectModuleDto {
     records: ProjectRecordDto[];
 }
 
+/// Объект вклада метаданных проекта (`provides.metadata`): вид, имя, uuid,
+/// файл XML и реквизиты — тот же список, что у `typedbsl metadata list`.
+interface ProjectMetadataDto {
+    kind: string;
+    /// Русское имя вида (`Справочник`) — то, что видно в дереве.
+    title: string;
+    name: string;
+    uuid?: string | null;
+    /// Абсолютный путь XML — узел открывает его в редакторе.
+    file: string;
+    attributes: string[];
+    values: string[];
+}
+
 /// Проект окна (`typedbsl.json`).
 interface ProjectDto {
     name: string;
     manifest: string;
     directory: string;
     modules: ProjectModuleDto[];
+    /// Путь вклада из `provides.metadata`; null — вклад не объявлен.
+    metadataContribution?: string | null;
+    metadata: ProjectMetadataDto[];
     errors: string[];
 }
 
@@ -52,6 +69,8 @@ type ProjectNode =
     | { kind: 'modules'; project: ProjectDto }
     | { kind: 'module'; project: ProjectDto; module: ProjectModuleDto; resourceUri: vscode.Uri }
     | { kind: 'record'; project: ProjectDto; module: ProjectModuleDto; record: ProjectRecordDto; resourceUri: vscode.Uri }
+    | { kind: 'metadata'; project: ProjectDto }
+    | { kind: 'metadataObject'; project: ProjectDto; entity: ProjectMetadataDto; resourceUri: vscode.Uri }
     | { kind: 'tests'; project: ProjectDto }
     | { kind: 'suite'; project: ProjectDto; suite: TestSuiteDto; resourceUri: vscode.Uri }
     | { kind: 'case'; project: ProjectDto; suite: TestSuiteDto; testCase: TestCaseDto; resourceUri: vscode.Uri }
@@ -193,6 +212,8 @@ class ProjectTreeProvider implements vscode.TreeDataProvider<ProjectNode> {
                 const children: ProjectNode[] = [];
                 if (node.project.modules.length > 0)
                     children.push({ kind: 'modules', project: node.project });
+                if (node.project.metadata.length > 0)
+                    children.push({ kind: 'metadata', project: node.project });
                 if (this.suitesOf(node.project).length > 0)
                     children.push({ kind: 'tests', project: node.project });
                 for (const message of node.project.errors)
@@ -213,6 +234,13 @@ class ProjectTreeProvider implements vscode.TreeDataProvider<ProjectNode> {
                     module: node.module,
                     record,
                     resourceUri: vscode.Uri.file(node.module.file),
+                }));
+            case 'metadata':
+                return node.project.metadata.map((entity) => ({
+                    kind: 'metadataObject' as const,
+                    project: node.project,
+                    entity,
+                    resourceUri: vscode.Uri.file(entity.file),
                 }));
             case 'tests':
                 return this.suitesOf(node.project).map((suite) => ({
@@ -268,6 +296,11 @@ function buildItem(node: ProjectNode, suiteCount: number): vscode.TreeItem {
             return moduleItem(node);
         case 'record':
             return recordItem(node);
+        case 'metadata':
+            return groupItem(`Метаданные вклада (${node.project.metadata.length})`,
+                `metadata|${node.project.manifest}`, 'database');
+        case 'metadataObject':
+            return metadataItem(node);
         case 'tests':
             return groupItem(`Тесты (${suiteCount})`,
                 `tests|${node.project.manifest}`, 'beaker',
@@ -365,6 +398,34 @@ function recordItem(
     return item;
 }
 
+/// Узел объекта вклада метаданных: имя, вид в описании, в подсказке — файл
+/// вклада, uuid и реквизиты (то же, что печатает `typedbsl metadata list`).
+function metadataItem(
+    node: Extract<ProjectNode, { kind: 'metadataObject' }>,
+): vscode.TreeItem {
+    const { project, entity } = node;
+    const item = new vscode.TreeItem(entity.name, vscode.TreeItemCollapsibleState.None);
+    item.id = `metadata|${project.manifest}|${entity.kind}|${entity.name}`;
+    item.description = entity.title;
+    item.tooltip = metadataTooltip(entity);
+    item.iconPath = new vscode.ThemeIcon('symbol-field');
+    item.contextValue = 'typedbslMetadataObject';
+    item.command = {
+        command: 'typedbsl.openProjectNode',
+        title: 'Открыть объект метаданных',
+        arguments: [node],
+    };
+    return item;
+}
+
+/// Подсказка объекта метаданных: файл, uuid, реквизиты/значения.
+function metadataTooltip(entity: ProjectMetadataDto): vscode.MarkdownString {
+    const lines = [entity.file, `uuid: ${entity.uuid ?? 'не указан'}`];
+    if (entity.attributes.length > 0) lines.push(`Реквизиты: ${entity.attributes.join(', ')}`);
+    if (entity.values.length > 0) lines.push(`Значения: ${entity.values.join(', ')}`);
+    return new vscode.MarkdownString(lines.join('  \n'));
+}
+
 /// Узел набора: имя, модуль в описании, кейсы — дети.
 function suiteItem(node: Extract<ProjectNode, { kind: 'suite' }>): vscode.TreeItem {
     const item = new vscode.TreeItem(
@@ -428,6 +489,8 @@ function openTarget(node: ProjectNode): { file: string; position?: vscode.Positi
             return { file: node.module.file };
         case 'record':
             return { file: node.module.file, position: toPosition(node.record.range) };
+        case 'metadataObject':
+            return { file: node.entity.file };
         case 'suite':
             return { file: node.suite.file, position: toPosition(node.suite.range) };
         case 'case':

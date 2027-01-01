@@ -53,6 +53,8 @@ public class MetadataCommandTests
         Assert.Contains("Создан Catalog.ЗдНастройки → metadata/Catalogs/Справочник.ЗдНастройки.xml", stdout);
         Assert.Contains("Реквизиты: АдресСервиса: Строка(200)", stdout);
         Assert.Contains("provides.metadata = \"metadata\"", stdout);
+        // Подсказка «что дальше» ведёт на существующую команду сборки проекта.
+        Assert.Contains("typedbsl --project typedbsl.json --out-dir out", stdout);
         Assert.True(File.Exists(
             Path.Combine(env.Project, "metadata", "Catalogs", "Справочник.ЗдНастройки.xml")));
     }
@@ -199,6 +201,8 @@ public class MetadataCommandTests
         Assert.Contains("Вклад метаданных: metadata (объектов: 1)", stdout);
         Assert.Contains("Catalog.ЗдНастройки", stdout);
         Assert.Contains("Реквизиты: АдресСервиса: Строка", stdout);
+        // Файл объекта в выводе: видно, что править руками.
+        Assert.Contains("metadata/Catalogs/Справочник.ЗдНастройки.xml", stdout);
     }
 
     [Fact]

@@ -157,7 +157,8 @@ public static class MetadataCommand
                 $"version {ProjectManifest.ProvidesVersion}");
 
         stdout.WriteLine("Дальше: свойства, которых нет в команде, допишите в XML; " +
-                         "сборка покажет, что типы видны: typedbsl build");
+                         "сборка покажет, что типы видны: " +
+                         "typedbsl --project typedbsl.json --out-dir out");
     }
 
     private static void PrintExisting(TextWriter stdout, MetadataAddResult result)
@@ -198,7 +199,14 @@ public static class MetadataCommand
         stdout.WriteLine($"Вклад метаданных: {view.DeclaredPath} (объектов: {view.Entities.Count})");
         foreach (var entity in view.Entities.OrderBy(e => e.Kind).ThenBy(e => e.Name))
         {
-            stdout.WriteLine($"  {entity.Kind}.{entity.Name}  uuid {entity.Uuid ?? "не указан"}");
+            // Файл объекта — чтобы было видно, что править руками (свойства,
+            // которых нет в команде) и откуда объект взялся. `entity.File`
+            // относителен корня вклада, поэтому путь вклада добавляем здесь —
+            // в выводе это путь от каталога проекта (`metadata/Catalogs/…xml`).
+            var file = entity.File is null
+                ? string.Empty
+                : $"  {view.DeclaredPath!.TrimEnd('/')}/{entity.File}";
+            stdout.WriteLine($"  {entity.Kind}.{entity.Name}  uuid {entity.Uuid ?? "не указан"}{file}");
 
             if (entity.Attributes.Count > 0)
                 stdout.WriteLine($"    Реквизиты: {FormatAttributes(entity.Attributes)}");

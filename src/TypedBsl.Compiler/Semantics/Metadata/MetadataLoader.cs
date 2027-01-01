@@ -207,9 +207,20 @@ public static class MetadataLoader
             {
                 // Skip: битый XML или не наш формат.
             }
-            if (entity is not null) yield return entity;
+            // Файл объекта (PKG-7h): «Catalogs/Справочник.ЗдНастройки.xml» — по нему
+            // `metadata list` и панель «Проект» в VS Code показывают, откуда объект
+            // и что открыть. Папка вида — последний сегмент `dir`.
+            if (entity is not null)
+                yield return entity with
+                {
+                    File = $"{Path.GetFileName(TrimSeparators(dir))}/{Path.GetFileName(file)}",
+                };
         }
     }
+
+    /// <summary>Путь без завершающего разделителя каталога (<c>GetFileName</c> иначе вернёт пусто).</summary>
+    private static string TrimSeparators(string dir)
+        => dir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
     /// <summary>
     /// Имена объектов из <c>Configuration.xml → ChildObjects</c>, у которых нет

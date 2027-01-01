@@ -14,6 +14,11 @@ using TypedBsl.Compiler.Extern;
 if (args.Length > 0 && string.Equals(args[0], "package", StringComparison.OrdinalIgnoreCase))
     return PackageCommand.Execute(args[1..], Console.Out, Console.Error);
 
+// ─── metadata mode: объекты метаданных вклада (подкоманда `typedbsl metadata …`) ───
+// PKG-7h: `add` создаёт XML вклада и правит манифест, `list` показывает состав.
+if (args.Length > 0 && string.Equals(args[0], "metadata", StringComparison.OrdinalIgnoreCase))
+    return MetadataCommand.Execute(args[1..], Console.Out, Console.Error);
+
 var parsed = ArgumentParser.Parse(args);
 
 // P3-19: --timings — замеры по этапам. Печатаются в stderr по завершении
@@ -435,6 +440,8 @@ static void PrintHelp()
     Console.WriteLine("  typedbsl [опции] [input.tbsl]");
     Console.WriteLine("  typedbsl --project typedbsl.json --out-dir <dir> [опции]");
     Console.WriteLine("  typedbsl --init [--project <dir|typedbsl.json>]");
+    Console.WriteLine("  typedbsl metadata add <вид> <Имя> [--attr \"Имя: Тип\"]… [--project <dir>]");
+    Console.WriteLine("  typedbsl metadata list [--project <dir|typedbsl.json>]");
     Console.WriteLine("  typedbsl test [--project <dir|typedbsl.json>] [--strict] [--lint] [--keep]");
     Console.WriteLine("                [--filter <Набор[/Кейс]>] [--timeout <сек>] [--junit <file>]");
     Console.WriteLine("  typedbsl watch --project <dir|typedbsl.json> --out-dir <dir> [--strict] [--lint]");

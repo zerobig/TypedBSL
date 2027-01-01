@@ -1497,6 +1497,8 @@ typedbsl --init [--project <dir|typedbsl.json>]
 typedbsl test [--project <dir|typedbsl.json>] [--strict] [--lint] [--keep]
               [--filter <Набор[/Кейс]>] [--timeout <сек>] [--junit <file>]
 typedbsl package <команда> [--project <dir|typedbsl.json>] [флаги]
+typedbsl metadata add <вид> <Имя> [--attr "Имя: Тип"]… [--project <dir>]
+typedbsl metadata list [--project <dir|typedbsl.json>]
 typedbsl watch --project <dir|typedbsl.json> --out-dir <dir> [--strict] [--lint]
 ```
 
@@ -1525,6 +1527,22 @@ typedbsl watch --project <dir|typedbsl.json> --out-dir <dir> [--strict] [--lint]
 `--outdated`, `--refresh`, `--force`, `--version`, `--path`, `--out`) и коды
 выхода (0/1/2) — см. раздел «Пакеты», [docs/packages.md](docs/packages.md) и
 `typedbsl package --help`.
+
+У `typedbsl metadata` (PKG-7h) — тоже свои команды и коды выхода (0/1/2):
+
+```bash
+typedbsl metadata add catalog ЗдНастройки --attr "АдресСервиса: Строка(200)"
+typedbsl metadata list
+```
+
+`add` создаёт XML объекта метаданных в папке вклада
+(`metadata/Catalogs/Справочник.ЗдНастройки.xml`) с детерминированным `uuid`,
+дописывает `provides.metadata` и `version: 3` в `typedbsl.json` — объект,
+который раньше можно было получить только выгрузкой из Конфигуратора; `list`
+показывает состав вклада. Типы реквизитов — в синтаксисе TypedBSL
+(`Строка(200)`, `Число(10,2)`, `Булево`, `Дата`, `СправочникСсылка.Товары`,
+union через `|`); для перечисления — `--value Имя`. Подробнее —
+[docs/packages.md](docs/packages.md), `typedbsl metadata --help`.
 
 У внешних деклараций (`.d.tbsl`) тел нет, поэтому в `--lint` для них работают
 только правила уровня сигнатур (неиспользуемый/невыводимый generic-параметр,

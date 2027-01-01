@@ -278,6 +278,15 @@ UX: `package list`/`info` показывают вклад («метаданны�
 
 ## 10. Сценарий автора вклада: одна команда (`PKG-7h`)
 
+**Статус (12.2026): минимальный срез реализован.** `typedbsl metadata add <вид>
+<Имя> [--attr "Имя: Тип"] [--value Имя]` и `typedbsl metadata list` работают:
+`MetadataXmlWriter` (объект → XML Designer), `MetadataTypeText` (текст типа →
+`xs:*`/`cfg:*`), `MetadataUuid` (v5), `MetadataScaffolder` (файл вклада +
+идемпотентная правка манифеста), `MetadataCommand`/`MetadataArguments` в CLI.
+Осталось из §10.2: `add attribute`, `add tabular-section|dimension|resource`,
+`metadata import <XML>`, подсказка в диагностике (§10.2, последний пункт),
+команда в палитре VS Code.
+
 ### 10.1. Что не так с «выгрузкой из Конфигуратора»
 
 Реализованный `PKG-7a/7b` даёт примитив (XML вклада), но путь автора к нему —

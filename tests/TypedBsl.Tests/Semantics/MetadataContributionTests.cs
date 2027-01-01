@@ -252,6 +252,38 @@ public class MetadataContributionTests
     }
 
     [Fact]
+    public void Two_Contributions_Same_Name_Different_Uuid_Is_Conflict()
+    {
+        // Два пакета принесли объект с одним (вид, имя), но разными uuid: имена
+        // объектов конфигурации глобальны — ошибка с указанием обеих сторон, а
+        // не тихая перезапись. В индексе остаётся объект первого вклада (порядок
+        // зависимостей детерминирован).
+        using var export = new TempDir();
+        using var first = new TempDir();
+        first.Write("metadata/Catalogs/Справочник.Zod_Схема.xml",
+            Catalog("Zod_Схема", "11111111-1111-1111-1111-111111111111", ("ОтПервого", "xs:string")));
+        using var second = new TempDir();
+        second.Write("metadata/Catalogs/Справочник.Zod_Схема.xml",
+            Catalog("Zod_Схема", "22222222-2222-2222-2222-222222222222", ("ОтВторого", "xs:string")));
+
+        var result = MetadataLoader.LoadMerged(export.Root, new[]
+        {
+            Contribution(first.Root + "/metadata", "Вклад пакета a 1.0.0"),
+            Contribution(second.Root + "/metadata", "Вклад пакета b 1.0.0"),
+        });
+
+        var error = Assert.Single(result.Diagnostics);
+        Assert.Equal(DiagnosticCodes.MetadataContributionConflict, error.Code);
+        Assert.Equal(DiagnosticSeverity.Error, error.Severity);
+        Assert.Contains("Catalog.Zod_Схема", error.Message);
+        Assert.Contains("Вклад пакета a 1.0.0", error.Message);
+        Assert.Contains("Вклад пакета b 1.0.0", error.Message);
+        Assert.Contains("11111111-1111-1111-1111-111111111111", error.Message);
+        Assert.Contains("22222222-2222-2222-2222-222222222222", error.Message);
+        Assert.Equal("ОтПервого", Assert.Single(result.Index!.Entities["Catalog.Zod_Схема"].Attributes).Name);
+    }
+
+    [Fact]
     public void Empty_Contribution_Is_Warning()
     {
         using var export = new TempDir();

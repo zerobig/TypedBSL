@@ -209,7 +209,7 @@ public sealed class CompletionHandler : CompletionHandlerBase
                     k, new NamedType($"{MetadataObjectTypes.BaseName}.{k}"), MemberKind.Field))
                 .ToList();
 
-        var names = _knownNames.GetTypePrefixNames(_loader.GetMetadataRoot(uri), word);
+        var names = _knownNames.GetTypePrefixNames(_loader.GetMetadataIndexKey(uri), word);
         if (names is null || names.Count == 0) return Array.Empty<MemberInfo>();
 
         return names

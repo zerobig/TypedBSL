@@ -14,7 +14,12 @@ namespace TypedBsl.Compiler.Compilation.Project;
 /// (<see cref="ProjectContext.MetadataDirectory"/>), а если оно не задано —
 /// walk-up от <see cref="ProjectContext.ManifestDirectory"/>.
 ///
-/// Не ошибка, если выгрузки нет (single-file / тестовый проект):
+/// PKG-7b: к выгрузке примешиваются вклады метаданных
+/// (<see cref="ProjectContext.MetadataContributions"/>) — объекты, которые
+/// приносят сам проект и его пакеты (<c>provides.metadata</c>). Слияние и
+/// диагностики — в <see cref="MetadataLoader.LoadMerged"/>.
+///
+/// Не ошибка, если метаданных нет вовсе (single-file / тестовый проект):
 /// Metadata = null, обогащение wildcard-PlatformType не выполняется.
 /// </summary>
 public sealed class LoadMetadataPass : IProjectPass
@@ -24,9 +29,9 @@ public sealed class LoadMetadataPass : IProjectPass
     public ProjectPassResult Run(ProjectContext context)
     {
         var startDirectory = context.MetadataDirectory ?? context.ManifestDirectory;
-        var index = MetadataLoader.LoadFromProject(startDirectory);
-        if (index is not null)
-            context.SetMetadata(index);
-        return new ProjectPassResult(Array.Empty<Diagnostic>());
+        var result = MetadataLoader.LoadMerged(startDirectory, context.MetadataContributions);
+        if (result.Index is not null)
+            context.SetMetadata(result.Index);
+        return new ProjectPassResult(result.Diagnostics);
     }
 }

@@ -192,6 +192,25 @@ public static class DiagnosticCodes
     /// <summary>Каталог метаданных из манифеста не найден.</summary>
     public const string MetadataPathNotFound = "metadata-path-not-found";
 
+    /// <summary>Поле <c>provides.metadata</c> не по правилам вклада: пусто, путь
+    /// вне папки проекта/пакета (<c>..</c>, абсолютный) или в папке вклада лежит
+    /// <c>Configuration.xml</c> (вклад — это объекты, а не конфигурация).</summary>
+    public const string MetadataContributionInvalid = "metadata-contribution-invalid";
+
+    /// <summary>Папка вклада метаданных (<c>provides.metadata</c>) не найдена.</summary>
+    public const string MetadataContributionNotFound = "metadata-contribution-not-found";
+
+    /// <summary>Во вкладе метаданных нет ни одного объекта известных видов.</summary>
+    public const string MetadataContributionEmpty = "metadata-contribution-empty";
+
+    /// <summary>Объект конфигурации с тем же (вид, имя) уже есть в другом
+    /// источнике, а <c>uuid</c> не совпал.</summary>
+    public const string MetadataContributionConflict = "metadata-contribution-conflict";
+
+    /// <summary>Во вкладе метаданных лежат модули <c>.bsl</c> (<c>Ext/*.bsl</c>):
+    /// они не читаются — код модулей берётся из модулей проекта (пакета).</summary>
+    public const string MetadataContributionCode = "metadata-contribution-code";
+
     /// <summary>Два модуля пишут в один и тот же выходной файл.</summary>
     public const string OutputFileConflict = "output-file-conflict";
 
@@ -273,6 +292,11 @@ public static class DiagnosticCodes
         ExternalModuleHasCode,
         NestedProject,
         MetadataPathNotFound,
+        MetadataContributionInvalid,
+        MetadataContributionNotFound,
+        MetadataContributionEmpty,
+        MetadataContributionConflict,
+        MetadataContributionCode,
         OutputFileConflict,
         DependencyInvalid,
         DependencyNotLocked,

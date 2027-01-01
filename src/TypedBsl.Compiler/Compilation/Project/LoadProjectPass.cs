@@ -2,6 +2,7 @@
 using TypedBsl.Compiler.Packages;
 using TypedBsl.Compiler.Semantics;
 using TypedBsl.Compiler.Semantics.Analysis;
+using TypedBsl.Compiler.Semantics.Metadata;
 
 namespace TypedBsl.Compiler.Compilation.Project;
 
@@ -51,6 +52,20 @@ public sealed class LoadProjectPass : IProjectPass
             return new ProjectPassResult(diagnostics);
         }
 
+        // PKG-7a: обратная сторона поднятия версии — поле, которое появилось в
+        // версии 3, не должно ехать под версией 1/2: иначе сам же typedbsl
+        // прочитал бы манифест, но старый — молча потерял бы вклад.
+        if (manifest.Provides is not null && manifest.Version < ProjectManifest.ProvidesVersion)
+        {
+            diagnostics.Add(Error(
+                $"Поле 'provides' требует версии формата typedbsl.json " +
+                $"{ProjectManifest.ProvidesVersion}, а указана {manifest.Version}: старый " +
+                "typedbsl вклад метаданных не увидит. Поставьте " +
+                $"\"version\": {ProjectManifest.ProvidesVersion}.",
+                DiagnosticCodes.ManifestInvalid));
+            return new ProjectPassResult(diagnostics);
+        }
+
         // Имя проекта → суффикс имён runtime-модулей. Без суффикса два отдельно
         // скомпилированных проекта (библиотека и её потребитель) в одной
         // конфигурации 1С претендуют на один общий модуль-диспетчер.
@@ -97,6 +112,14 @@ public sealed class LoadProjectPass : IProjectPass
                     DiagnosticSeverity.Warning, DiagnosticCodes.MetadataPathNotFound));
             }
         }
+
+        // PKG-7a: свой вклад метаданных — объекты, которые проект приносит в
+        // конфигурацию (provides.metadata). Вклады пакетов — в LoadPackages:
+        // они должны идти после своего.
+        if (manifest.Provides is not null)
+            AddMetadataContribution(
+                context, manifest.Provides.Metadata, context.ManifestDirectory,
+                "Вклад проекта", diagnostics);
 
         // P2-13: имена модулей известны заранее — из манифеста. Модуль, который
         // не загрузился (ошибка разбора), всё равно остаётся «модулем проекта»:
@@ -320,8 +343,10 @@ public sealed class LoadProjectPass : IProjectPass
 
     /// <summary>
     /// Модули одного пакета. <c>publish: false</c> — служебный модуль библиотеки
-    /// (пример, отладка): потребителю не поставляется. <c>metadata</c> и
-    /// <c>tests</c> пакета не читаются — у проекта потребителя они свои.
+    /// (пример, отладка): потребителю не поставляется. <c>metadata</c> (окружение)
+    /// и <c>tests</c> пакета не читаются — у проекта потребителя они свои; вклад
+    /// же (<c>provides.metadata</c>, PKG-7a) читается: это объекты, которые пакет
+    /// приносит в конфигурацию потребителя.
     /// Имя модуля пакета глобально в конфигурации потребителя, поэтому конфликт
     /// имени — ошибка с указанием обеих сторон, а не тихая перезапись.
     /// </summary>
@@ -338,6 +363,13 @@ public sealed class LoadProjectPass : IProjectPass
                 DiagnosticCodes.ManifestInvalid));
             return;
         }
+
+        // Вклад читается из каталога самого пакета (.typedbsl/packages/<имя>/<версия>
+        // либо path-зависимость) — как и модули, он не копируется к потребителю.
+        if (packageManifest.Provides is not null)
+            AddMetadataContribution(
+                context, packageManifest.Provides.Metadata, package.Directory,
+                $"Вклад пакета {package.DisplayName}", diagnostics);
 
         foreach (var entry in packageManifest.Modules)
         {
@@ -399,6 +431,126 @@ public sealed class LoadProjectPass : IProjectPass
                 // потребителя не линтуем.
                 Lint: false,
                 Package: package.Ref));
+        }
+    }
+
+    /// <summary>
+    /// Вклад метаданных (<c>provides.metadata</c>, PKG-7a): объекты, которые
+    /// проект (пакет) приносит в конфигурацию потребителя. Путь — только внутри
+    /// своей папки: <c>..</c> и абсолютные пути — ошибка (вклад едет вместе с
+    /// пакетом, а не подтягивает чужое дерево; в отличие от поля <c>metadata</c>,
+    /// где <c>../Конфигурация</c> — норма). В папке вклада — раскладка выгрузки
+    /// Designer без <c>Configuration.xml</c> (<c>Catalogs/*.xml</c>,
+    /// <c>Documents/*.xml</c>, …); <c>Configuration.xml</c> внутри — ошибка
+    /// («вклад — это объекты, а не конфигурация»), модули <c>.bsl</c> —
+    /// предупреждение (код модулей даёт компилятор). Сами объекты читает
+    /// <see cref="Semantics.Metadata.MetadataLoader.LoadMerged"/>.
+    /// </summary>
+    /// <param name="origin">
+    /// Источник для диагностик и подпись вклада: «Вклад проекта», «Вклад пакета
+    /// zod-1c 0.6.0».
+    /// </param>
+    private static void AddMetadataContribution(
+        ProjectContext context, string? declaredPath, string rootDirectory, string origin,
+        List<Diagnostic> diagnostics)
+    {
+        if (string.IsNullOrWhiteSpace(declaredPath))
+        {
+            diagnostics.Add(Error(
+                $"{origin}: поле 'provides.metadata' не заполнено — укажите папку с " +
+                "объектами (Catalogs, Documents, …) или уберите 'provides'.",
+                DiagnosticCodes.MetadataContributionInvalid));
+            return;
+        }
+
+        string full;
+        try
+        {
+            var root = Path.GetFullPath(rootDirectory);
+            full = Path.GetFullPath(Path.Combine(root, declaredPath));
+            if (Path.IsPathRooted(declaredPath) || !IsInside(root, full))
+            {
+                diagnostics.Add(Error(
+                    $"{origin}: путь '{declaredPath}' вне папки проекта/пакета — вклад " +
+                    "объявляется только внутри неё, отдельной папкой (без '..' и " +
+                    "абсолютных путей).",
+                    DiagnosticCodes.MetadataContributionInvalid));
+                return;
+            }
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            diagnostics.Add(Error(
+                $"{origin}: путь вклада '{declaredPath}' не годится: {ex.Message}",
+                DiagnosticCodes.MetadataContributionInvalid));
+            return;
+        }
+
+        if (!Directory.Exists(full))
+        {
+            diagnostics.Add(Error(
+                $"{origin}: папка вклада метаданных не найдена: {declaredPath}",
+                DiagnosticCodes.MetadataContributionNotFound));
+            return;
+        }
+
+        if (File.Exists(Path.Combine(full, "Configuration.xml")))
+        {
+            diagnostics.Add(Error(
+                $"{origin}: в папке вклада '{declaredPath}' лежит Configuration.xml — " +
+                "вклад это папка объектов (Catalogs, Documents, …), а не выгрузка " +
+                "конфигурации: выгрузку задаёт поле 'metadata' потребителя.",
+                DiagnosticCodes.MetadataContributionInvalid));
+            return;
+        }
+
+        // Ext/*.bsl из вклада не читаются: модули пакета и проекта компилируются
+        // из .tbsl, а не из выгрузки. Файлы всё же бывают — предупреждаем.
+        var bslCount = CountBslFiles(full, out var bslExample);
+        if (bslCount > 0)
+        {
+            diagnostics.Add(new Diagnostic(
+                SourceSpan.None,
+                $"{origin}: в папке вклада '{declaredPath}' есть модули .bsl ({bslCount} шт., " +
+                $"например '{bslExample}') — они не читаются: код модулей даёт компилятор " +
+                "(модули проекта и пакета), а не выгрузка вклада.",
+                DiagnosticSeverity.Warning, DiagnosticCodes.MetadataContributionCode));
+        }
+
+        context.AddMetadataContribution(new MetadataContribution(full, declaredPath, origin));
+    }
+
+    /// <summary>Путь строго внутри каталога (сам каталог — не «внутри»).</summary>
+    private static bool IsInside(string root, string path)
+    {
+        var comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        var prefix = root.EndsWith(Path.DirectorySeparatorChar)
+            ? root
+            : root + Path.DirectorySeparatorChar;
+        return path.StartsWith(prefix, comparison);
+    }
+
+    /// <summary>Число модулей <c>.bsl</c> в папке вклада; <paramref name="example"/> — первый (для сообщения).</summary>
+    private static int CountBslFiles(string directory, out string example)
+    {
+        example = string.Empty;
+        try
+        {
+            var count = 0;
+            foreach (var file in Directory.EnumerateFiles(directory, "*.bsl", SearchOption.AllDirectories))
+            {
+                if (count == 0)
+                    example = Path.GetRelativePath(directory, file).Replace('\\', '/');
+                count++;
+            }
+            return count;
+        }
+        catch
+        {
+            // Папка не читается — про модули молчим: пустой вклад покажет LoadMerged.
+            return 0;
         }
     }
 

@@ -55,7 +55,7 @@ public sealed class TextDocumentSyncHandler : TextDocumentSyncHandlerBase
         var name = _loader.GetModuleName(uri);
         _store.Set(uri, request.TextDocument.Version ?? 0, request.TextDocument.Text, name);
         // Lazy scan (только при первом didOpen, если ещё не сканировали).
-        _knownNames.EnsureInitialized(_loader.GetMetadataRoot(uri), token);
+        EnsureKnownNames(uri, token);
         _cache.Invalidate(uri);
         // Корень проекта — для workspace/symbol (Ctrl+T) и проектного индекса.
         _workspace.NoteDocument(uri, _loader);
@@ -72,7 +72,7 @@ public sealed class TextDocumentSyncHandler : TextDocumentSyncHandlerBase
         var name = _loader.GetModuleName(uri);
         _store.Set(uri, request.TextDocument.Version ?? 0, last.Text, name);
         // Lazy scan (только при первом didOpen, если ещё не сканировали).
-        _knownNames.EnsureInitialized(_loader.GetMetadataRoot(uri), token);
+        EnsureKnownNames(uri, token);
         _cache.Invalidate(uri);
         _navigation.Invalidate();
         _diagnostics.Schedule(uri);
@@ -116,5 +116,17 @@ public sealed class TextDocumentSyncHandler : TextDocumentSyncHandlerBase
         // Manifest walk-up; fallback — директория файла.
         var dir = Path.GetDirectoryName(uri.LocalPath);
         return dir ?? Path.GetTempPath();
+    }
+
+    /// <summary>
+    /// Индекс известных имён для проекта файла: выгрузка конфигурации плюс
+    /// вклады метаданных (<c>provides.metadata</c> проекта и пакетов, PKG-7b).
+    /// Ключ индекса включает состав вкладов — проекты окна с одной выгрузкой,
+    /// но разными пакетами не делят один индекс.
+    /// </summary>
+    private void EnsureKnownNames(Uri uri, CancellationToken token)
+    {
+        var sources = _loader.GetMetadataSources(uri);
+        _knownNames.EnsureInitialized(sources.Key, sources.MetadataRoot, sources.Contributions, token);
     }
 }

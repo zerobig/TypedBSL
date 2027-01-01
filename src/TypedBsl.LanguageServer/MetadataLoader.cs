@@ -151,5 +151,44 @@ public static class MetadataLoader
         }
     }
 
+    /// <summary>
+    /// Имена объектов **вклада** метаданных (PKG-7a): папки видов в раскладке
+    /// выгрузки Designer, но без <c>Configuration.xml</c> (<c>Catalogs/*.xml</c>, …).
+    /// Читает общий загрузчик компилятора
+    /// (<see cref="TypedBsl.Compiler.Semantics.Metadata.MetadataLoader.ReadContribution"/>)
+    /// — тем же путём, что и сборка проекта, — здесь только раскладка по 1С-корням.
+    /// <c>null</c> — папки нет или объектов известных видов в ней нет.
+    /// </summary>
+    public static Dictionary<string, HashSet<string>>? TryLoadFromContribution(string directory)
+    {
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            if (!Directory.Exists(directory)) return null;
+
+            var entities = TypedBsl.Compiler.Semantics.Metadata.MetadataLoader
+                .ReadContribution(directory);
+
+            var result = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entity in entities)
+            {
+                if (!TagToRoot.TryGetValue(entity.Kind, out var root)) continue;
+                if (string.IsNullOrEmpty(entity.Name)) continue;
+                if (!result.TryGetValue(root, out var set))
+                    result[root] = set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                set.Add(entity.Name);
+            }
+
+            sw.Stop();
+            Log($"metadata (вклад): {directory}, {result.Sum(kv => kv.Value.Count)} names, {sw.ElapsedMilliseconds}ms");
+            return result.Count > 0 ? result : null;
+        }
+        catch (Exception ex)
+        {
+            Log($"metadata (вклад): FAILED {directory}: {ex.GetType().Name}: {ex.Message}");
+            return null;
+        }
+    }
+
     private static void Log(string message) => LspLog.Write("MetadataLoader", message);
 }

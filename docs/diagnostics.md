@@ -118,7 +118,12 @@
 | <a id="manager-kind-unrecognized"></a>`manager-kind-unrecognized` | Error | Вид объекта метаданных (`objectKind`) не распознан | `"objectKind": "РегистрСлужебный"` |
 | <a id="external-module-has-code"></a>`external-module-has-code` | Error | Внешняя декларация (`.d.tbsl`) содержит тела — их там быть не должно | `Функция Ф(): Число Возврат 1; КонецФункции` в `.d.tbsl` |
 | <a id="nested-project"></a>`nested-project` | Error | Внутри проекта лежит ещё один манифест | `typedbsl.json` в подкаталоге проекта |
-| <a id="metadata-path-not-found"></a>`metadata-path-not-found` | Error | Каталог метаданных из манифеста не найден | `"metadata": "src/Configuration.xml"` без файла |
+| <a id="metadata-path-not-found"></a>`metadata-path-not-found` | Warning | Каталог выгрузки конфигурации из поля `metadata` не найден — реквизиты метаданных не типизируются | `"metadata": "src/Configuration.xml"` без файла |
+| <a id="metadata-contribution-invalid"></a>`metadata-contribution-invalid` | Error | Поле `provides.metadata` не по правилам вклада: пусто, путь вне папки проекта/пакета (`..`, абсолютный) или в папке вклада лежит `Configuration.xml` | `"provides": { "metadata": "../ЧужаяВыгрузка" }` |
+| <a id="metadata-contribution-not-found"></a>`metadata-contribution-not-found` | Error | Папка вклада метаданных (`provides.metadata`) не найдена | `"provides": { "metadata": "metadata" }` без каталога |
+| <a id="metadata-contribution-empty"></a>`metadata-contribution-empty` | Warning | Во вкладе нет ни одного объекта известных видов: папка `Catalogs/`, `Documents/`, … пуста | `metadata/Catalogs/` без `*.xml` |
+| <a id="metadata-contribution-conflict"></a>`metadata-contribution-conflict` | Error | Объект вклада конфликтует с объектом из выгрузки (или другого вклада): то же (вид, имя), но другой или отсутствующий `uuid` | `Catalogs/Справочник.Номенклатура.xml` пакета с чужим `uuid` |
+| <a id="metadata-contribution-code"></a>`metadata-contribution-code` | Warning | В папке вклада лежат модули `.bsl` — они не читаются: код модулей даёт компилятор (модули проекта и пакета) | `metadata/Catalogs/Справочник.X/Ext/ObjectModule.bsl` |
 | <a id="output-file-conflict"></a>`output-file-conflict` | Error | Два модуля пишут в один и тот же выходной файл | два модуля с одинаковым именем файла в `--out-dir` |
 | <a id="dependency-invalid"></a>`dependency-invalid` | Error | Запись зависимости (`packages` манифеста) не по схеме | `"packages": [{ "name": "x" }]` без `version` |
 | <a id="dependency-not-locked"></a>`dependency-not-locked` | Error | Зависимость не зафиксирована в `typedbsl.lock.json` | пакет добавлен, `typedbsl install` не запускали |

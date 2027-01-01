@@ -251,7 +251,7 @@ public static class PackageCommand
 
         manifest.Dependencies ??= new Dictionary<string, PackageDependency>();
         manifest.Dependencies[name] = dependency;
-        manifest.Version = Math.Max(manifest.Version, ProjectManifest.CurrentVersion);
+        manifest.Version = Math.Max(manifest.Version, ProjectManifest.DependenciesVersion);
         manifest.Save(manifestPath);
 
         stdout.WriteLine($"Пакет '{name}' добавлен в typedbsl.json: {written}.");

@@ -88,8 +88,9 @@ public sealed class KnownPlatformNames
     /// <summary>
     /// Индекс «известных имён» одного проекта. Ключ — каталог метаданных
     /// (выгрузка конфигурации из поля <c>metadata</c> манифеста, иначе корень
-    /// проекта; см. <c>ProjectLoader.GetMetadataRoot</c>): в рабочей области
-    /// может быть несколько <c>typedbsl.json</c>, и имена объектов конфигурации
+    /// проекта; см. <c>ProjectLoader.GetMetadataSources</c>) **плюс состав
+    /// вкладов метаданных** (<see cref="BuildKey"/>): в рабочей области может
+    /// быть несколько <c>typedbsl.json</c>, и имена объектов конфигурации
     /// одного проекта не должны попадать в completion соседнего.
     /// </summary>
     private sealed class ProjectIndex
@@ -136,14 +137,14 @@ public sealed class KnownPlatformNames
     }
 
     /// <summary>
-    /// Известные имена для root в одном проекте. <paramref name="metadataRoot"/> —
-    /// тот же корень, с которым вызывался <see cref="EnsureInitialized"/> (каталог
-    /// из поля <c>metadata</c> манифеста или корень проекта). Индекса этого
+    /// Известные имена для root в одном проекте. <paramref name="indexKey"/> —
+    /// тот же ключ, с которым вызывался <see cref="EnsureInitialized(string, string, IReadOnlyList{string}, CancellationToken)"/>
+    /// (<see cref="BuildKey"/>: каталог метаданных + состав вкладов). Индекса этого
     /// проекта ещё нет — пустой список: имена соседнего проекта не подмешиваем.
     /// </summary>
-    public IReadOnlyCollection<string> GetNames(string metadataRoot, string root)
+    public IReadOnlyCollection<string> GetNames(string indexKey, string root)
     {
-        if (!_indexes.TryGetValue(NormalizeRoot(metadataRoot), out var index))
+        if (!_indexes.TryGetValue(NormalizeKey(indexKey), out var index))
             return Array.Empty<string>();
         return index.ByRoot.TryGetValue(root, out var set)
             ? (IReadOnlyCollection<string>)set.ToArray()
@@ -174,40 +175,100 @@ public sealed class KnownPlatformNames
     public bool IsTypePrefix(string prefix) => TypePrefixToRoot.ContainsKey(prefix);
 
     /// <summary>
+    /// Ключ индекса: каталог метаданных + состав вкладов метаданных (PKG-7b).
+    /// Два проекта окна с одной и той же выгрузкой конфигурации, но разными
+    /// пакетами (`provides.metadata`) получают **разные** ключи — имена объектов
+    /// вклада не «прилипают» к соседнему проекту и наоборот. В ключ входит
+    /// версия пакета (она в пути `.typedbsl/packages/&lt;имя&gt;/&lt;версия&gt;`) и
+    /// штамп изменения папки вклада (обновление «на месте» пересоберёт индекс).
+    /// Вкладов нет — ключ равен каталогу метаданных (как было до PKG-7b).
+    /// </summary>
+    public static string BuildKey(string? metadataRoot, IReadOnlyList<MetadataContribution>? contributions)
+    {
+        var key = string.IsNullOrEmpty(metadataRoot) ? "" : NormalizeRoot(metadataRoot);
+        if (contributions is null || contributions.Count == 0) return key;
+
+        foreach (var contribution in contributions)
+        {
+            string dir;
+            try { dir = NormalizeRoot(contribution.Directory); }
+            catch { continue; }
+
+            long stamp;
+            try { stamp = Directory.GetLastWriteTimeUtc(dir).Ticks; }
+            catch { stamp = 0; }
+            key += "|" + dir + "@" + stamp;
+        }
+        return key;
+    }
+
+    /// <summary>
     /// Lazy init: при первом вызове для данного корня — <c>Configuration.xml</c>
     /// (приоритет), fallback — scan <c>.tbsl</c>/<c>.bsl</c>. Повторный вызов с
     /// тем же корнем — no-op. Корни независимы: переключение между файлами двух
     /// проектов не пересобирает индекс и не смешивает имена.
     /// </summary>
     public void EnsureInitialized(string projectRoot, CancellationToken ct = default)
+        => EnsureInitialized(projectRoot, projectRoot, Array.Empty<string>(), ct);
+
+    /// <summary>
+    /// То же с вкладами метаданных (PKG-7b): <paramref name="indexKey"/> — ключ
+    /// индекса (<see cref="BuildKey"/>), <paramref name="metadataRoot"/> — каталог
+    /// выгрузки потребителя, <paramref name="contributionRoots"/> — папки вкладов
+    /// (<c>provides.metadata</c> своего проекта и пакетов, в порядке слияния).
+    /// Имена вкладов добавляются к именам выгрузки: у вклада нет своего
+    /// <c>Configuration.xml</c>, поэтому читаются папки видов (тем же загрузчиком,
+    /// что и в сборке).
+    /// </summary>
+    public void EnsureInitialized(
+        string indexKey, string metadataRoot, IReadOnlyList<string> contributionRoots,
+        CancellationToken ct = default)
     {
-        var root = NormalizeRoot(projectRoot);
-        var index = _indexes.GetOrAdd(root, _ => new ProjectIndex());
+        var key = NormalizeKey(indexKey);
+        var index = _indexes.GetOrAdd(key, _ => new ProjectIndex());
         if (index.Initialized) return;
         lock (index.InitLock)
         {
             if (index.Initialized) return;
 
+            var sources = new List<string>();
+
             // 1. Metadata — точный список всех объектов конфигурации
             // (Designer: Configuration.xml, EDT: src/<Вид>/<Имя>/<Имя>.mdo).
-            var configPath = MetadataLoader.FindConfigurationXml(root);
+            var configPath = MetadataLoader.FindConfigurationXml(metadataRoot);
             if (configPath is not null
                 && MetadataLoader.TryLoadFromFile(configPath) is { Count: > 0 } meta)
             {
                 MergeFromMetadata(index, meta);
-                index.Source = "metadata:" + configPath;
-                index.Initialized = true;
-                Log($"init: {index.Source}, {index.ByRoot.Sum(kv => kv.Value.Count)} names");
-                return;
+                sources.Add("metadata:" + configPath);
+            }
+            else
+            {
+                // 1b. Выгрузка EDT (P5-21).
+                var edtRoot = MetadataEdtLoader.FindSourceRoot(metadataRoot);
+                if (edtRoot is not null
+                    && MetadataLoader.TryLoadFromEdt(edtRoot) is { Count: > 0 } edtMeta)
+                {
+                    MergeFromMetadata(index, edtMeta);
+                    sources.Add("metadata-edt:" + edtRoot);
+                }
             }
 
-            // 1b. Выгрузка EDT (P5-21).
-            var edtRoot = MetadataEdtLoader.FindSourceRoot(root);
-            if (edtRoot is not null
-                && MetadataLoader.TryLoadFromEdt(edtRoot) is { Count: > 0 } edtMeta)
+            // 1c. Вклады метаданных (PKG-7b): объекты, которые приносят пакеты и
+            // сам проект. Объекты вклада есть и в полном индексе проекта
+            // (`ProjectContext.Metadata`), но этот индекс — только имена, поэтому
+            // вклад читаем здесь же.
+            foreach (var contributionRoot in contributionRoots)
             {
-                MergeFromMetadata(index, edtMeta);
-                index.Source = "metadata-edt:" + edtRoot;
+                var contributed = MetadataLoader.TryLoadFromContribution(contributionRoot);
+                if (contributed is null) continue;
+                MergeFromMetadata(index, contributed);
+                sources.Add("вклад:" + contributionRoot);
+            }
+
+            if (sources.Count > 0)
+            {
+                index.Source = string.Join("+", sources);
                 index.Initialized = true;
                 Log($"init: {index.Source}, {index.ByRoot.Sum(kv => kv.Value.Count)} names");
                 return;
@@ -215,8 +276,8 @@ public sealed class KnownPlatformNames
 
             // 2. Fallback — scan использований в коде. Отменённый скан не
             // помечаем готовым: следующий запрос досканирует с нуля.
-            if (!RunScan(index, root, ct)) return;
-            index.Source = "scan:" + root;
+            if (!RunScan(index, metadataRoot, ct)) return;
+            index.Source = "scan:" + metadataRoot;
             index.Initialized = true;
             Log($"init: {index.Source}, {index.ByRoot.Sum(kv => kv.Value.Count)} names");
         }
@@ -388,6 +449,28 @@ public sealed class KnownPlatformNames
 
     private static string NormalizePath(string p) => Path.GetFullPath(p);
     private static string NormalizeRoot(string r) => Path.GetFullPath(r);
+
+    /// <summary>
+    /// Ключ индекса к каноническому виду: без вкладов это путь (как раньше),
+    /// с вкладами — части <c>путь@штамп</c> через <c>|</c>, нормализуется каждая
+    /// часть отдельно. Пустой ключ (проекта нет) — пустая строка: индекса с таким
+    /// ключом не бывает, имена не подмешиваются.
+    /// </summary>
+    private static string NormalizeKey(string key)
+    {
+        if (string.IsNullOrEmpty(key)) return "";
+        if (!key.Contains('|')) return NormalizeRoot(key);
+        return string.Join("|", key.Split('|').Select(NormalizeKeyPart));
+    }
+
+    private static string NormalizeKeyPart(string part)
+    {
+        var at = part.LastIndexOf('@');
+        var path = at > 0 ? part[..at] : part;
+        var suffix = at > 0 ? part[at..] : "";
+        try { return NormalizeRoot(path) + suffix; }
+        catch { return part; }
+    }
 
     private static void Log(string message) => LspLog.Write("KnownNames", message);
 }

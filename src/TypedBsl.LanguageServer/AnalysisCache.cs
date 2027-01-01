@@ -96,15 +96,18 @@ public sealed class AnalysisCache
     /// <summary>
     /// Известные имена (P2-11a) для проекта файла: ключ индекса
     /// <see cref="KnownPlatformNames"/> — каталог метаданных проекта (поле
-    /// <c>metadata</c> манифеста либо каталог манифеста). Файл вне проекта
-    /// (<paramref name="project"/> = <c>null</c>) — имён нет: конфигурация
+    /// <c>metadata</c> манифеста либо каталог манифеста) **плюс состав вкладов
+    /// метаданных** (PKG-7b, <see cref="KnownPlatformNames.BuildKey"/>). Файл вне
+    /// проекта (<paramref name="project"/> = <c>null</c>) — имён нет: конфигурация
     /// соседнего проекта рабочей области в подсказку попадать не должна.
     /// </summary>
     private Func<string, IReadOnlyCollection<string>?>? KnownNamesFor(ProjectContext? project)
     {
         if (_knownNames is null) return null;
-        var metadataRoot = project?.MetadataDirectory ?? project?.ManifestDirectory;
-        return rootName => _knownNames(metadataRoot, rootName);
+        var indexKey = KnownPlatformNames.BuildKey(
+            project?.MetadataDirectory ?? project?.ManifestDirectory,
+            project?.MetadataContributions);
+        return rootName => _knownNames(indexKey, rootName);
     }
 
     /// <summary>

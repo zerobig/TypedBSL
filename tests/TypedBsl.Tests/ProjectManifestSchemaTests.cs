@@ -91,6 +91,16 @@ public class ProjectManifestSchemaTests
     }
 
     [Fact]
+    public void Schema_Provides_Fields_Match_ProvidesSpec()
+    {
+        var provides = Schema()["properties"]!.AsObject()["provides"]!.AsObject();
+
+        Assert.Equal(ModelJsonNames(typeof(ProvidesSpec)), PropertyNames(provides));
+        // Опечатка в имени поля вклада — ошибка редактора.
+        Assert.False(provides["additionalProperties"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public void Schema_Version_Bounds_Match_CurrentVersion()
     {
         var version = Schema()["properties"]!.AsObject()["version"]!.AsObject();

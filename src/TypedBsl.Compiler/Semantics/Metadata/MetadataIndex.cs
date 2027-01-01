@@ -10,6 +10,13 @@ public sealed record MetadataTabularSection(
     string Name,
     IReadOnlyList<MetadataAttribute> Columns);
 
+/// <param name="Uuid">
+/// <c>uuid</c> объекта из файла выгрузки Designer (PKG-7b). Нужен, чтобы при
+/// слиянии вкладов отличать «тот же объект» от «чужое имя»: потребитель уже мог
+/// загрузить прошлую сборку пакета в Конфигуратор и выгрузить обратно — тогда
+/// (вид, имя) совпадает и uuid тот же. <c>null</c> — uuid в XML не указан
+/// (рукописная выгрузка, вклад без него): объект считается другим.
+/// </param>
 public sealed record MetadataEntity(
     string Kind,
     string Name,
@@ -17,7 +24,8 @@ public sealed record MetadataEntity(
     IReadOnlyList<string> EnumValues,
     IReadOnlyList<MetadataTabularSection>? TabularSections = null,
     IReadOnlyList<MetadataAttribute>? Dimensions = null,
-    IReadOnlyList<MetadataAttribute>? Resources = null)
+    IReadOnlyList<MetadataAttribute>? Resources = null,
+    string? Uuid = null)
 {
     public IReadOnlyList<MetadataTabularSection> TabularSectionsOrEmpty
         => TabularSections ?? Array.Empty<MetadataTabularSection>();

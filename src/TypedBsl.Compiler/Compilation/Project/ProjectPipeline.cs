@@ -56,6 +56,10 @@ public sealed class ProjectPipeline
         var metadata = Measure("Метаданные", () => new LoadMetadataPass().Run(ctx));
         allDiags.AddRange(metadata.Diagnostics);
         // Metadata — не error, если Configuration.xml нет (single-file/тестовый).
+        // Ошибка здесь — только конфликт вклада с выгрузкой (PKG-7b): какой из
+        // двух объектов «настоящий», компилятор не решает, дальше идти нельзя.
+        if (HasErrors(metadata.Diagnostics))
+            return new ProjectPipelineResult(Array.Empty<CompiledModule>(), allDiags);
 
         var runtime = Measure("Проверка runtime", () => new ValidateRuntimePass().Run(ctx));
         allDiags.AddRange(runtime.Diagnostics);

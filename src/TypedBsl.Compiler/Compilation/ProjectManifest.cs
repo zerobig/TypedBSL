@@ -13,13 +13,32 @@ namespace TypedBsl.Compiler.Compilation;
 public sealed class ProjectManifest
 {
     /// <summary>Максимальная версия формата манифеста, которую понимает компилятор.</summary>
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
+
+    /// <summary>
+    /// Версия формата, в которой появилось поле <c>provides</c> (вклад
+    /// метаданных, PKG-7a). Манифест с этим полем под версией меньше — ошибка
+    /// загрузки: иначе вклад потерялся бы молча у старого typedbsl.
+    /// </summary>
+    public const int ProvidesVersion = 3;
+
+    /// <summary>
+    /// Версия формата, в которой появилось поле <c>dependencies</c> (PKG-1).
+    /// <c>typedbsl add</c> поднимает манифест до неё, а не до
+    /// <see cref="CurrentVersion"/>: поле <c>provides</c> в манифесте всё равно
+    /// не появилось, незачем требовать от потребителя свежий typedbsl.
+    /// </summary>
+    public const int DependenciesVersion = 2;
 
     /// <summary>
     /// Минимальная версия формата; она же — версия манифеста без поля
     /// <c>version</c>. Версия 2 добавлена полем <c>dependencies</c>: старый
     /// typedbsl на таком манифесте падает с «Обновите typedbsl», а не читает
     /// его молча и не оставляет потребителя с «Переменная 'Zod' не определена».
+    /// Версия 3 — полем <c>provides</c> (вклад метаданных, PKG-7a): по той же
+    /// причине — старый typedbsl молча проигнорировал бы объекты, которые пакет
+    /// приносит в конфигурацию, и потребитель получил бы «Обработки.Zod_Схема не
+    /// найдена» вместо честного «Обновите typedbsl».
     /// </summary>
     public const int MinVersion = 1;
 
@@ -64,6 +83,15 @@ public sealed class ProjectManifest
     /// </summary>
     [JsonPropertyName("dependencies")]
     public Dictionary<string, PackageDependency>? Dependencies { get; set; }
+
+    /// <summary>
+    /// Что проект (или пакет) **приносит** в конфигурацию потребителя (PKG-7a):
+    /// вклад метаданных. Не путать с <see cref="Metadata"/> — это окружение, по
+    /// которому типизируется сам проект. <c>null</c> — поля нет (в JSON не
+    /// пишется).
+    /// </summary>
+    [JsonPropertyName("provides")]
+    public ProvidesSpec? Provides { get; set; }
 
     [JsonPropertyName("modules")]
     public List<ModuleEntry> Modules { get; set; } = new();
@@ -229,4 +257,24 @@ public sealed class ModuleEntry
     /// </summary>
     [JsonPropertyName("publish")]
     public bool? Publish { get; set; }
+}
+
+/// <summary>
+/// Поле <c>provides</c> манифеста (PKG-7a): что проект приносит в конфигурацию
+/// потребителя. Пока один вид вклада — метаданные (<see cref="Metadata"/>);
+/// сам объект, а не строка, чтобы следующие виды вкладов (формы, права)
+/// добавлялись полями и не ломали уже написанные манифесты.
+/// </summary>
+public sealed class ProvidesSpec
+{
+    /// <summary>
+    /// Путь к папке вклада метаданных относительно каталога манифеста: объекты
+    /// конфигурации в раскладке выгрузки Designer (<c>Catalogs/*.xml</c>,
+    /// <c>Documents/*.xml</c>, … — папки видов из <c>MetadataKind.All</c>), без
+    /// <c>Configuration.xml</c>. Путь только **внутри** пакета: <c>..</c> и
+    /// абсолютные пути — ошибка (в отличие от <see cref="ProjectManifest.Metadata"/>,
+    /// где <c>../</c> — норма). <c>null</c> — вклада нет.
+    /// </summary>
+    [JsonPropertyName("metadata")]
+    public string? Metadata { get; set; }
 }

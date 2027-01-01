@@ -1,4 +1,6 @@
 ﻿using System.Xml.Linq;
+using TypedBsl.Compiler.Ast;
+using TypedBsl.Compiler.Semantics;
 using TypedBsl.Compiler.Semantics.Analysis;
 
 namespace TypedBsl.Compiler.Semantics.Metadata;
@@ -58,10 +60,117 @@ public static class MetadataLoader
         // Catalogs/Catalog, Documents/Document, ..., DataProcessors/DataProcessor,
         // Reports/Report, ... Новый вид подключается одной строкой в таблице.
         foreach (var kind in MetadataKind.All)
-            LoadDirectory(index, Path.Combine(configDir, kind.Folder), kind.Kind);
+            foreach (var entity in ReadFolder(Path.Combine(configDir, kind.Folder), kind.Kind, index))
+                index.Add(entity);
 
         return index;
     }
+
+    private const string BaseOrigin = "Выгрузка конфигурации";
+
+    /// <summary>
+    /// Метаданные проекта вместе с вкладами (PKG-7b): сначала выгрузка
+    /// потребителя (<see cref="LoadFromProject"/>), затем вклады по порядку —
+    /// свой (<c>provides.metadata</c> проекта), потом вклады пакетов
+    /// (<see cref="MetadataContribution"/>).
+    ///
+    /// Правило слияния: объект с тем же <c>(Kind, Name)</c> и **тем же uuid** —
+    /// это тот же объект (потребитель уже загрузил прошлую сборку пакета в
+    /// Конфигуратор и выгрузил обратно), молча побеждает вклад; uuid разный или
+    /// не указан — <c>Error</c> с указанием обеих сторон (имена объектов
+    /// конфигурации глобальны — как у имён модулей).
+    ///
+    /// <c>Index = null</c> — метаданных нет вовсе: ни выгрузки, ни одного
+    /// непустого вклада.
+    /// </summary>
+    public static MetadataLoadResult LoadMerged(
+        string startDir, IReadOnlyList<MetadataContribution> contributions)
+    {
+        var diagnostics = new List<Diagnostic>();
+
+        var index = LoadFromProject(startDir);
+        var any = index is not null;
+
+        // (Kind.Name) → источник, из которого объект пришёл в индекс.
+        var origins = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (index is not null)
+            foreach (var entity in index.Entities.Values)
+                origins[EntityKey(entity)] = BaseOrigin;
+
+        foreach (var contribution in contributions)
+        {
+            var entities = ReadContribution(contribution.Directory, index);
+            if (entities.Count == 0)
+            {
+                diagnostics.Add(new Diagnostic(
+                    SourceSpan.None,
+                    $"{contribution.Origin}: вклад метаданных пуст — в папке " +
+                    $"'{contribution.DeclaredPath}' нет ни одного объекта известных видов " +
+                    $"({string.Join(", ", MetadataKind.All.Select(k => k.Folder))}).",
+                    DiagnosticSeverity.Warning, DiagnosticCodes.MetadataContributionEmpty));
+                continue;
+            }
+
+            index ??= new MetadataIndex();
+            any = true;
+            foreach (var entity in entities)
+                MergeEntity(index, entity, contribution.Origin, origins, diagnostics);
+        }
+
+        return new MetadataLoadResult(any ? index : null, diagnostics);
+    }
+
+    /// <summary>
+    /// Объекты вклада метаданных (PKG-7a): папки видов из
+    /// <see cref="MetadataKind.All"/> в <paramref name="directory"/> — вклад и
+    /// есть выгрузка Designer **без** <c>Configuration.xml</c> и без определяемых
+    /// типов. <paramref name="resolver"/> — индекс, по которому разворачиваются
+    /// определяемые типы в реквизитах (типы потребителя).
+    /// </summary>
+    public static IReadOnlyList<MetadataEntity> ReadContribution(
+        string directory, MetadataIndex? resolver = null)
+    {
+        var index = resolver ?? new MetadataIndex();
+        var result = new List<MetadataEntity>();
+        foreach (var kind in MetadataKind.All)
+            result.AddRange(ReadFolder(Path.Combine(directory, kind.Folder), kind.Kind, index));
+        return result;
+    }
+
+    private static void MergeEntity(
+        MetadataIndex index, MetadataEntity entity, string origin,
+        Dictionary<string, string> origins, List<Diagnostic> diagnostics)
+    {
+        var key = EntityKey(entity);
+        if (!index.Entities.TryGetValue(key, out var existing))
+        {
+            index.Add(entity);
+            origins[key] = origin;
+            return;
+        }
+
+        // Тот же объект (uuid совпал): вклад побеждает — он новее того, что
+        // потребитель успел выгрузить из Конфигуратора.
+        if (existing.Uuid is not null && entity.Uuid is not null
+            && existing.Uuid.Equals(entity.Uuid, StringComparison.OrdinalIgnoreCase))
+        {
+            index.Add(entity);
+            origins[key] = origin;
+            return;
+        }
+
+        diagnostics.Add(new Diagnostic(
+            SourceSpan.None,
+            $"Объект '{entity.Kind}.{entity.Name}' конфликтует: он уже есть в источнике " +
+            $"«{origins[key]}» (uuid {UuidText(existing.Uuid)}), а «{origin}» даёт его же " +
+            $"с uuid {UuidText(entity.Uuid)}. Имена объектов конфигурации глобальны — " +
+            "уберите объект из одного источника или сверьте uuid.",
+            DiagnosticSeverity.Error, DiagnosticCodes.MetadataContributionConflict));
+    }
+
+    private static string EntityKey(MetadataEntity entity) => $"{entity.Kind}.{entity.Name}";
+
+    private static string UuidText(string? uuid) => uuid ?? "не указан";
 
     private static string? FindConfigurationXml(string startDir)
     {
@@ -77,29 +186,28 @@ public static class MetadataLoader
         return null;
     }
 
-    private static void LoadDirectory(MetadataIndex index, string dir, string kind)
+    /// <summary>
+    /// Объекты одной папки вида (<c>Catalogs/*.xml</c>, <c>Documents/*.xml</c>, …):
+    /// файл → <see cref="MetadataEntity"/>. Битый XML и чужие форматы — пропуск.
+    /// <paramref name="index"/> — база, по которой разворачиваются определяемые
+    /// типы в реквизитах (см. <see cref="MetadataIndex.ResolveDefinedType"/>).
+    /// </summary>
+    private static IEnumerable<MetadataEntity> ReadFolder(string dir, string kind, MetadataIndex index)
     {
-        if (!Directory.Exists(dir)) return;
+        if (!Directory.Exists(dir)) yield break;
         foreach (var file in Directory.EnumerateFiles(dir, "*.xml"))
         {
+            MetadataEntity? entity = null;
             try
             {
                 var doc = XDocument.Load(file);
-                if (kind == "Enum")
-                {
-                    var enumEntity = ParseEnum(doc, kind);
-                    if (enumEntity is not null) index.Add(enumEntity);
-                }
-                else
-                {
-                    var entity = ParseEntity(doc, kind, index);
-                    if (entity is not null) index.Add(entity);
-                }
+                entity = kind == "Enum" ? ParseEnum(doc, kind) : ParseEntity(doc, kind, index);
             }
             catch
             {
                 // Skip: битый XML или не наш формат.
             }
+            if (entity is not null) yield return entity;
         }
     }
 
@@ -231,7 +339,8 @@ public static class MetadataLoader
             kind, name, attributes, Array.Empty<string>(),
             tabularSections.Count > 0 ? tabularSections : null,
             dimensions.Count > 0 ? dimensions : null,
-            resources.Count > 0 ? resources : null);
+            resources.Count > 0 ? resources : null,
+            Uuid(root));
     }
 
     private static MetadataAttribute? ParseAttribute(XElement attr, MetadataIndex index)
@@ -262,6 +371,21 @@ public static class MetadataLoader
             }
         }
 
-        return new MetadataEntity(kind, name, Array.Empty<MetadataAttribute>(), values);
+        return new MetadataEntity(
+            kind, name, Array.Empty<MetadataAttribute>(), values, Uuid: Uuid(root));
+    }
+
+    /// <summary><c>uuid="…"</c> объекта конфигурации (PKG-7b); пустой — <c>null</c>.</summary>
+    private static string? Uuid(XElement root)
+    {
+        var value = root.Attribute("uuid")?.Value;
+        return string.IsNullOrWhiteSpace(value) ? null : value;
     }
 }
+
+/// <summary>
+/// Результат слияния выгрузки потребителя и вкладов метаданных
+/// (<see cref="MetadataLoader.LoadMerged"/>): индекс (или <c>null</c>, если
+/// метаданных нет вовсе) и диагностики слияния.
+/// </summary>
+public sealed record MetadataLoadResult(MetadataIndex? Index, IReadOnlyList<Diagnostic> Diagnostics);

@@ -159,6 +159,56 @@ public class ProjectLoaderTests
         }
     }
 
+    /// <summary>
+    /// PKG-7b: LSP-загрузчик отдаёт вклад метаданных (<c>provides.metadata</c>)
+    /// вместе с каталогом выгрузки — ключ индекса известных имён включает вклад,
+    /// поэтому два проекта окна с одной выгрузкой и разными вкладами не делят
+    /// один индекс.
+    /// </summary>
+    [Fact]
+    public void GetMetadataSources_Includes_Own_Metadata_Contribution()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ls_contribsrc_" + Guid.NewGuid().ToString("N"));
+        var project = Path.Combine(root, "project");
+        var dump = Path.Combine(root, "dump");
+        var contribution = Path.Combine(project, "metadata");
+        Directory.CreateDirectory(project);
+        Directory.CreateDirectory(dump);
+        try
+        {
+            File.WriteAllText(Path.Combine(project, "typedbsl.json"), """
+                { "version": 3, "metadata": "../dump",
+                  "provides": { "metadata": "metadata" }, "modules": [] }
+                """);
+            File.WriteAllText(Path.Combine(dump, "Configuration.xml"),
+                "<MetaDataObject xmlns=\"http://v8.1c.ru/8.3/MDClasses\"><Configuration/></MetaDataObject>");
+            Directory.CreateDirectory(Path.Combine(contribution, "Catalogs"));
+            File.WriteAllText(Path.Combine(contribution, "Catalogs", "ЗдНастройки.xml"), """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.18">
+                  <Catalog uuid="11111111-1111-1111-1111-111111111111">
+                    <Properties><Name>ЗдНастройки</Name></Properties>
+                    <ChildObjects/>
+                  </Catalog>
+                </MetaDataObject>
+                """);
+
+            var loader = new ProjectLoader();
+            var uri = new Uri(Path.GetFullPath(Path.Combine(project, "Main.tbsl")));
+            var sources = loader.GetMetadataSources(uri);
+
+            Assert.Equal(Path.GetFullPath(dump), sources.MetadataRoot);
+            Assert.Equal(new[] { Path.GetFullPath(contribution) }, sources.Contributions);
+            // Ключ — не просто каталог выгрузки: состав вкладов в нём учтён.
+            Assert.NotEqual(sources.MetadataRoot, sources.Key);
+            Assert.Equal(sources.Key, loader.GetMetadataIndexKey(uri));
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+
     [Fact]
     public void GetProject_Returns_Cached_Context_While_Manifest_Unchanged()
     {

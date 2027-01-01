@@ -271,7 +271,9 @@ public class PackageCommandTests
         Assert.Contains("^0.6.0", stdout);
 
         var manifest = env.ReadManifest();
-        Assert.Equal(ProjectManifest.CurrentVersion, manifest.Version);
+        // Тест: 'add' поднимает манифест до версии с dependencies — не выше
+        // (provides в манифесте не появился, лишних требований к typedbsl нет).
+        Assert.Equal(ProjectManifest.DependenciesVersion, manifest.Version);
         Assert.Equal("^0.6.0", manifest.Dependencies!["zod-1c"].Version);
         Assert.Equal("0.6.0", env.ReadLock()!.Packages["zod-1c"].Version);
         Assert.True(Directory.Exists(env.PackageDir("zod-1c", "0.6.0")));

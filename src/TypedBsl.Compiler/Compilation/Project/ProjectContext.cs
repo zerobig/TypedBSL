@@ -91,6 +91,20 @@ public sealed class ProjectContext
     public void SetMetadata(Semantics.Metadata.MetadataIndex metadata) => Metadata = metadata;
 
     /// <summary>
+    /// Вклады метаданных (PKG-7b) в порядке приоритета: свой вклад
+    /// (<c>provides.metadata</c> проекта), затем вклады пакетов в порядке
+    /// зависимостей. Наполняет <see cref="LoadProjectPass"/>; сливает с выгрузкой
+    /// потребителя <see cref="LoadMetadataPass"/> (<c>MetadataLoader.LoadMerged</c>).
+    /// </summary>
+    public IReadOnlyList<Semantics.Metadata.MetadataContribution> MetadataContributions
+        => _metadataContributions;
+
+    private readonly List<Semantics.Metadata.MetadataContribution> _metadataContributions = new();
+
+    public void AddMetadataContribution(Semantics.Metadata.MetadataContribution contribution)
+        => _metadataContributions.Add(contribution);
+
+    /// <summary>
     /// Каталог выгрузки конфигурации 1С (с <c>Configuration.xml</c> — Designer, либо
     /// с <c>src/Configuration/Configuration.mdo</c> — EDT) из поля
     /// <c>metadata</c> манифеста. <c>null</c> — поиск walk-up от

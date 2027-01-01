@@ -52,9 +52,11 @@
   в конфигурации) — в документацию.
 - `metadata` и `tests` пакета **игнорируются** (типы платформы берутся из
   `metadata` потребителя; чужой путь `../../TypedBSL.1c/SSL…xml` ломал бы загрузку).
-  Вклад пакета в конфигурацию потребителя (свои объекты метаданных) — следующий
-  шаг: `PKG-7a…PKG-7f` в `docs/backlog.md`, заметки —
-  `docs/design/drafts/package-metadata.md`.
+  Свои объекты метаданных пакет приносит **вкладом** — поле `provides.metadata`
+  (формат версии 3): папка с XML в раскладке выгрузки Designer без
+  `Configuration.xml`, читается `MetadataLoader.LoadMerged` вместе с выгрузкой
+  потребителя (PKG-7a/7b, см. `docs/packages.md` и
+  `docs/design/drafts/package-metadata.md`).
 - Модули пакета с `kind` не «общий модуль» (`object-module`, модули форм)
   требуют соответствующего объекта в конфигурации потребителя (`config-path`).
   Для библиотек их обычно исключают (`publish: false`) — решается при публикации
@@ -84,8 +86,10 @@
   - строка — диапазон версии: точная (`0.5.0`), `^0.5.0`, `~0.5.0`;
   - объект `{ "path": "../zod-1c/typedbsl" }` — локальный каталог (разработка
     библиотеки и её потребителя одновременно), в lock не попадает.
-- `version`: `ProjectManifest.CurrentVersion` 1 → **2**; загрузчик принимает 1 и 2;
-  `package add` пишет 2. Смысл: старый `typedbsl` v0.9 на манифесте с
+- `version`: `ProjectManifest.CurrentVersion` 1 → **2** (зависимости), затем → **3**
+  (поле `provides`, PKG-7a — см. §2.5); загрузчик принимает 1, 2 и 3;
+  `package add` пишет `DependenciesVersion = 2` (не 3: `provides` в манифесте
+  потребителя не появляется). Смысл: старый `typedbsl` v0.9 на манифесте с
   `dependencies` падает с «Обновите typedbsl», а не молчит и не выдаёт потом
   «Переменная 'Zod' не определена».
 - `modules[].publish` — новое опциональное поле (default `true`), имеет смысл,
@@ -171,6 +175,45 @@ README.md                        ← как опубликовать пакет
   (чтобы не качать одно и то же в разных проектах).
 - `.typedbsl/` должен попадать в `.gitignore` (дописывает `typedbsl --init`).
 
+### 2.5 Вклад метаданных: `provides` (формат версии 3, PKG-7a/7b)
+
+```json
+{
+  "version": 3,
+  "name": "zod-1c",
+  "metadata": "../../TypedBSL.1c/SSL",
+  "provides": { "metadata": "metadata" },
+  "modules": [ ... ]
+}
+```
+
+- `provides` — объект, а не строка: следующие виды вкладов (формы, права)
+  добавляются полями и не ломают уже написанные манифесты.
+- `provides.metadata` — путь к папке объектов **внутри** папки проекта/пакета:
+  раскладка выгрузки Designer (`Catalogs/*.xml`, `Documents/*.xml`, … — папки
+  видов из `MetadataKind.All`), без `Configuration.xml` и без определяемых типов.
+  `..` и абсолютный путь — ошибка (`metadata-contribution-invalid`).
+- `metadata` (окружение) у пакета по-прежнему игнорируется: это разные поля и
+  разные смыслы (окружение — где типизируется сам проект, вклад — что он
+  приносит потребителю).
+- Версия формата 3: манифест с `provides` под версией 1/2 — ошибка загрузки
+  (`LoadProjectPass`), иначе старый typedbsl молча потерял бы объекты вклада.
+  `ProjectManifest.DependenciesVersion` (2) остаётся для `package add`: он не
+  добавляет `provides`.
+- Читает и сливает `MetadataLoader.LoadMerged(startDirectory, contributions)`:
+  корни по порядку — выгрузка потребителя → свой вклад → вклады пакетов.
+  Объект с тем же `(Kind, Name)` и тем же `uuid` — тот же объект (потребитель
+  уже выгрузил прошлую сборку), молча побеждает вклад; `uuid` другой или
+  отсутствует — `metadata-contribution-conflict` (Error, обе стороны в тексте).
+- Вклад приносит `ProjectContext.MetadataContributions` (`MetadataContribution`:
+  абсолютный путь, путь из манифеста, подпись-источник для диагностик).
+- Установка ≠ копирование (PKG-7c): объекты читаются из
+  `.typedbsl/packages/<имя>/<версия>/…` на сборке; материализация — `CFG-2`.
+- LSP: `KnownPlatformNames` строит ключ индекса из каталога выгрузки **и**
+  состава вкладов (`папка@время изменения`), поэтому проекты окна с одной
+  выгрузкой и разными пакетами не делят один индекс имён
+  (`ProjectLoader.GetMetadataSources`).
+
 ---
 
 ## 3. Компилятор: резолв зависимостей (`LoadProjectPass`)
@@ -204,7 +247,7 @@ README.md                        ← как опубликовать пакет
 
 | Файл | Что |
 |---|---|
-| `Compilation/ProjectManifest.cs` | `CurrentVersion = 2`, `Dependencies`, `ModuleEntry.Publish` |
+| `Compilation/ProjectManifest.cs` | `CurrentVersion = 3`, `DependenciesVersion = 2`, `ProvidesVersion = 3`, `Dependencies`, `Provides` (`ProvidesSpec`), `ModuleEntry.Publish` |
 | `Compilation/Project/ModuleInfo.cs` | `PackageRef?` (имя + версия) или `FromPackage` |
 | `Compilation/Project/ProjectContext.cs` | `Packages`, `SetPackages`/`AddPackage` |
 | `Compilation/Project/LoadProjectPass.cs` | шаг загрузки зависимостей (после модулей манифеста), `FindNestedProject` — исключение `.typedbsl/**` |
@@ -279,6 +322,8 @@ README.md                        ← как опубликовать пакет
 | `PackageRegistryTests.cs` | `index.json`/`packages/*.json`, локальный каталог-фикстура, `--registry <dir>` |
 | `PackageInstallerTests.cs` | локальный каталог + zip-фикстура через `IPackageArchiveSource`, `contentHash` mismatch, `--offline`, идемпотентность, `--locked` |
 | `ProjectDependenciesLoadTests.cs` | исходники пакета компилируются и вызываются, `external`-режим, `publish: false`, конфликт имён, пакет не установлен, `path`-зависимость, `metadata` пакета игнорируется, `Lint: false` |
+| `ProjectMetadataContributionTests.cs`, `Semantics/MetadataContributionTests.cs` | PKG-7: вклад `provides.metadata` (слияние с выгрузкой, свой вклад + вклад пакета, совпадение/несовпадение `uuid`, путь с `..`, `Configuration.xml` во вкладе, `.bsl` во вкладе, пустой вклад, `provides` требует версии 3) |
+| `KnownPlatformNamesTests.cs`, `ProjectLoaderTests.cs` (LSP) | имена объектов вклада в индексе имён, ключ индекса включает состав вкладов |
 | `PackageCommandTests.cs` | разбор аргументов, коды выхода, `publish`-заготовка |
 | `ProjectManifestDependenciesTests.cs` | разбор/сериализация `dependencies`, `publish`, версия 2 |
 | LSP-тесты | штамп кэша по `typedbsl.lock.json`; discovery не видит `.typedbsl`; `ProjectInitializerTests` — `.gitignore` содержит `.typedbsl/` |
@@ -290,7 +335,7 @@ README.md                        ← как опубликовать пакет
 - [x] **1. Backlog.** `docs/backlog.md`: строка дорожной карты `v0.10.0`,
       раздел «Скоуп v0.10.0-beta» (готовый текст — §10), актуальная версия в шапке.
 - [x] **2. Манифест.** `ProjectManifest` (`CurrentVersion = 2`, `Dependencies`,
-      `ModuleEntry.Publish`), `vscode-extension/schemas/typedbsl.schema.json`,
+      `ModuleEntry.Publish`; версия 3 и `Provides` — PKG-7a, §2.5), `vscode-extension/schemas/typedbsl.schema.json`,
       `ProjectManifestSchemaTests`, `ProjectManifestDependenciesTests`.
       Попутно: `version` по умолчанию = `MinVersion` (1), поэтому старые проекты и
       `--init` дают v1, а v2 пишется только с `dependencies`; `.gitignore` —
@@ -605,8 +650,9 @@ README.md                        ← как опубликовать пакет
   (сейчас: только прямые; у пакетов их пока нет).
 - Собственный хостинг каталога/зеркала (кроме `--registry <url|dir>`).
 - `dotnet tool`-упаковка CLI (отдельный маленький шаг, см. §8.11).
-- **Метаданные пакета как вклад в конфигурацию потребителя** (`provides.metadata`):
-  `PKG-7a…PKG-7f` в `docs/backlog.md`, заметки —
-  `docs/design/drafts/package-metadata.md`. Там же сборка выгрузки конфигурации и
-  расширения (`CFG-1…CFG-6`, `docs/design/drafts/config-build.md`) — она же
-  материализует вклад в дерево выгрузки.
+- ~~**Метаданные пакета как вклад в конфигурацию потребителя** (`provides.metadata`)~~ —
+  сделано в v0.12.0-beta (PKG-7a/7b/7d, §2.5). Открытыми остались виды-значения
+  (`PKG-7f`), сахар `metadata.tbsl` (`PKG-7e`) и печать состава вклада в
+  `typedbsl package add/install/list/info` (`PKG-7c`). Материализация вклада в
+  дерево выгрузки — сборка конфигурации и расширения (`CFG-1…CFG-6`,
+  `docs/design/drafts/config-build.md`).

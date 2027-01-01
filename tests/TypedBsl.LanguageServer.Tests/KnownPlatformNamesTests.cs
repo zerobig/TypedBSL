@@ -1,3 +1,4 @@
+using TypedBsl.Compiler.Semantics.Metadata;
 using Xunit;
 
 namespace TypedBsl.LanguageServer.Tests;
@@ -213,6 +214,86 @@ public class KnownPlatformNamesTests
             // Корень — уже папка src: имена те же.
             known.EnsureInitialized(src);
             Assert.Contains("Номенклатура", known.GetTypePrefixNames(src, "СправочникСсылка")!);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>
+    /// PKG-7b: имена объектов вклада метаданных (<c>provides.metadata</c>) попадают в
+    /// индекс, а ключ индекса включает состав вкладов — два проекта окна с одной
+    /// выгрузкой, но разными пакетами не делят один индекс.
+    /// </summary>
+    [Fact]
+    public void EnsureInitialized_Merges_Contribution_Names_And_Keys_By_Composition()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ls_contrib_" + Guid.NewGuid().ToString("N"));
+        var dump = Path.Combine(root, "dump");
+        var contribA = Path.Combine(root, "pkgA", "metadata");
+        var contribB = Path.Combine(root, "pkgB", "metadata");
+        Directory.CreateDirectory(dump);
+        try
+        {
+            File.WriteAllText(Path.Combine(dump, "Configuration.xml"), """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.18">
+                  <Configuration uuid="00000000-0000-0000-0000-000000000000">
+                    <ChildObjects><Catalog>Номенклатура</Catalog></ChildObjects>
+                  </Configuration>
+                </MetaDataObject>
+                """);
+
+            static void WriteCatalog(string contributionDir, string name, string uuid)
+            {
+                var dir = Path.Combine(contributionDir, "Catalogs");
+                Directory.CreateDirectory(dir);
+                File.WriteAllText(Path.Combine(dir, name + ".xml"), $"""
+                    <?xml version="1.0" encoding="UTF-8"?>
+                    <MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.18">
+                      <Catalog uuid="{uuid}">
+                        <Properties><Name>{name}</Name></Properties>
+                        <ChildObjects/>
+                      </Catalog>
+                    </MetaDataObject>
+                    """);
+            }
+
+            WriteCatalog(contribA, "ЗдНастройки", "11111111-1111-1111-1111-111111111111");
+            WriteCatalog(contribB, "Зод_Правила", "22222222-2222-2222-2222-222222222222");
+
+            var known = new KnownPlatformNames();
+
+            // Проект 1: выгрузка + вклад пакета A (ключ — каталог + вклад).
+            var keyA = KnownPlatformNames.BuildKey(dump, new[]
+            {
+                new MetadataContribution(contribA, "metadata", "Вклад пакета pkgA"),
+            });
+            known.EnsureInitialized(keyA, dump, new[] { contribA });
+            var namesA = known.GetTypePrefixNames(keyA, "СправочникСсылка")!;
+            Assert.Contains("Номенклатура", namesA);   // из выгрузки
+            Assert.Contains("ЗдНастройки", namesA);    // из вклада
+
+            // Проект 2: та же выгрузка, другой пакет — свой индекс.
+            var keyB = KnownPlatformNames.BuildKey(dump, new[]
+            {
+                new MetadataContribution(contribB, "metadata", "Вклад пакета pkgB"),
+            });
+            known.EnsureInitialized(keyB, dump, new[] { contribB });
+            var namesB = known.GetTypePrefixNames(keyB, "СправочникСсылка")!;
+            Assert.Contains("Зод_Правила", namesB);
+            Assert.DoesNotContain("ЗдНастройки", namesB);
+
+            // Индекс проекта 1 не изменился.
+            Assert.DoesNotContain("Зод_Правила", known.GetTypePrefixNames(keyA, "СправочникСсылка")!);
+
+            // Проект без вкладов: ключ равен каталогу выгрузки — имён вкладов нет.
+            known.EnsureInitialized(dump);
+            var plain = known.GetTypePrefixNames(dump, "СправочникСсылка")!;
+            Assert.Contains("Номенклатура", plain);
+            Assert.DoesNotContain("ЗдНастройки", plain);
+            Assert.DoesNotContain("Зод_Правила", plain);
         }
         finally
         {

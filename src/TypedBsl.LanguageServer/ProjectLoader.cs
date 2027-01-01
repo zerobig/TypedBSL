@@ -252,6 +252,32 @@ public sealed class ProjectLoader
     }
 
     /// <summary>
+    /// Источники метаданных проекта для индекса <see cref="KnownPlatformNames"/>
+    /// (PKG-7b): ключ индекса (<see cref="KnownPlatformNames.BuildKey"/> — каталог
+    /// метаданных плюс состав вкладов), сам каталог метаданных и папки вкладов
+    /// (<c>provides.metadata</c> своего проекта и пакетов). Два проекта окна с
+    /// одной выгрузкой, но разными пакетами получают разные ключи.
+    /// </summary>
+    public (string Key, string MetadataRoot, IReadOnlyList<string> Contributions)
+        GetMetadataSources(Uri uri)
+    {
+        var ctx = GetProject(uri);
+        var metadataRoot = ctx?.MetadataDirectory ?? GetProjectRoot(uri);
+        var contributions = ctx?.MetadataContributions;
+        var directories = contributions is null || contributions.Count == 0
+            ? (IReadOnlyList<string>)Array.Empty<string>()
+            : contributions.Select(c => c.Directory).ToList();
+        return (KnownPlatformNames.BuildKey(metadataRoot, contributions), metadataRoot, directories);
+    }
+
+    /// <summary>
+    /// Ключ индекса <see cref="KnownPlatformNames"/> для файла — тот же, что
+    /// <see cref="GetMetadataSources"/> отдаёт для инициализации. Им же пользуется
+    /// completion по type-префиксу (<c>СправочникСсылка.|</c>).
+    /// </summary>
+    public string GetMetadataIndexKey(Uri uri) => GetMetadataSources(uri).Key;
+
+    /// <summary>
     /// Корень проекта для файла: walk-up до первого маркера
     /// (<c>typedbsl.json</c>, <c>Configuration.xml</c>, <c>.sln</c>, <c>.git</c>).
     /// Fallback — директория файла (single-file).

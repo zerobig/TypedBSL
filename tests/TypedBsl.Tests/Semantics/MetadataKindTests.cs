@@ -110,4 +110,67 @@ public class Semantic_MetadataKindTests
             kind.TypePrefixes.ToArray());
         Assert.True(kind.HasTabularSections);
     }
+
+    // ───────────── состав вида (MetadataMemberKind) ─────────────
+
+    /// <summary>
+    /// Состав вида — один список на вид, а не флаги по местам: у регистра
+    /// сведений табличных частей не бывает, зато есть измерения и ресурсы; у
+    /// перечисления — значения; у константы — тип значения; у HTTP-сервиса —
+    /// шаблоны URL. Из него выводятся проверки команд и действия мастера VS Code.
+    /// </summary>
+    [Theory]
+    [InlineData("Catalog", "реквизиты, табличные части")]
+    [InlineData("Document", "реквизиты, табличные части")]
+    [InlineData("DataProcessor", "реквизиты, табличные части")]
+    [InlineData("Report", "реквизиты, табличные части")]
+    [InlineData("ExchangePlan", "реквизиты, табличные части")]
+    [InlineData("Task", "реквизиты, табличные части")]
+    [InlineData("Enum", "значения перечисления")]
+    [InlineData("Constant", "тип значения")]
+    [InlineData("SessionParameter", "тип значения")]
+    [InlineData("InformationRegister", "измерения, ресурсы, реквизиты")]
+    [InlineData("AccumulationRegister", "измерения, ресурсы, реквизиты")]
+    [InlineData("HTTPService", "шаблоны URL")]
+    public void Composition_Is_Declared_By_Kind(string kind, string composition)
+        => Assert.Equal(composition, MetadataKind.ByKind(kind)!.Composition);
+
+    [Fact]
+    public void Register_Has_Dimensions_And_Resources_But_No_TabularSections()
+    {
+        var register = MetadataKind.ByKind("InformationRegister")!;
+        Assert.True(register.HasDimensions);
+        Assert.True(register.HasResources);
+        Assert.True(register.HasAttributes);
+        Assert.False(register.HasTabularSections);
+        Assert.False(register.HasValueType);
+        Assert.False(register.HasEnumValues);
+    }
+
+    [Fact]
+    public void Enum_Has_Only_Values()
+    {
+        var @enum = MetadataKind.ByKind("Enum")!;
+        Assert.True(@enum.HasEnumValues);
+        Assert.False(@enum.HasAttributes);
+        Assert.False(@enum.HasTabularSections);
+        Assert.False(@enum.HasValueType);
+        Assert.False(@enum.HasDimensions);
+    }
+
+    /// <summary>
+    /// Каждый вид описывает состав явно и без противоречий: пустого состава не
+    /// бывает, реквизиты не соседствуют с типом значения (у константы их нет),
+    /// а табличные части — с измерениями/ресурсами (это состав регистра).
+    /// </summary>
+    [Fact]
+    public void Every_Kind_Declares_Consistent_Composition()
+    {
+        foreach (var kind in MetadataKind.All)
+        {
+            Assert.NotEmpty(kind.Members);
+            Assert.False(kind.HasAttributes && kind.HasValueType, kind.Kind);
+            Assert.False(kind.HasTabularSections && (kind.HasDimensions || kind.HasResources), kind.Kind);
+        }
+    }
 }

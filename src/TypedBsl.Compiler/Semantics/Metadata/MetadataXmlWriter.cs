@@ -67,10 +67,14 @@ public static class MetadataXmlWriter
 
     private static XElement WriteObject(MetadataObjectSpec spec)
     {
-        var isEnum = spec.Kind.Equals("Enum", StringComparison.OrdinalIgnoreCase);
+        var kind = MetadataKind.ByKind(spec.Kind);
+        // Что писать в ChildObjects, знает таблица видов: у перечисления — значения,
+        // у остальных — реквизиты (проверку «бывает ли это у вида» делает
+        // MetadataScaffolder.Add до вызова писателя).
+        var isEnum = kind?.HasEnumValues == true;
         // Константа и параметр сеанса — не реквизиты, а тип значения в Properties:
         // <Properties><Name/><Type/></Properties>, ChildObjects им не нужен.
-        var isValueObject = MetadataKind.ByKind(spec.Kind)?.HasValueType == true;
+        var isValueObject = kind?.HasValueType == true;
 
         var properties = new XElement(Md + "Properties", new XElement(Md + "Name", spec.Name));
         if (isValueObject)

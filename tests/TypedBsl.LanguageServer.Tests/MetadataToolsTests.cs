@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using TypedBsl.Compiler.Compilation.Project;
 using TypedBsl.Compiler.Semantics.Metadata;
 using TypedBsl.LanguageServer;
@@ -51,36 +51,44 @@ public class MetadataToolsTests
         var catalog = Assert.Single(result.Kinds, k => k.Kind == "Catalog");
         Assert.Equal("Справочник", catalog.Title);
         Assert.Equal("Catalogs", catalog.Folder);
-        Assert.False(catalog.Enum);
-        Assert.True(catalog.TabularSections);
+        // Состав вида — списком кодов: у справочника реквизиты и табличные части.
+        Assert.Equal(new[] { "attribute", "tabular-section" }, catalog.Members);
+        Assert.Equal(new[] { "attribute", "tabular-section" }, catalog.Editable);
 
-        // Перечисление помечено: мастер спрашивает значения, а не реквизиты.
+        // Перечисление: состав — значения (мастер спрашивает их, а не реквизиты).
         var @enum = Assert.Single(result.Kinds, k => k.Kind == "Enum");
-        Assert.True(@enum.Enum);
-        Assert.False(@enum.TabularSections);
+        Assert.Equal(new[] { "enum-value" }, @enum.Members);
+        Assert.Equal(new[] { "enum-value" }, @enum.Editable);
     }
 
     [Fact]
-    public async Task Kinds_Mark_Value_Object_And_No_Type_Kinds()
+    public async Task Kinds_Describe_Composition_By_Kind_And_Mark_Editable_Part()
     {
         // Константа и параметр сеанса — «объекты-значения» (мастер спрашивает
-        // тип значения, а не реквизиты); HTTP-сервис — вид без типов языка.
+        // тип значения, а не реквизиты); HTTP-сервис — вид без типов языка;
+        // у регистра сведений табличных частей не бывает, зато есть измерения
+        // и ресурсы — их команды пока не правят, поэтому в editable только реквизит.
         var handler = new MetadataKindsHandler();
 
         var result = await handler.Handle(new MetadataKindsParams(), CancellationToken.None);
 
         var constant = Assert.Single(result.Kinds, k => k.Kind == "Constant");
         Assert.Equal("Константа", constant.Title);
-        Assert.True(constant.ValueType);
-        Assert.False(constant.Enum);
+        Assert.Equal(new[] { "value-type" }, constant.Members);
+        Assert.Equal(new[] { "value-type" }, constant.Editable);
 
         var session = Assert.Single(result.Kinds, k => k.Kind == "SessionParameter");
-        Assert.True(session.ValueType);
+        Assert.Equal(new[] { "value-type" }, session.Members);
 
         var http = Assert.Single(result.Kinds, k => k.Kind == "HTTPService");
         Assert.Equal("HTTPСервис", http.Title);
-        Assert.False(http.ValueType);
-        Assert.False(http.TabularSections);
+        Assert.Equal(new[] { "url-template" }, http.Members);
+        Assert.Empty(http.Editable);
+
+        var register = Assert.Single(result.Kinds, k => k.Kind == "InformationRegister");
+        Assert.Equal(new[] { "dimension", "resource", "attribute" }, register.Members);
+        Assert.Equal(new[] { "attribute" }, register.Editable);
+        Assert.DoesNotContain("tabular-section", register.Members);
     }
 
     // ───────────── typedbsl/metadata/add ─────────────
@@ -418,7 +426,7 @@ public class MetadataToolsTests
         }, CancellationToken.None);
 
         Assert.False(result.Ok);
-        Assert.Contains("нет реквизитов", result.Error!);
+        Assert.Contains("не бывает реквизитов", result.Error!);
     }
 
     [Fact]
@@ -551,6 +559,61 @@ public class MetadataToolsTests
         Assert.Empty(constant.TabularSections);
     }
 
+    [Fact]
+    public async Task ProjectsList_Shows_Dimensions_And_Resources_Of_Register()
+    {
+        // Состав регистра сведений — измерения, ресурсы и реквизиты. Командами
+        // они пока не правятся, но панель «Проект» показывает состав целиком:
+        // иначе регистр выглядит пустым, а табличных частей у него не бывает.
+        using var p = new TempProject("3");
+        File.WriteAllText(p.ManifestPath,
+            """{ "version": 3, "name": "zod-1c", "provides": { "metadata": "metadata" }, "modules": [] }""");
+        var file = p.ContributionFile("InformationRegisters/РегистрСведений.ЗдКурсы.xml");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:v8="http://v8.1c.ru/8.1/data/core" version="2.18">
+              <InformationRegister uuid="c4006927-5eba-5986-a9f8-47d8fe7398c5">
+                <Properties>
+                  <Name>ЗдКурсы</Name>
+                </Properties>
+                <ChildObjects>
+                  <Dimension uuid="0d98b8c8-1604-5b52-bc5e-183a4f28c215">
+                    <Properties>
+                      <Name>Валюта</Name>
+                      <Type><v8:Type>xs:string</v8:Type></Type>
+                    </Properties>
+                  </Dimension>
+                  <Resource uuid="0d98b8c8-1604-5b52-bc5e-183a4f28c216">
+                    <Properties>
+                      <Name>Курс</Name>
+                      <Type><v8:Type>xs:decimal</v8:Type></Type>
+                    </Properties>
+                  </Resource>
+                  <Attribute uuid="0d98b8c8-1604-5b52-bc5e-183a4f28c217">
+                    <Properties>
+                      <Name>Комментарий</Name>
+                      <Type><v8:Type>xs:string</v8:Type></Type>
+                    </Properties>
+                  </Attribute>
+                </ChildObjects>
+              </InformationRegister>
+            </MetaDataObject>
+            """);
+
+        var handler = new ProjectsListHandler(new ProjectLoader(), new WorkspaceState());
+        var list = await handler.Handle(
+            new ProjectsListParams { Manifests = new List<string> { p.ManifestPath } },
+            CancellationToken.None);
+
+        var register = Assert.Single(
+            Assert.Single(list.Projects).Metadata, m => m.Kind == "InformationRegister");
+        Assert.StartsWith("Валюта: Строка", Assert.Single(register.Dimensions));
+        Assert.StartsWith("Курс: Число", Assert.Single(register.Resources));
+        Assert.StartsWith("Комментарий: Строка", Assert.Single(register.Attributes));
+        Assert.Empty(register.TabularSections);
+    }
+
     // ───────────── контракт с расширением VS Code ─────────────
 
     /// <summary>
@@ -583,9 +646,13 @@ public class MetadataToolsTests
         {
             Assert.Contains($"'{action}'", editCommand);
         }
-        // Состав объекта мастер берёт из typedbsl/projects/list — поля DTO те же.
+        // Состав вида мастер берёт из typedbsl/metadata/kinds — поля DTO те же
+        // (списки кодов, а не флаги «есть ТЧ»: у регистра сведений её не бывает).
+        Assert.Contains("editable", command);
+        Assert.Contains("members", command);
+        Assert.Contains("editable", editCommand);
+        // Состав объекта мастер правки берёт из typedbsl/projects/list.
         Assert.Contains("tabularSections", editCommand);
-        Assert.Contains("valueType", editCommand);
         Assert.Contains("registerMetadataAdd(", activation);
         Assert.Contains("registerMetadataEdit(", activation);
         Assert.Contains("\"typedbsl.addMetadata\"", manifest);

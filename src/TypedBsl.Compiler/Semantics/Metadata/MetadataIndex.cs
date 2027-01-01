@@ -324,10 +324,11 @@ public sealed class MetadataIndex
         }
 
         // Объект/Ссылка/Выборка вида: реквизиты + табличные части (inline TableType).
-        // У перечисления реквизитов и ТЧ нет — его значения разбирает ветка
-        // ПеречислениеМенеджер выше. Менеджеры остаются wildcard из PlatformTypeFactory.
+        // Вид без реквизитов (перечисление) обогащать нечем — его значения разбирает
+        // ветка ПеречислениеМенеджер выше. Менеджеры остаются wildcard из
+        // PlatformTypeFactory.
         if (MetadataKind.ByTypePrefix(prefix, out var family) is not { } kind
-            || kind.Kind == "Enum"
+            || !kind.HasAttributes
             || family is not ("Объект" or "Ссылка" or "Выборка"))
             return null;
 

@@ -1,4 +1,4 @@
-using System.Xml.Linq;
+﻿using System.Xml.Linq;
 using TypedBsl.Compiler.Semantics.Metadata;
 
 namespace TypedBsl.Compiler.Compilation.Project;
@@ -60,7 +60,7 @@ public static partial class MetadataScaffolder
         string manifestPath, MetadataKind kind, string entityName, MetadataAttributeRequest attribute)
     {
         ValidateName(attribute.Name, $"Имя реквизита {entityName}");
-        EnsureCanHaveAttributes(kind);
+        EnsureCanHave(kind, MetadataMemberKind.Attribute, AttributeHint(kind));
 
         var target = OpenExisting(manifestPath, kind, entityName);
         var childObjects = EnsureChildObjects(target.Object);
@@ -86,7 +86,7 @@ public static partial class MetadataScaffolder
         IReadOnlyList<MetadataAttributeRequest>? columns = null)
     {
         ValidateName(sectionName, $"Имя табличной части {entityName}");
-        EnsureCanHaveTabularSections(kind);
+        EnsureCanHave(kind, MetadataMemberKind.TabularSection);
 
         var target = OpenExisting(manifestPath, kind, entityName);
         var childObjects = EnsureChildObjects(target.Object);
@@ -123,7 +123,7 @@ public static partial class MetadataScaffolder
         MetadataAttributeRequest attribute)
     {
         ValidateName(attribute.Name, $"Имя реквизита табличной части {sectionName}");
-        EnsureCanHaveTabularSections(kind);
+        EnsureCanHave(kind, MetadataMemberKind.TabularSection);
 
         var target = OpenExisting(manifestPath, kind, entityName);
         var element = $"TabularSection.{sectionName}.{attribute.Name}";
@@ -176,7 +176,7 @@ public static partial class MetadataScaffolder
     public static MetadataEditResult RemoveAttribute(
         string manifestPath, MetadataKind kind, string entityName, string attributeName)
     {
-        EnsureCanHaveAttributes(kind);
+        EnsureCanHave(kind, MetadataMemberKind.Attribute, AttributeHint(kind));
         var target = OpenExisting(manifestPath, kind, entityName);
         var childObjects = EnsureChildObjects(target.Object);
         var element = $"Attribute.{attributeName}";
@@ -196,7 +196,7 @@ public static partial class MetadataScaffolder
     public static MetadataEditResult RemoveTabularSection(
         string manifestPath, MetadataKind kind, string entityName, string sectionName)
     {
-        EnsureCanHaveTabularSections(kind);
+        EnsureCanHave(kind, MetadataMemberKind.TabularSection);
         var target = OpenExisting(manifestPath, kind, entityName);
         var childObjects = EnsureChildObjects(target.Object);
         var element = $"TabularSection.{sectionName}";
@@ -218,7 +218,7 @@ public static partial class MetadataScaffolder
         string manifestPath, MetadataKind kind, string entityName, string sectionName,
         string attributeName)
     {
-        EnsureCanHaveTabularSections(kind);
+        EnsureCanHave(kind, MetadataMemberKind.TabularSection);
         var target = OpenExisting(manifestPath, kind, entityName);
         var section = FindSection(target, kind, entityName, sectionName);
         var sectionChildren = EnsureChildObjects(section);
@@ -246,7 +246,7 @@ public static partial class MetadataScaffolder
     public static MetadataEditResult SetAttributeType(
         string manifestPath, MetadataKind kind, string entityName, string attributeName, string? typeText)
     {
-        EnsureCanHaveAttributes(kind);
+        EnsureCanHave(kind, MetadataMemberKind.Attribute, AttributeHint(kind));
         var target = OpenExisting(manifestPath, kind, entityName);
         var childObjects = EnsureChildObjects(target.Object);
         var element = $"Attribute.{attributeName}";
@@ -267,7 +267,7 @@ public static partial class MetadataScaffolder
         string manifestPath, MetadataKind kind, string entityName, string sectionName,
         string attributeName, string? typeText)
     {
-        EnsureCanHaveTabularSections(kind);
+        EnsureCanHave(kind, MetadataMemberKind.TabularSection);
         var target = OpenExisting(manifestPath, kind, entityName);
         var section = FindSection(target, kind, entityName, sectionName);
         var sectionChildren = EnsureChildObjects(section);
@@ -293,10 +293,9 @@ public static partial class MetadataScaffolder
     public static MetadataEditResult SetValueType(
         string manifestPath, MetadataKind kind, string entityName, string? typeText)
     {
-        if (!kind.HasValueType)
-            throw new InvalidOperationException(
-                $"У вида {kind.Prefix} ({kind.Kind}) нет типа значения: тип меняется у реквизита — " +
-                $"typedbsl metadata set-type {kind.Kind.ToLowerInvariant()}.{entityName} <Реквизит> --type \"…\".");
+        EnsureCanHave(kind, MetadataMemberKind.ValueType,
+            $"Тип меняется у реквизита: typedbsl metadata set-type " +
+            $"{kind.Kind.ToLowerInvariant()}.{entityName} <Реквизит> --type \"…\".");
 
         var target = OpenExisting(manifestPath, kind, entityName);
         var properties = target.Object.Element(Md + "Properties")
@@ -456,22 +455,34 @@ public static partial class MetadataScaffolder
         if (!childObjects.HasElements) childObjects.Remove();
     }
 
-    /// <summary>Реквизиты есть не у всех видов: у константы/параметра сеанса — тип значения, у перечисления — значения.</summary>
-    private static void EnsureCanHaveAttributes(MetadataKind kind)
+    /// <summary>
+    /// Элемент состава, которого у вида не бывает: у перечисления нет реквизитов,
+    /// у регистра сведений — табличных частей, у константы — ни того, ни другого
+    /// (у неё тип значения). Проверка одна на все команды и выведена из состава
+    /// вида (<see cref="MetadataKind.Members"/>), а не из списка видов рядом с
+    /// каждой командой: новый вид описывается одной строкой таблицы, и проверки
+    /// получает сразу.
+    ///
+    /// Сообщение говорит, из чего вид состоит: «У вида РегистрСведений
+    /// (InformationRegister) не бывает табличных частей. Его состав: измерения,
+    /// ресурсы, реквизиты.»
+    /// </summary>
+    private static void EnsureCanHave(MetadataKind kind, MetadataMemberKind member, string? hint = null)
     {
-        if (kind.HasValueType)
-            throw new InvalidOperationException(
-                $"У вида {kind.Prefix} ({kind.Kind}) нет реквизитов: у него одно значение — тип значения " +
-                $"(typedbsl metadata set-type {kind.Kind.ToLowerInvariant()}.<Объект> --type \"…\").");
-        if (kind.Kind.Equals("Enum", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException(
-                "У перечисления не бывает реквизитов — его состав это значения.");
+        if (kind.Has(member)) return;
+
+        var message = $"У вида {kind.Prefix} ({kind.Kind}) не бывает {MetadataMembers.Genitive(member)}. " +
+                      $"Его состав: {kind.Composition}.";
+        throw new InvalidOperationException(hint is null ? message : $"{message} {hint}");
     }
 
-    private static void EnsureCanHaveTabularSections(MetadataKind kind)
-    {
-        if (!kind.HasTabularSections)
-            throw new InvalidOperationException(
-                $"У вида {kind.Prefix} ({kind.Kind}) табличных частей не бывает.");
-    }
+    /// <summary>
+    /// Подсказка к отказу в реквизите: у константы и параметра сеанса вместо
+    /// реквизитов тип значения — сказать, какой командой его менять.
+    /// </summary>
+    private static string? AttributeHint(MetadataKind kind)
+        => kind.HasValueType
+            ? $"Тип значения меняется командой typedbsl metadata set-type " +
+              $"{kind.Kind.ToLowerInvariant()}.<Объект> --type \"…\"."
+            : null;
 }

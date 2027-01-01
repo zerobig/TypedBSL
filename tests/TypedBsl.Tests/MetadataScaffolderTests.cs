@@ -1,4 +1,4 @@
-using TypedBsl.Compiler.Compilation;
+﻿using TypedBsl.Compiler.Compilation;
 using TypedBsl.Compiler.Compilation.Project;
 using TypedBsl.Compiler.Semantics;
 using TypedBsl.Compiler.Semantics.Metadata;
@@ -424,7 +424,76 @@ public class MetadataScaffolderTests
                 p.ManifestPath, MetadataKind.ByKind("Constant")!, "ЗдАдресСервиса",
                 [new MetadataAttributeRequest("Адрес", "Строка(200)")], valueType: "Строка(200)"));
 
-        Assert.Contains("нет реквизитов", error.Message);
+        Assert.Contains("не бывает реквизитов", error.Message);
+    }
+
+    /// <summary>
+    /// Реквизит у вида, у которого его не бывает, — ошибка, а не «готово»:
+    /// раньше у перечисления он молча пропадал (писатель знает только значения),
+    /// а у HTTP-сервиса попадал в XML невалидным <c>&lt;Attribute&gt;</c>.
+    /// </summary>
+    [Fact]
+    public void Add_Attribute_Is_Rejected_For_Enum_And_HttpService()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+
+        var enumError = Assert.Throws<InvalidOperationException>(() =>
+            MetadataScaffolder.Add(
+                p.ManifestPath, Enum, "Зд_ВидыОбработки",
+                [new MetadataAttributeRequest("X", "Строка")], enumValues: ["Чтение"]));
+
+        Assert.Contains("не бывает реквизитов", enumError.Message);
+        Assert.Contains("Его состав: значения перечисления", enumError.Message);
+        Assert.False(File.Exists(
+            Path.Combine(p.Root, "metadata", "Enums", "Перечисление.Зд_ВидыОбработки.xml")));
+
+        var httpError = Assert.Throws<InvalidOperationException>(() =>
+            MetadataScaffolder.Add(
+                p.ManifestPath, MetadataKind.ByKind("HTTPService")!, "ЗдAPI",
+                [new MetadataAttributeRequest("X", "Строка")]));
+
+        Assert.Contains("не бывает реквизитов", httpError.Message);
+        Assert.Contains("шаблоны URL", httpError.Message);
+        Assert.False(File.Exists(
+            Path.Combine(p.Root, "metadata", "HTTPServices", "HTTPСервис.ЗдAPI.xml")));
+    }
+
+    [Fact]
+    public void Add_Enum_Values_Are_Rejected_For_Catalog()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            MetadataScaffolder.Add(p.ManifestPath, Catalog, "ЗдНастройки", enumValues: ["Чтение"]));
+
+        Assert.Contains("не бывает значений перечисления", error.Message);
+        Assert.Contains("Его состав: реквизиты, табличные части", error.Message);
+    }
+
+    /// <summary>
+    /// Состав регистра сведений: реквизит добавляется, табличная часть — нет
+    /// (у регистра её не бывает), а отказ называет состав вида.
+    /// </summary>
+    [Fact]
+    public void Register_Accepts_Attribute_And_Rejects_Tabular_Section()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        var register = MetadataKind.ByKind("InformationRegister")!;
+        MetadataScaffolder.Add(p.ManifestPath, register, "ЗдКурсы");
+
+        var added = MetadataScaffolder.AddAttribute(
+            p.ManifestPath, register, "ЗдКурсы",
+            new MetadataAttributeRequest("Комментарий", "Строка(100)"));
+        Assert.True(added.Changed);
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            MetadataScaffolder.AddTabularSection(p.ManifestPath, register, "ЗдКурсы", "Товары"));
+
+        Assert.Contains("не бывает табличных частей", error.Message);
+        Assert.Contains("Его состав: измерения, ресурсы, реквизиты", error.Message);
     }
 
     // ───────────── правка существующего объекта: реквизиты ─────────────
@@ -522,7 +591,7 @@ public class MetadataScaffolderTests
             MetadataScaffolder.AddAttribute(
                 p.ManifestPath, MetadataKind.ByKind("Constant")!, "ЗдАдресСервиса",
                 new MetadataAttributeRequest("X", "Строка")));
-        Assert.Contains("нет реквизитов", constantError.Message);
+        Assert.Contains("не бывает реквизитов", constantError.Message);
     }
 
     // ───────────── правка существующего объекта: табличные части ─────────────
@@ -593,7 +662,9 @@ public class MetadataScaffolderTests
         var error = Assert.Throws<InvalidOperationException>(() =>
             MetadataScaffolder.AddTabularSection(p.ManifestPath, Enum, "Зд_ВидыОбработки", "Товары"));
 
-        Assert.Contains("табличных частей не бывает", error.Message);
+        Assert.Contains("не бывает табличных частей", error.Message);
+        // Отказ называет состав вида: у перечисления это значения.
+        Assert.Contains("Его состав: значения перечисления", error.Message);
     }
 
     // ───────────── удаление объекта ─────────────
@@ -921,7 +992,7 @@ public class MetadataScaffolderTests
         var error = Assert.Throws<InvalidOperationException>(() =>
             MetadataScaffolder.SetValueType(p.ManifestPath, Catalog, "ЗдНастройки", "Строка"));
 
-        Assert.Contains("нет типа значения", error.Message);
+        Assert.Contains("не бывает типа значения", error.Message);
         Assert.Contains("set-type catalog.ЗдНастройки", error.Message);
     }
 

@@ -173,6 +173,16 @@ public sealed class ProjectMetadataDto
     /// <summary>Реквизиты строками «Имя: Тип» (как их печатает <c>metadata list</c>).</summary>
     public List<string> Attributes { get; set; } = new();
 
+    /// <summary>
+    /// Измерения регистра строками «Имя: Тип». В панели «Проект» видны, хотя
+    /// командами пока не правятся (руками в XML): без них регистр сведений
+    /// выглядит пустым, а его состав — именно измерения, ресурсы и реквизиты.
+    /// </summary>
+    public List<string> Dimensions { get; set; } = new();
+
+    /// <summary>Ресурсы регистра строками «Имя: Тип».</summary>
+    public List<string> Resources { get; set; } = new();
+
     /// <summary>Значения перечисления (для вида <c>Enum</c>).</summary>
     public List<string> Values { get; set; } = new();
 
@@ -332,6 +342,8 @@ public sealed class ProjectsListHandler : IJsonRpcRequestHandler<ProjectsListPar
                         ? ""
                         : Path.GetFullPath(Path.Combine(view.Directory, entity.File)),
                     Attributes = entity.Attributes.Select(a => $"{a.Name}: {a.Type}").ToList(),
+                    Dimensions = entity.DimensionsOrEmpty.Select(a => $"{a.Name}: {a.Type}").ToList(),
+                    Resources = entity.ResourcesOrEmpty.Select(a => $"{a.Name}: {a.Type}").ToList(),
                     Values = entity.EnumValues.ToList(),
                     ValueType = entity.ValueType?.ToString(),
                     TabularSections = entity.TabularSectionsOrEmpty.Select(ts => new ProjectTabularSectionDto

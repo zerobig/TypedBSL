@@ -15,6 +15,12 @@ import { findProjectManifests } from './workspaceProjects';
 // таблицу видов в TypeScript значило бы расхождение при добавлении нового вида.
 
 /// Вид объекта метаданных (ответ `typedbsl/metadata/kinds`).
+///
+/// Состав вида приходит списками кодов, а не флагами: у регистра сведений
+/// измерения и ресурсы, а табличных частей нет — расширение не должно помнить
+/// это по видам. Коды — те же, что у подкоманд `metadata add|remove`:
+/// `attribute`, `tabular-section`, `dimension`, `resource`, `enum-value`,
+/// `value-type`, `url-template`.
 export interface MetadataKindDto {
     /// XML-тег вида (`Catalog`) — его принимает `metadata add`.
     kind: string;
@@ -22,13 +28,22 @@ export interface MetadataKindDto {
     title: string;
     /// Папка выгрузки Designer (`Catalogs`).
     folder: string;
-    /// Вид — перечисление: спрашиваем значения, а не реквизиты.
-    enum: boolean;
-    /// У вида бывают табличные части (в мастер не входят).
-    tabularSections: boolean;
-    /// Вид — объект-значение (константа, параметр сеанса): спрашиваем тип значения.
-    valueType: boolean;
+    /// Что бывает у вида (состав по выгрузке Designer).
+    members: string[];
+    /// Что из состава умеют менять команды — только это и предлагаем.
+    editable: string[];
 }
+
+/// Подписи членов состава для UI (коды — от сервера, здесь только слова).
+const MEMBER_TITLES: Record<string, string> = {
+    'attribute': 'реквизиты',
+    'tabular-section': 'табличные части',
+    'dimension': 'измерения',
+    'resource': 'ресурсы',
+    'enum-value': 'значения перечисления',
+    'value-type': 'тип значения',
+    'url-template': 'шаблоны URL',
+};
 
 interface MetadataKindsResult {
     kinds: MetadataKindDto[];
@@ -94,7 +109,8 @@ async function addMetadata(
     const name = await vscode.window.showInputBox({
         title: `${kind.title}: имя объекта`,
         prompt: 'Имя объекта — идентификатор 1С (буква или «_», затем буквы, цифры, «_»).',
-        placeHolder: kind.enum ? 'Зд_ВидыОбработки' : kind.valueType ? 'ЗдАдресСервиса' : 'ЗдНастройки',
+        placeHolder: kind.members.includes('enum-value') ? 'Зд_ВидыОбработки'
+            : kind.editable.includes('value-type') ? 'ЗдАдресСервиса' : 'ЗдНастройки',
         validateInput: (value) => {
             const trimmed = value.trim();
             if (trimmed.length === 0) return undefined;
@@ -108,7 +124,7 @@ async function addMetadata(
     const attributes: MetadataAttributeParams[] = [];
     const values: string[] = [];
     let valueType = '';
-    if (kind.valueType) {
+    if (kind.editable.includes('value-type')) {
         // Константа и параметр сеанса: не реквизиты, а один тип значения —
         // без него платформа объект не загрузит, поэтому поле обязательное.
         const typeText = await vscode.window.showInputBox({
@@ -122,7 +138,7 @@ async function addMetadata(
         });
         if (typeText === undefined) return;
         valueType = typeText.trim();
-    } else if (kind.enum) {
+    } else if (kind.members.includes('enum-value')) {
         if (!await collectValues(kind, name.trim(), values)) return;
     } else {
         if (!await collectAttributes(kind, name.trim(), attributes)) return;
@@ -250,17 +266,23 @@ async function pickKind(client: LanguageClient): Promise<MetadataKindDto | undef
         kinds.map((dto) => ({
             label: dto.title,
             description: `${dto.kind} · ${dto.folder}/`,
-            detail: dto.enum
-                ? 'перечисление: значения задаются в мастере'
-                : dto.valueType
-                    ? 'тип значения задаётся в мастере'
-                    : dto.tabularSections
-                        ? 'табличные части добавляются правкой объекта'
-                        : undefined,
+            detail: describeKind(dto),
             dto,
         })),
         { placeHolder: 'Вид объекта метаданных' });
     return picked?.dto;
+}
+
+/// Подсказка вида: что у него в составе (данные сервера) и что мастер спросит
+/// сам. У регистра сведений так видно, что он состоит из измерений, ресурсов и
+/// реквизитов, а табличных частей у него не бывает.
+function describeKind(dto: MetadataKindDto): string {
+    const members = dto.members.map((m) => MEMBER_TITLES[m] ?? m).join(', ');
+    if (dto.editable.includes('value-type')) return `тип значения задаётся в мастере · состав: ${members}`;
+    if (dto.members.includes('enum-value')) return `значения перечисления задаются в мастере · состав: ${members}`;
+    return dto.editable.includes('attribute')
+        ? `реквизиты задаются в мастере · состав: ${members}`
+        : `состав: ${members}`;
 }
 
 /// Реквизиты объекта: `Имя` или `Имя: Тип` в цикле, пустая строка — готово.

@@ -41,6 +41,10 @@ interface ProjectMetadataDto {
     /// Абсолютный путь XML — узел открывает его в редакторе.
     file: string;
     attributes: string[];
+    /// Измерения и ресурсы регистра: командами не правятся, но в подсказке
+    /// видны — иначе регистр сведений выглядит пустым.
+    dimensions?: string[];
+    resources?: string[];
     values: string[];
 }
 
@@ -418,10 +422,12 @@ function metadataItem(
     return item;
 }
 
-/// Подсказка объекта метаданных: файл, uuid, реквизиты/значения.
+/// Подсказка объекта метаданных: файл, uuid, реквизиты/измерения/ресурсы/значения.
 function metadataTooltip(entity: ProjectMetadataDto): vscode.MarkdownString {
     const lines = [entity.file, `uuid: ${entity.uuid ?? 'не указан'}`];
     if (entity.attributes.length > 0) lines.push(`Реквизиты: ${entity.attributes.join(', ')}`);
+    if ((entity.dimensions ?? []).length > 0) lines.push(`Измерения: ${entity.dimensions!.join(', ')}`);
+    if ((entity.resources ?? []).length > 0) lines.push(`Ресурсы: ${entity.resources!.join(', ')}`);
     if (entity.values.length > 0) lines.push(`Значения: ${entity.values.join(', ')}`);
     return new vscode.MarkdownString(lines.join('  \n'));
 }

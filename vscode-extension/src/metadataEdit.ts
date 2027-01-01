@@ -44,6 +44,10 @@ interface ProjectMetadataDto {
     name: string;
     file: string;
     attributes: string[];
+    /// Измерения и ресурсы регистра — в мастере не выбираются (правятся в XML),
+    /// но в подсказке о них сказано: это и есть состав регистра.
+    dimensions?: string[];
+    resources?: string[];
     values: string[];
     /// Тип значения константы/параметра сеанса; пусто — вид не объект-значение.
     valueType?: string | null;
@@ -114,8 +118,9 @@ async function editMetadata(
         ?? await pickObject(objects);
     if (!entity) return;
 
-    // Вид объекта (есть ли табличные части, тип значения) — от него зависит
-    // список действий: предлагать «добавить ТЧ» перечислению незачем.
+    // Вид объекта — состав и доступные действия берём у сервера
+    // (`typedbsl/metadata/kinds`): предлагать «добавить табличную часть»
+    // перечислению или регистру сведений незачем — у них её не бывает.
     const kinds = await loadKinds(client);
     const kindDto = (kinds ?? []).find(
         (k) => k.kind.toLowerCase() === entity.kind.toLowerCase());
@@ -164,7 +169,7 @@ async function editMetadata(
         }
         case 'set-type': {
             // У константы и параметра сеанса реквизитов нет — тип один, значение.
-            if (kindDto?.valueType) {
+            if (kindDto?.editable.includes('value-type')) {
                 const type = await askType(
                     `Тип значения ${entity.title}.${entity.name}`, entity.valueType ?? '');
                 if (type === undefined) return;
@@ -299,24 +304,30 @@ function fileFromArg(arg?: unknown): string | undefined {
     return uri && uri.scheme === 'file' ? uri.fsPath : undefined;
 }
 
-/// Действие над объектом вклада. Список зависит от вида: у перечисления нет
-/// реквизитов, у константы — один тип значения, табличные части есть не у всех.
+/// Действие над объектом вклада. Список — из состава вида (`editable` от
+/// сервера), а не из флагов «есть ТЧ / есть тип значения» в TypeScript: у
+/// перечисления нет реквизитов, у константы один тип значения, у регистра
+/// сведений табличных частей не бывает (зато есть измерения и ресурсы, которые
+/// пока правятся в XML). Вид не пришёл (запрос kinds не удался, сообщение уже
+/// показано) — не гадаем о составе, остаётся только удаление объекта.
 async function pickAction(
     entity: ProjectMetadataDto,
     kind: MetadataKindDto | undefined,
 ): Promise<string | undefined> {
     const members = membersOf(entity);
+    const can = (member: string) => kind?.editable.includes(member) ?? false;
+    const withSections = can('tabular-section');
     const actions: Array<{ action: string; label: string; description?: string }> = [];
 
-    if (kind?.valueType) {
+    if (can('value-type')) {
         actions.push({
             action: 'set-type',
             label: 'Изменить тип значения',
             description: entity.valueType ?? 'Любое',
         });
-    } else if (!kind?.enum) {
-        actions.push({ action: 'add-attribute', label: 'Добавить реквизит' });
-        if (kind?.tabularSections ?? entity.tabularSections.length > 0) {
+    } else {
+        if (can('attribute')) actions.push({ action: 'add-attribute', label: 'Добавить реквизит' });
+        if (withSections) {
             actions.push({ action: 'add-tabular-section', label: 'Добавить табличную часть' });
             if (entity.tabularSections.length > 0) {
                 actions.push({ action: 'add-ts-attribute', label: 'Добавить реквизит табличной части' });
@@ -325,12 +336,15 @@ async function pickAction(
         if (members.length > 0) {
             actions.push({
                 action: 'set-type',
-                label: 'Изменить тип реквизита…',
-                description: 'реквизита объекта или табличной части',
+                label: withSections
+                    ? 'Изменить тип реквизита или реквизита ТЧ…'
+                    : 'Изменить тип реквизита…',
             });
             actions.push({
                 action: 'remove-member',
-                label: '$(trash) Удалить реквизит или табличную часть…',
+                label: withSections
+                    ? '$(trash) Удалить реквизит или табличную часть…'
+                    : '$(trash) Удалить реквизит…',
             });
         }
     }
@@ -384,8 +398,11 @@ async function pickMember(
 ): Promise<Member | undefined> {
     const members = membersOf(entity);
     if (members.length === 0) {
+        const registry = (entity.dimensions ?? []).length + (entity.resources ?? []).length > 0
+            ? ' Измерения и ресурсы правятся в XML.'
+            : '';
         vscode.window.showWarningMessage(
-            `TypedBSL: у ${entity.title}.${entity.name} нет реквизитов и табличных частей — выбирать не из чего.`);
+            `TypedBSL: у ${entity.title}.${entity.name} нет реквизитов — выбирать не из чего.${registry}`);
         return undefined;
     }
     const picked = await vscode.window.showQuickPick(

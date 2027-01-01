@@ -20,12 +20,15 @@ namespace TypedBsl.Compiler.Semantics.Metadata;
 /// это <c>Ссылка</c>/<c>Объект</c>/<c>Менеджер</c>/<c>Выборка</c>, у обработки —
 /// только <c>Объект</c>/<c>Менеджер</c>, у регистра — <c>Менеджер</c>/<c>НаборЗаписей</c>/
 /// <c>КлючЗаписи</c>. Поэтому это список, а не флаг «есть ссылка».</item>
-/// <item><see cref="HasTabularSections"/> — у вида бывают табличные части
-/// (<c>СправочникТабличнаяЧасть.X.Y</c>).</item>
+/// <item><see cref="Members"/> — состав вида: что у него бывает в
+/// <c>ChildObjects</c>/<c>Properties</c> (<see cref="MetadataMemberKind"/>).
+/// Табличные части (<c>СправочникТабличнаяЧасть.X.Y</c>) есть у справочника, а
+/// у регистра сведений их не бывает — зато есть измерения и ресурсы; у константы
+/// не реквизиты, а тип значения (<c>Properties/Type</c>). Одним списком — без
+/// отдельных флагов и без <c>Kind == "Enum"</c> по местам: из состава выводятся
+/// проверки команд, действия мастера VS Code и DTO LSP.</item>
 /// <item><see cref="Genitive"/> — название вида в родительном падеже для
 /// диагностик («в модуле объекта <b>справочника</b>»).</item>
-/// <item><see cref="HasValueType"/> — вид-«объект-значение»: у него не реквизиты,
-/// а тип значения (<c>Properties/Type</c>): константа, параметр сеанса.</item>
 /// </list>
 ///
 /// Таблица — единственный источник правды: из неё выводятся корни-менеджеры, префиксы
@@ -38,9 +41,8 @@ public sealed record MetadataKind(
     string Prefix,
     string Placeholder,
     IReadOnlyList<string> FamilySuffixes,
-    bool HasTabularSections,
-    string Genitive,
-    bool HasValueType = false)
+    IReadOnlyList<MetadataMemberKind> Members,
+    string Genitive)
 {
     private static readonly string[] _refFamilies =
         { "Ссылка", "Объект", "Менеджер", "Выборка" };
@@ -70,57 +72,108 @@ public sealed record MetadataKind(
     /// </summary>
     private static readonly string[] _noFamilies = Array.Empty<string>();
 
+    // ── состав видов (MetadataMemberKind) ───────────────────────────────────
+    //
+    // Один список на вид — по выгрузке Designer: справочник, документ, план,
+    // обработка и отчёт состоят из реквизитов и табличных частей; у регистра
+    // сведений/накопления табличных частей не бывает, зато есть измерения и
+    // ресурсы; перечисление — это значения; константа и параметр сеанса — тип
+    // значения; у HTTP-сервиса — шаблоны URL.
+
+    private static readonly MetadataMemberKind[] _attributesAndSections =
+        { MetadataMemberKind.Attribute, MetadataMemberKind.TabularSection };
+
+    private static readonly MetadataMemberKind[] _registerComposition =
+        { MetadataMemberKind.Dimension, MetadataMemberKind.Resource, MetadataMemberKind.Attribute };
+
+    private static readonly MetadataMemberKind[] _enumComposition =
+        { MetadataMemberKind.EnumValue };
+
+    private static readonly MetadataMemberKind[] _valueTypeComposition =
+        { MetadataMemberKind.ValueType };
+
+    private static readonly MetadataMemberKind[] _urlTemplateComposition =
+        { MetadataMemberKind.UrlTemplate };
+
     /// <summary>Все виды, которые читает <see cref="MetadataLoader"/>.</summary>
     public static readonly IReadOnlyList<MetadataKind> All = new MetadataKind[]
     {
         new("Catalog", "Catalogs", "Справочники", "Справочник",
-            "<Имя справочника>", _refFamilies, HasTabularSections: true, Genitive: "справочника"),
+            "<Имя справочника>", _refFamilies, _attributesAndSections, "справочника"),
         new("Document", "Documents", "Документы", "Документ",
-            "<Имя документа>", _refFamilies, HasTabularSections: true, Genitive: "документа"),
+            "<Имя документа>", _refFamilies, _attributesAndSections, "документа"),
         new("Enum", "Enums", "Перечисления", "Перечисление",
-            "<Имя перечисления>", _enumFamilies, HasTabularSections: false, Genitive: "перечисления"),
+            "<Имя перечисления>", _enumFamilies, _enumComposition, "перечисления"),
         new("Constant", "Constants", "Константы", "Константа",
-            "<Имя константы>", _constantFamilies, HasTabularSections: false, Genitive: "константы",
-            HasValueType: true),
+            "<Имя константы>", _constantFamilies, _valueTypeComposition, "константы"),
         new("SessionParameter", "SessionParameters", "ПараметрыСеанса", "ПараметрСеанса",
-            "<Имя параметра сеанса>", _noFamilies, HasTabularSections: false,
-            Genitive: "параметра сеанса", HasValueType: true),
+            "<Имя параметра сеанса>", _noFamilies, _valueTypeComposition, "параметра сеанса"),
         new("ChartOfCharacteristicTypes", "ChartsOfCharacteristicTypes",
             "ПланыВидовХарактеристик", "ПланВидовХарактеристик",
-            "<Имя плана видов характеристик>", _refFamiliesWithoutSelection, HasTabularSections: true,
-            Genitive: "плана видов характеристик"),
+            "<Имя плана видов характеристик>", _refFamiliesWithoutSelection, _attributesAndSections,
+            "плана видов характеристик"),
         new("ChartOfAccounts", "ChartsOfAccounts", "ПланыСчетов", "ПланСчетов",
-            "<Имя плана счетов>", _refFamilies, HasTabularSections: true, Genitive: "плана счетов"),
+            "<Имя плана счетов>", _refFamilies, _attributesAndSections, "плана счетов"),
         new("ChartOfCalculationTypes", "ChartsOfCalculationTypes", "ПланыВидовРасчета", "ПланВидовРасчета",
-            "<Имя плана видов расчета>", _refFamiliesWithoutSelection, HasTabularSections: true,
-            Genitive: "плана видов расчета"),
+            "<Имя плана видов расчета>", _refFamiliesWithoutSelection, _attributesAndSections,
+            "плана видов расчета"),
         new("ExchangePlan", "ExchangePlans", "ПланыОбмена", "ПланОбмена",
-            "<Имя плана обмена>", _refFamilies, HasTabularSections: true, Genitive: "плана обмена"),
+            "<Имя плана обмена>", _refFamilies, _attributesAndSections, "плана обмена"),
         new("DataProcessor", "DataProcessors", "Обработки", "Обработка",
-            "<Имя обработки>", _objectFamilies, HasTabularSections: true, Genitive: "обработки"),
+            "<Имя обработки>", _objectFamilies, _attributesAndSections, "обработки"),
         new("Report", "Reports", "Отчеты", "Отчет",
-            "<Имя отчета>", _objectFamilies, HasTabularSections: true, Genitive: "отчета"),
+            "<Имя отчета>", _objectFamilies, _attributesAndSections, "отчета"),
         new("BusinessProcess", "BusinessProcesses", "БизнесПроцессы", "БизнесПроцесс",
-            "<Имя бизнес-процесса>", _refFamilies, HasTabularSections: true, Genitive: "бизнес-процесса"),
+            "<Имя бизнес-процесса>", _refFamilies, _attributesAndSections, "бизнес-процесса"),
         new("Task", "Tasks", "Задачи", "Задача",
-            "<Имя задачи>", _refFamilies, HasTabularSections: true, Genitive: "задачи"),
+            "<Имя задачи>", _refFamilies, _attributesAndSections, "задачи"),
         new("InformationRegister", "InformationRegisters", "РегистрыСведений", "РегистрСведений",
-            "<Имя регистра сведений>", _registerFamilies, HasTabularSections: false,
-            Genitive: "регистра сведений"),
+            "<Имя регистра сведений>", _registerFamilies, _registerComposition, "регистра сведений"),
         new("AccumulationRegister", "AccumulationRegisters", "РегистрыНакопления", "РегистрНакопления",
-            "<Имя регистра накопления>", _registerFamilies, HasTabularSections: false,
-            Genitive: "регистра накопления"),
+            "<Имя регистра накопления>", _registerFamilies, _registerComposition, "регистра накопления"),
         // HTTP-сервис — объект конфигурации без типов языка: в BSL нет коллекции
         // «HTTPСервисы», модуль сервиса вызывается платформой по URL. Вид нужен,
         // чтобы сервис можно было объявить во вкладе (и увидеть в `metadata list`
         // и в панели «Проект»), а не ради новых типов.
         new("HTTPService", "HTTPServices", "HTTPСервисы", "HTTPСервис",
-            "<Имя HTTP-сервиса>", _noFamilies, HasTabularSections: false,
-            Genitive: "HTTP-сервиса"),
+            "<Имя HTTP-сервиса>", _noFamilies, _urlTemplateComposition, "HTTP-сервиса"),
     };
 
     /// <summary>Префиксы всех платформенных типов вида (<c>СправочникСсылка</c>, <c>ОбработкаМенеджер</c>, ...).</summary>
     public IEnumerable<string> TypePrefixes => FamilySuffixes.Select(s => Prefix + s);
+
+    /// <summary>Бывает ли у вида такой элемент состава (<see cref="Members"/>).</summary>
+    public bool Has(MetadataMemberKind member) => Members.Contains(member);
+
+    /// <summary>У вида бывают реквизиты (<c>ChildObjects/Attribute</c>).</summary>
+    public bool HasAttributes => Has(MetadataMemberKind.Attribute);
+
+    /// <summary>
+    /// У вида бывают табличные части (<c>СправочникТабличнаяЧасть.X.Y</c>). У регистров
+    /// их не бывает: их состав — измерения, ресурсы и реквизиты.
+    /// </summary>
+    public bool HasTabularSections => Has(MetadataMemberKind.TabularSection);
+
+    /// <summary>У вида бывают измерения регистра (<c>ChildObjects/Dimension</c>).</summary>
+    public bool HasDimensions => Has(MetadataMemberKind.Dimension);
+
+    /// <summary>У вида бывают ресурсы регистра (<c>ChildObjects/Resource</c>).</summary>
+    public bool HasResources => Has(MetadataMemberKind.Resource);
+
+    /// <summary>Состав вида — значения перечисления (<c>ChildObjects/EnumValue</c>).</summary>
+    public bool HasEnumValues => Has(MetadataMemberKind.EnumValue);
+
+    /// <summary>
+    /// Вид-«объект-значение»: у него не реквизиты, а тип значения
+    /// (<c>Properties/Type</c>) — константа, параметр сеанса.
+    /// </summary>
+    public bool HasValueType => Has(MetadataMemberKind.ValueType);
+
+    /// <summary>У вида бывают шаблоны URL HTTP-сервиса (<c>ChildObjects/URLTemplate</c>).</summary>
+    public bool HasUrlTemplates => Has(MetadataMemberKind.UrlTemplate);
+
+    /// <summary>Состав вида строкой для человека: «реквизиты, измерения, ресурсы».</summary>
+    public string Composition => MetadataMembers.Describe(Members);
 
     /// <summary>
     /// Префикс типа объекта 1С (<c>СправочникОбъект</c>) — <c>null</c>, если у вида

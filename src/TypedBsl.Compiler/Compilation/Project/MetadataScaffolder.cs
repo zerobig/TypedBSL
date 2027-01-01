@@ -114,15 +114,24 @@ public static partial class MetadataScaffolder
 
         ValidateName(name, "Имя объекта");
 
-        var valueEntries = BuildValueType(kind, valueType, attributes, enumValues);
+        // Состав вида проверяется до записи файла: реквизит у перечисления или
+        // у HTTP-сервиса раньше принимался молча и пропадал (писатель знает
+        // только реквизиты и значения перечисления), а «успех» без объекта в
+        // файле — худший вид ошибки: её видно только в Конфигураторе.
+        if (attributes is { Count: > 0 })
+            EnsureCanHave(kind, MetadataMemberKind.Attribute, AttributeHint(kind));
+        if (enumValues is { Count: > 0 })
+            EnsureCanHave(kind, MetadataMemberKind.EnumValue);
+
+        var valueEntries = BuildValueType(kind, valueType);
 
         var uuid = MetadataUuid.Entity(package, kind.Kind, name);
-        var attributeSpecs = kind.HasValueType
-            ? Array.Empty<MetadataAttributeSpec>()
-            : BuildAttributes(attributes, name, uuid);
-        var valueSpecs = kind.HasValueType
-            ? Array.Empty<MetadataEnumValueSpec>()
-            : BuildEnumValues(enumValues, name, uuid);
+        var attributeSpecs = kind.HasAttributes
+            ? BuildAttributes(attributes, name, uuid)
+            : Array.Empty<MetadataAttributeSpec>();
+        var valueSpecs = kind.HasEnumValues
+            ? BuildEnumValues(enumValues, name, uuid)
+            : Array.Empty<MetadataEnumValueSpec>();
 
         var xml = MetadataXmlWriter.Write(new MetadataObjectSpec(
             kind.Kind, name, uuid, attributeSpecs, valueSpecs, valueEntries));
@@ -180,6 +189,24 @@ public static partial class MetadataScaffolder
 
         return new MetadataContributionView(
             declared, directory, Exists: true, MetadataLoader.ReadContribution(directory));
+    }
+
+    /// <summary>
+    /// Что из состава вида умеют менять команды (<c>metadata add|set-type|remove</c>
+    /// и мастер в VS Code). Состав вида шире: измерения, ресурсы регистров и
+    /// шаблоны URL правятся в XML руками — поэтому интерфейс не должен предлагать
+    /// действие, которого нет («удалить табличную часть» у регистра сведений), а
+    /// новый вид из таблицы <see cref="MetadataKind.All"/> получает доступные
+    /// действия сразу, без правки мастера.
+    /// </summary>
+    public static IReadOnlyList<MetadataMemberKind> EditableMembers(MetadataKind kind)
+    {
+        var members = new List<MetadataMemberKind>();
+        if (kind.HasAttributes) members.Add(MetadataMemberKind.Attribute);
+        if (kind.HasTabularSections) members.Add(MetadataMemberKind.TabularSection);
+        if (kind.HasEnumValues) members.Add(MetadataMemberKind.EnumValue);
+        if (kind.HasValueType) members.Add(MetadataMemberKind.ValueType);
+        return members;
     }
 
     /// <summary>
@@ -299,9 +326,7 @@ public static partial class MetadataScaffolder
     /// ни реквизитов, ни значений перечисления, зато тип обязателен: константа без
     /// типа не загрузится платформой. <c>null</c> — вид не объект-значение.
     /// </summary>
-    private static IReadOnlyList<MetadataTypeEntry>? BuildValueType(
-        MetadataKind kind, string? valueType,
-        IReadOnlyList<MetadataAttributeRequest>? attributes, IReadOnlyList<string>? enumValues)
+    private static IReadOnlyList<MetadataTypeEntry>? BuildValueType(MetadataKind kind, string? valueType)
     {
         if (!kind.HasValueType)
         {
@@ -309,14 +334,10 @@ public static partial class MetadataScaffolder
                 throw new InvalidOperationException(
                     "Тип значения (--type) задаётся только у вида с типом значения " +
                     $"({string.Join(", ", MetadataKind.All.Where(k => k.HasValueType).Select(k => k.Prefix))}), " +
-                    $"а не у вида {kind.Prefix} ({kind.Kind}): у него реквизиты — --attr \"Имя: Тип\".");
+                    $"а не у вида {kind.Prefix} ({kind.Kind}): его состав — {kind.Composition} " +
+                    "(тип реквизита задаётся --attr \"Имя: Тип\").");
             return null;
         }
-
-        if (attributes is { Count: > 0 } || enumValues is { Count: > 0 })
-            throw new InvalidOperationException(
-                $"У вида {kind.Prefix} ({kind.Kind}) нет реквизитов и значений: у него одно значение — " +
-                "тип значения (--type \"Строка(200)\").");
 
         if (string.IsNullOrWhiteSpace(valueType))
             throw new InvalidOperationException(

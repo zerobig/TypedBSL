@@ -282,6 +282,76 @@ public class MetadataCommandTests
         Assert.Contains("нет реквизитов", stderr);
     }
 
+    /// <summary>
+    /// Реквизит у перечисления и HTTP-сервиса — ошибка аргументов, а не «готово»:
+    /// состав вида берётся из таблицы <c>MetadataKind</c>, а не из списка видов
+    /// рядом с командой.
+    /// </summary>
+    [Fact]
+    public void Add_Attribute_For_Enum_Is_Usage_Error()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+
+        var (code, _, stderr) = env.Run("add", "enum", "Зд_ВидыОбработки", "--attr", "X: Строка");
+
+        Assert.Equal(MetadataCommand.ExitUsage, code);
+        Assert.Contains("нет реквизитов", stderr);
+        Assert.Contains("значения перечисления", stderr);
+        Assert.Empty(Directory.GetFiles(env.Project, "*.xml", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public void List_Shows_Dimensions_And_Resources_Of_Register()
+    {
+        // Состав регистра сведений — измерения, ресурсы и реквизиты. Без первых
+        // двух регистр в `list` выглядел пустым, хотя платформа читает его именно
+        // из Dimensions/Resources; табличных частей у регистра не бывает.
+        using var env = new Env();
+        env.Manifest("""{ "version": 3, "name": "zod-1c", "provides": { "metadata": "metadata" }, "modules": [] }""");
+        var dir = Path.Combine(env.Project, "metadata", "InformationRegisters");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "РегистрСведений.ЗдКурсы.xml"), """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:v8="http://v8.1c.ru/8.1/data/core" version="2.18">
+              <InformationRegister uuid="c4006927-5eba-5986-a9f8-47d8fe7398c5">
+                <Properties>
+                  <Name>ЗдКурсы</Name>
+                </Properties>
+                <ChildObjects>
+                  <Dimension uuid="0d98b8c8-1604-5b52-bc5e-183a4f28c215">
+                    <Properties>
+                      <Name>Валюта</Name>
+                      <Type><v8:Type>xs:string</v8:Type></Type>
+                    </Properties>
+                  </Dimension>
+                  <Resource uuid="0d98b8c8-1604-5b52-bc5e-183a4f28c216">
+                    <Properties>
+                      <Name>Курс</Name>
+                      <Type><v8:Type>xs:decimal</v8:Type></Type>
+                    </Properties>
+                  </Resource>
+                  <Attribute uuid="0d98b8c8-1604-5b52-bc5e-183a4f28c217">
+                    <Properties>
+                      <Name>Комментарий</Name>
+                      <Type><v8:Type>xs:string</v8:Type></Type>
+                    </Properties>
+                  </Attribute>
+                </ChildObjects>
+              </InformationRegister>
+            </MetaDataObject>
+            """);
+
+        var (code, stdout, stderr) = env.Run("list");
+
+        Assert.Equal(MetadataCommand.ExitOk, code);
+        Assert.Equal("", stderr);
+        Assert.Contains("Измерения: Валюта", stdout);
+        Assert.Contains("Ресурсы: Курс", stdout);
+        Assert.Contains("Реквизиты: Комментарий", stdout);
+        Assert.DoesNotContain("Табличная часть", stdout);
+    }
+
     [Fact]
     public void Add_Enum_With_Values_Prints_Values()
     {

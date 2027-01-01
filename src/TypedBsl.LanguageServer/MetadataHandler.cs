@@ -28,7 +28,12 @@ public sealed class MetadataKindsResult
     public List<MetadataKindDto> Kinds { get; set; } = new();
 }
 
-/// <summary>Вид объекта метаданных для мастера добавления.</summary>
+/// <summary>
+/// Вид объекта метаданных для мастера добавления и правки. Состав вида
+/// передаётся списками, а не флагами «есть ТЧ»/«есть тип значения»: так
+/// расширение не хардкодит, у какого вида что бывает, — у регистра сведений
+/// появятся измерения и ресурсы, а «табличной части» не будет.
+/// </summary>
 public sealed class MetadataKindDto
 {
     /// <summary>XML-тег вида (<c>Catalog</c>) — его принимает <c>metadata add</c>.</summary>
@@ -40,17 +45,21 @@ public sealed class MetadataKindDto
     /// <summary>Папка выгрузки Designer (<c>Catalogs</c>) — видна в подсказке.</summary>
     public string Folder { get; set; } = "";
 
-    /// <summary>Вид — перечисление: спрашиваем значения, а не реквизиты.</summary>
-    public bool Enum { get; set; }
-
-    /// <summary>У вида бывают табличные части (в мастер не входят — дописываются в XML).</summary>
-    public bool TabularSections { get; set; }
+    /// <summary>
+    /// Состав вида — что у него бывает (<see cref="MetadataMemberKind"/> в кодах
+    /// <see cref="MetadataMembers.Code"/>): <c>attribute</c>, <c>tabular-section</c>,
+    /// <c>dimension</c>, <c>resource</c>, <c>enum-value</c>, <c>value-type</c>,
+    /// <c>url-template</c>.
+    /// </summary>
+    public List<string> Members { get; set; } = new();
 
     /// <summary>
-    /// Вид — объект-значение (константа, параметр сеанса): спрашиваем тип значения,
-    /// а не реквизиты.
+    /// Что из состава вида умеют менять команды
+    /// (<see cref="MetadataScaffolder.EditableMembers"/>): мастер предлагает
+    /// только эти действия — «удалить табличную часть» у регистра сведений не
+    /// появится.
     /// </summary>
-    public bool ValueType { get; set; }
+    public List<string> Editable { get; set; } = new();
 }
 
 /// <summary>
@@ -71,9 +80,8 @@ public sealed class MetadataKindsHandler
                 Kind = kind.Kind,
                 Title = kind.Prefix,
                 Folder = kind.Folder,
-                Enum = kind.Kind.Equals("Enum", StringComparison.OrdinalIgnoreCase),
-                TabularSections = kind.HasTabularSections,
-                ValueType = kind.HasValueType,
+                Members = kind.Members.Select(MetadataMembers.Code).ToList(),
+                Editable = MetadataScaffolder.EditableMembers(kind).Select(MetadataMembers.Code).ToList(),
             });
         }
         return Task.FromResult(result);
@@ -196,7 +204,9 @@ public sealed class MetadataAddHandler : IJsonRpcRequestHandler<MetadataAddParam
             .Select(v => v.Trim())
             .ToList();
 
-        if (values.Count > 0 && !kind.Kind.Equals("Enum", StringComparison.OrdinalIgnoreCase))
+        // Состав вида — из таблицы MetadataKind: значения перечисления бывают
+        // только у вида, у которого они есть (Enum), а не «у кого вид так назван».
+        if (values.Count > 0 && !kind.HasEnumValues)
             return Task.FromResult(Fail(
                 "значения (--value) применимы только к перечислению, " +
                 $"а не к виду {kind.Kind}."));

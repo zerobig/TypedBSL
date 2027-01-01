@@ -149,7 +149,7 @@ public static class MetadataCommand
         if (!TryParseAttributes(parsed, out var attributes, out var attributesError))
             return Usage(stderr, attributesError!);
 
-        if (parsed.Values.Count > 0 && !kind.Kind.Equals("Enum", StringComparison.OrdinalIgnoreCase))
+        if (parsed.Values.Count > 0 && !kind.HasEnumValues)
         {
             stderr.WriteLine(
                 "Ошибка: --value применимо только к перечислению (add enum <Имя> --value …), " +
@@ -164,7 +164,8 @@ public static class MetadataCommand
             stderr.WriteLine(
                 $"Ошибка: --type применим только к видам с типом значения " +
                 $"({string.Join(", ", MetadataKind.All.Where(k => k.HasValueType).Select(k => k.Prefix))}), " +
-                $"а не к виду {kind.Prefix} ({kind.Kind}): у него реквизит — --attr \"Имя: Тип\".");
+                $"а не к виду {kind.Prefix} ({kind.Kind}): его состав — {kind.Composition} " +
+                "(тип реквизита задаётся --attr \"Имя: Тип\").");
             return ExitUsage;
         }
 
@@ -176,11 +177,14 @@ public static class MetadataCommand
             return ExitUsage;
         }
 
-        if (kind.HasValueType && attributes.Count > 0)
+        // Состав вида — из таблицы MetadataKind (а не список видов здесь): реквизита
+        // не бывает у перечисления, константы, параметра сеанса и HTTP-сервиса.
+        if (attributes.Count > 0 && !kind.HasAttributes)
         {
             stderr.WriteLine(
                 $"Ошибка: у вида {kind.Prefix} нет реквизитов — --attr не применяется. " +
-                "Его состав — тип значения (--type).");
+                $"Его состав: {kind.Composition}." +
+                (kind.HasValueType ? " Тип значения задаётся --type." : string.Empty));
             return ExitUsage;
         }
 
@@ -506,6 +510,13 @@ public static class MetadataCommand
                 stdout.WriteLine($"    Тип значения: {entity.ValueType}");
             if (entity.Attributes.Count > 0)
                 stdout.WriteLine($"    Реквизиты: {FormatAttributes(entity.Attributes)}");
+            // Измерения и ресурсы — состав регистра: командами они пока не правятся
+            // (руками в XML), но видеть их нужно: иначе регистр сведений выглядит
+            // пустым, хотя платформа его читает именно из Dimensions и Resources.
+            if (entity.DimensionsOrEmpty.Count > 0)
+                stdout.WriteLine($"    Измерения: {FormatAttributes(entity.DimensionsOrEmpty)}");
+            if (entity.ResourcesOrEmpty.Count > 0)
+                stdout.WriteLine($"    Ресурсы: {FormatAttributes(entity.ResourcesOrEmpty)}");
             foreach (var ts in entity.TabularSectionsOrEmpty)
             {
                 stdout.WriteLine(ts.Columns.Count > 0
@@ -606,5 +617,12 @@ public static class MetadataCommand
               typedbsl metadata remove catalog.ЗдНастройки
               typedbsl metadata list
             """);
+
+        // Состав видов — из той же таблицы MetadataKind, что и проверки команд:
+        // «у регистра сведений нет табличных частей» не надо помнить по видам.
+        stdout.WriteLine();
+        stdout.WriteLine("Состав видов (что у вида бывает):");
+        foreach (var kind in MetadataKind.All)
+            stdout.WriteLine($"  {kind.Prefix} ({kind.Kind}): {kind.Composition}");
     }
 }

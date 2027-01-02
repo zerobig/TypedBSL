@@ -1076,8 +1076,8 @@ Z = A И B ИЛИ C;        // (A И B) ИЛИ C
 |---|---|---|
 | `file` | да | Путь к `.tbsl`/`.d.tbsl` относительно `typedbsl.json` |
 | `name` | да* | Имя модуля в 1С (`<Name>` объекта). *Если пусто — берётся из control comment `--module-name=`, иначе ошибка загрузки |
-| `kind` | нет | `server`, `client`, `server-common`, `client-common`, `object-module`, `manager-module`, `form`. Если пусто — из control comment, иначе `server` |
-| `config-path` | нет | `Документ.Заказ.Форма` — задел для форм; для `object-module`/`manager-module` даёт вид объекта (`Catalog`, `Document`, `Обработка`…) и его имя (`Catalog.Товары` → `СправочникОбъект.Товары` / `СправочникМенеджер.Товары`, `Catalogs/Товары/Ext/ManagerModule.bsl`) |
+| `kind` | нет | `server`, `client`, `server-common`, `client-common`, `object-module`, `manager-module`, `http-service-module`, `form`. Если пусто — из control comment, иначе `server` |
+| `config-path` | нет | `Документ.Заказ.Форма` — задел для форм; для `object-module`/`manager-module` даёт вид объекта (`Catalog`, `Document`, `Обработка`…) и его имя (`Catalog.Товары` → `СправочникОбъект.Товары` / `СправочникМенеджер.Товары`, `Catalogs/Товары/Ext/ManagerModule.bsl`); для `http-service-module` — имя сервиса (`HTTPService.ЗдAPI` → `HTTPServices/ЗдAPI/Ext/Module.bsl`) |
 | `external` | нет | `true` — внешняя декларация (`.d.tbsl`): только для анализа, в BSL не эмитится |
 | `target` | нет | `CommonModule.<Name>` — резерв (парсится, пока не используется) |
 
@@ -1450,6 +1450,22 @@ typedbsl package publish --version 0.5.0   # запись каталога дл�
 `Catalogs/<Имя>/Ext/ObjectModule.bsl` и `Catalogs/<Имя>/Ext/ManagerModule.bsl`
 (папка — по виду объекта).
 
+### Модуль HTTP-сервиса (`http-service-module`)
+
+Модуль HTTP-сервиса 1С (`HTTPServices/<Имя>/Ext/Module.bsl`) — те же правила,
+что у модуля менеджера: директивы не эмитятся, разрешён только серверный
+контекст, `ЭтотОбъект` не объявляется (в 1С его там нет — платформа вызывает
+экспортные функции-обработчики по URL, см. `Handler` методов шаблона URL в XML
+сервиса). Типов языка вид не даёт: коллекции `HTTPСервисы` в BSL не существует.
+
+```json
+{ "file": "ЗдAPI.tbsl", "kind": "http-service-module",
+  "name": "МодульЗдAPI", "config-path": "HTTPService.ЗдAPI" }
+```
+
+Имя сервиса — из `config-path`, иначе из `name`; в `--out-dir` модуль пишется
+как `HTTPServices/<Имя>/Ext/Module.bsl`.
+
 ### Runtime-модули
 
 Если проект содержит хотя бы один `server-common` или `client-common` модуль
@@ -1510,7 +1526,7 @@ typedbsl watch --project <dir|typedbsl.json> --out-dir <dir> [--strict] [--lint]
 | `--init` | Создать/дополнить `typedbsl.json` по `*.tbsl`/`*.d.tbsl` в каталоге проекта |
 | `--keep` | `test`: не удалять временный каталог прогона (путь печатается в stderr) |
 | `--junit <file>` | `test`: отчёт о прогоне в формате JUnit XML (для CI-панелей); пишется для любого статуса — при ошибке компиляции/запуска в отчёте `<error>` |
-| `--module-type <t>` | `server`, `client`, `server-common`, `client-common`, `object-module`, `manager-module`, `form` |
+| `--module-type <t>` | `server`, `client`, `server-common`, `client-common`, `object-module`, `manager-module`, `http-service-module`, `form` |
 | `--no-directives` | Не эмитить `&НаКлиенте` / `&НаСервере` |
 | `--no-sourcemap` | Не писать карту строк `Модуль.bsl.map` рядом с `.bsl` (P5-2; по умолчанию пишется) |
 | `--strict` | Несовместимые типы — ошибка (по умолчанию warning) |

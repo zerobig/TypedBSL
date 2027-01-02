@@ -393,3 +393,31 @@ typedbsl metadata add catalog ЗдНастройки --attr "АдресСерв�
 | `MetadataScaffolder` (новый, рядом с `ProjectInitializer`) | `add`/`list`/`import`: файлы вклада + правка манифеста (`provides.metadata`, `version: 3`) |
 | `src/TypedBsl.Cli/Program.cs` | подкоманда `metadata` (как `package`: своя ветка до `ArgumentParser`) |
 | VS Code | сделано: `vscode-extension/src/metadataAdd.ts` (мастер) → `typedbsl/metadata/add`, список видов — `typedbsl/metadata/kinds` (`MetadataHandler.cs`); состав вклада — в панели «Проект» (`projectTree.ts`, `ProjectsHandler.cs`) |
+
+## 11. Переименование объекта в XML: ссылки и дерево (PKG-7h)
+
+Пользователь правит объект **руками** (`<Name>` в XML выгрузки Designer или
+вклада) — не командой переименования. Что происходит и что мы делаем:
+
+- **Дерево «Проект»** перестраивается само: `*.xml`/`*.mdo` — не `.tbsl`, watcher
+  в расширении (`extension.ts`) шлёт `workspace/didChangeWatchedFiles` и дерево
+  (`projectTree.ts`) перестраивается по событиям того же watcher'а (дебаунс 600 мс).
+- **Сервер перечитывает проект**: `WatchedFilesHandler` → `ProjectLoader.ReloadMetadata`,
+  сброс индекса `KnownPlatformNames`, `ProjectNavigation.Invalidate()`. Без этого
+  правка XML не доходила бы до типизации и diagnostics открытых модулей до
+  следующего сохранения `.tbsl`.
+- **Ссылки ломаются**: в выгрузке Designer тип записан по имени
+  (`cfg:CatalogRef.Номенклатура`), а не по uuid — переименование объекта делает
+  чужие ссылки битыми. `MetadataReferences` находит `cfg:*` в XML, а
+  `MetadataReferenceDiagnostics` публикует диагностику
+  `metadata-reference-not-found` на сам XML.
+- **Правку ссылок делаем только по явному действию**: молча IDE чужие файлы не
+  переписывает (правка руками — не команда переименования: можно опечататься
+  или сделать наполовину; такие правки не в undo и ломают git-диффы). Поэтому
+  QuickFix «Переименовать ссылки: X → Y» — через `WorkspaceEdit` по всем файлам
+  проекта, где эта ссылка есть (`CodeActionsHandler`, селектор `.tbsl`/`.xml`/`.mdo`).
+  Новое имя берётся из памяти имён по uuid (`MetadataRenames`: uuid объекта при
+  переименовании не меняется, объект с тем же uuid и другим именем — переименован).
+- Ограничение MVP: память `MetadataRenames` живёт с момента запуска сервера —
+  переименование, сделанное до его старта, даёт диагностику без правки; ссылки
+  в `.tbsl`-коде (`СправочникСсылка.Старая`) этой правкой не покрыты.

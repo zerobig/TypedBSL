@@ -81,22 +81,35 @@ public static class MetadataCommand
         MetadataArguments parsed,
         out IReadOnlyList<MetadataAttributeRequest> attributes,
         out string? error)
+        => TryParseRequests(parsed.Attributes, "--attr", "реквизита", out attributes, out error);
+
+    /// <summary>
+    /// Флаги состава вида (<c>--attr</c>, <c>--dimension</c>, <c>--resource</c>) в
+    /// одном виде: <c>"Имя: Тип"</c> → запрос. <c>false</c> — пустое имя (причина в
+    /// <paramref name="error"/>, текст называет флаг и что за состав).
+    /// </summary>
+    private static bool TryParseRequests(
+        IReadOnlyList<string> raw,
+        string flag,
+        string whatGen,
+        out IReadOnlyList<MetadataAttributeRequest> requests,
+        out string? error)
     {
         var result = new List<MetadataAttributeRequest>();
-        attributes = result;
+        requests = result;
         error = null;
 
-        foreach (var raw in parsed.Attributes)
+        foreach (var item in raw)
         {
-            var colon = raw.IndexOf(':');
-            var attrName = (colon < 0 ? raw : raw[..colon]).Trim();
-            var typeText = colon < 0 ? null : raw[(colon + 1)..].Trim();
-            if (attrName.Length == 0)
+            var colon = item.IndexOf(':');
+            var name = (colon < 0 ? item : item[..colon]).Trim();
+            var typeText = colon < 0 ? null : item[(colon + 1)..].Trim();
+            if (name.Length == 0)
             {
-                error = $"--attr \"{raw}\" без имени реквизита.";
+                error = $"{flag} \"{item}\" без имени {whatGen}.";
                 return false;
             }
-            result.Add(new MetadataAttributeRequest(attrName, typeText));
+            result.Add(new MetadataAttributeRequest(name, typeText));
         }
 
         return true;
@@ -113,10 +126,11 @@ public static class MetadataCommand
 
     private static int Add(MetadataArguments parsed, TextWriter stdout, TextWriter stderr)
     {
-        // `add attribute|tabular-section|ts-attribute …` — правка существующего
-        // объекта вклада, а не создание нового.
-        if (parsed.Positional.Count > 0 && parsed.Positional[0].ToLowerInvariant() is
-            "attribute" or "tabular-section" or "ts-attribute")
+        // `add attribute|dimension|resource|tabular-section|ts-attribute|enum-value …` —
+        // правка существующего объекта вклада, а не создание нового. Коды — из
+        // таблицы членов состава: новый член с операцией Add получает подкоманду
+        // без правки разбора.
+        if (parsed.Positional.Count > 0 && IsMemberSubcommand(parsed.Positional[0], MetadataMemberOps.Add))
             return AddToExisting(parsed, stdout, stderr);
 
         if (parsed.Positional.Count < 2)
@@ -148,6 +162,14 @@ public static class MetadataCommand
 
         if (!TryParseAttributes(parsed, out var attributes, out var attributesError))
             return Usage(stderr, attributesError!);
+
+        if (!TryParseRequests(parsed.Dimensions, "--dimension", "измерения",
+                out var dimensions, out var dimensionsError))
+            return Usage(stderr, dimensionsError!);
+
+        if (!TryParseRequests(parsed.Resources, "--resource", "ресурса",
+                out var resources, out var resourcesError))
+            return Usage(stderr, resourcesError!);
 
         if (parsed.Values.Count > 0 && !kind.HasEnumValues)
         {
@@ -188,12 +210,40 @@ public static class MetadataCommand
             return ExitUsage;
         }
 
+        if (dimensions.Count > 0 && !kind.HasDimensions)
+        {
+            stderr.WriteLine(
+                $"Ошибка: у вида {kind.Prefix} нет измерений — --dimension не применяется. " +
+                $"Его состав: {kind.Composition}." +
+                (kind.HasAttributes ? " Тип реквизита задаётся --attr \"Имя: Тип\"." : string.Empty));
+            return ExitUsage;
+        }
+
+        if (resources.Count > 0 && !kind.HasResources)
+        {
+            stderr.WriteLine(
+                $"Ошибка: у вида {kind.Prefix} нет ресурсов — --resource не применяется. " +
+                $"Его состав: {kind.Composition}." +
+                (kind.HasAttributes ? " Тип реквизита задаётся --attr \"Имя: Тип\"." : string.Empty));
+            return ExitUsage;
+        }
+
+        // Шаблон URL и его метод — состав существующего HTTP-сервиса: при создании
+        // объекта они не задаются (сначала сервис, потом шаблоны).
+        if (parsed.Template is not null || parsed.HttpMethod is not null || parsed.Handler is not null)
+        {
+            stderr.WriteLine(
+                "Ошибка: --template, --http-method и --handler — состав существующего HTTP-сервиса: " +
+                "add url-template <вид>.<Объект> <Имя> --template \"/package/{name}\".");
+            return ExitUsage;
+        }
+
         var result = MetadataScaffolder.Add(
             ManifestPath(parsed), kind, parsed.Positional[1], attributes, parsed.Values,
-            parsed.TypeText);
+            parsed.TypeText, dimensions, resources);
 
         if (result.Created)
-            PrintCreated(stdout, result, attributes);
+            PrintCreated(stdout, result, attributes, dimensions, resources);
         else
             PrintExisting(stdout, result);
 
@@ -201,18 +251,23 @@ public static class MetadataCommand
     }
 
     private static void PrintCreated(
-        TextWriter stdout, MetadataAddResult result, IReadOnlyList<MetadataAttributeRequest> attributes)
+        TextWriter stdout, MetadataAddResult result,
+        IReadOnlyList<MetadataAttributeRequest> attributes,
+        IReadOnlyList<MetadataAttributeRequest> dimensions,
+        IReadOnlyList<MetadataAttributeRequest> resources)
     {
         stdout.WriteLine($"Создан {result.Kind}.{result.Name} → {result.File}");
 
         if (result.ValueType is not null)
             stdout.WriteLine($"  Тип значения: {result.ValueType}");
 
+        if (dimensions.Count > 0)
+            stdout.WriteLine($"  Измерения: {FormatRequests(dimensions)}");
+        if (resources.Count > 0)
+            stdout.WriteLine($"  Ресурсы: {FormatRequests(resources)}");
+
         if (attributes.Count > 0)
-        {
-            var list = attributes.Select(a => a.TypeText is null ? a.Name : $"{a.Name}: {a.TypeText}");
-            stdout.WriteLine($"  Реквизиты: {string.Join(", ", list)}");
-        }
+            stdout.WriteLine($"  Реквизиты: {FormatRequests(attributes)}");
         if (result.EnumValues.Count > 0)
             stdout.WriteLine($"  Значения: {string.Join(", ", result.EnumValues)}");
 
@@ -229,6 +284,9 @@ public static class MetadataCommand
                          "typedbsl --project typedbsl.json --out-dir out");
     }
 
+    private static string FormatRequests(IReadOnlyList<MetadataAttributeRequest> requests)
+        => string.Join(", ", requests.Select(a => a.TypeText is null ? a.Name : $"{a.Name}: {a.TypeText}"));
+
     private static void PrintExisting(TextWriter stdout, MetadataAddResult result)
     {
         stdout.WriteLine($"Объект {result.Kind}.{result.Name} уже есть во вкладе → {result.File}");
@@ -237,75 +295,122 @@ public static class MetadataCommand
             "(реквизиты и свойства, дописанные руками, сохранены).");
     }
 
-    // ── add attribute|tabular-section|ts-attribute ──────────────────────────
+    // ── add <член состава> ──────────────────────────────────────────────────
 
+    /// <summary>
+    /// <c>add attribute|dimension|resource|tabular-section|ts-attribute|enum-value …</c>:
+    /// элемент состава уже существующего объекта вклада. Разбор — по таблице
+    /// членов состава (<see cref="MetadataMembers.ByCode"/>): у кого есть тип,
+    /// тот требует <c>--type</c>; у кого его нет (значение перечисления) — не
+    /// принимает; у реквизита ТЧ перед именем идёт табличная часть.
+    /// </summary>
     private static int AddToExisting(MetadataArguments parsed, TextWriter stdout, TextWriter stderr)
     {
         var sub = parsed.Positional[0].ToLowerInvariant();
+        var descriptor = MetadataMembers.ByCode(sub)!;
 
         if (parsed.Positional.Count < 2)
-            return Usage(stderr, sub switch
-            {
-                "attribute" => "укажите объект и реквизит: add attribute <вид>.<Объект> <Имя> --type \"Строка(200)\".",
-                "tabular-section" => "укажите объект и табличную часть: add tabular-section <вид>.<Объект> <Имя> [--attr …].",
-                _ => "укажите объект, табличную часть и реквизит: add ts-attribute <вид>.<Объект> <ТЧ> <Имя> --type \"Число(10,2)\".",
-            });
+            return Usage(stderr, descriptor.Kind == MetadataMemberKind.TabularSection
+                ? $"укажите объект и табличную часть: add {sub} <вид>.<Объект> <Имя> [--attr …]."
+                : descriptor.HasType
+                    ? $"укажите объект и {descriptor.GenitiveSingular}: add {sub} <вид>.<Объект> <Имя> --type \"Строка(200)\"."
+                    : $"укажите объект и {descriptor.GenitiveSingular}: add {sub} <вид>.<Объект> <Имя>.");
 
         if (!TryParseTarget(parsed.Positional[1], out var kind, out var entityName, out var targetError))
             return Usage(stderr, targetError!);
 
         var manifest = ManifestPath(parsed);
 
-        switch (sub)
+        if (descriptor.Kind == MetadataMemberKind.TabularSection)
         {
-            case "attribute":
-            {
-                if (parsed.Positional.Count != 3)
-                    return Usage(stderr,
-                        "у add attribute два аргумента после вида: <вид>.<Объект> <Имя реквизита>.");
-                if (parsed.Attributes.Count > 0 || parsed.Values.Count > 0)
-                    return Usage(stderr,
-                        "у add attribute один реквизит: имя — аргумент, тип — --type \"Строка(200)\".");
-                if (string.IsNullOrWhiteSpace(parsed.TypeText))
-                    return Usage(stderr, "укажите тип реквизита: --type \"Строка(200)\".");
+            if (parsed.Positional.Count != 3)
+                return Usage(stderr,
+                    $"у add {sub} два аргумента после вида: <вид>.<Объект> <Имя табличной части>.");
+            if (!string.IsNullOrWhiteSpace(parsed.TypeText) || parsed.Values.Count > 0)
+                return Usage(stderr,
+                    "у табличной части нет типа значения: её состав — колонки (--attr \"Имя: Тип\").");
 
-                var attribute = new MetadataAttributeRequest(parsed.Positional[2], parsed.TypeText);
-                return PrintEdit(stdout, MetadataScaffolder.AddAttribute(manifest, kind!, entityName, attribute));
-            }
+            if (!TryParseAttributes(parsed, out var columns, out var columnsError))
+                return Usage(stderr, columnsError!);
 
-            case "tabular-section":
-            {
-                if (parsed.Positional.Count != 3)
-                    return Usage(stderr,
-                        "у add tabular-section два аргумента после вида: <вид>.<Объект> <Имя табличной части>.");
-                if (!string.IsNullOrWhiteSpace(parsed.TypeText) || parsed.Values.Count > 0)
-                    return Usage(stderr,
-                        "у табличной части нет типа значения: её состав — колонки (--attr \"Имя: Тип\").");
-
-                if (!TryParseAttributes(parsed, out var columns, out var columnsError))
-                    return Usage(stderr, columnsError!);
-
-                return PrintEdit(stdout, MetadataScaffolder.AddTabularSection(
-                    manifest, kind!, entityName, parsed.Positional[2], columns));
-            }
-
-            default:
-            {
-                if (parsed.Positional.Count != 4)
-                    return Usage(stderr,
-                        "у add ts-attribute три аргумента после вида: <вид>.<Объект> <ТЧ> <Имя реквизита>.");
-                if (parsed.Attributes.Count > 0 || parsed.Values.Count > 0)
-                    return Usage(stderr,
-                        "у add ts-attribute один реквизит: его имя — аргумент, тип — --type \"Строка(200)\".");
-                if (string.IsNullOrWhiteSpace(parsed.TypeText))
-                    return Usage(stderr, "укажите тип реквизита табличной части: --type \"Число(10,2)\".");
-
-                var column = new MetadataAttributeRequest(parsed.Positional[3], parsed.TypeText);
-                return PrintEdit(stdout, MetadataScaffolder.AddTabularSectionAttribute(
-                    manifest, kind!, entityName, parsed.Positional[2], column));
-            }
+            return PrintEdit(stdout, MetadataScaffolder.AddMember(
+                manifest, kind!, entityName, descriptor.Kind, parsed.Positional[2], columns: columns));
         }
+
+        // Реквизит табличной части и метод шаблона URL: <вид>.<Объект> <Контейнер> <Имя>
+        // — имя последнее. Шаблон URL и остальные — <вид>.<Объект> <Имя>.
+        var withSection = descriptor.Kind is MetadataMemberKind.TabularSectionAttribute
+            or MetadataMemberKind.UrlTemplateMethod;
+        var expected = withSection ? 4 : 3;
+        if (parsed.Positional.Count != expected)
+            return Usage(stderr, withSection
+                ? $"у add {sub} три аргумента после вида: <вид>.<Объект> <" +
+                  $"{(descriptor.Kind == MetadataMemberKind.UrlTemplateMethod ? "Шаблон URL" : "ТЧ")}> " +
+                  $"<Имя {descriptor.GenitiveSingular}>."
+                : $"у add {sub} два аргумента после вида: <вид>.<Объект> <Имя {descriptor.GenitiveSingular}>.");
+
+        if (parsed.Attributes.Count > 0 || parsed.Values.Count > 0
+            || parsed.Dimensions.Count > 0 || parsed.Resources.Count > 0)
+            return Usage(stderr, $"у add {sub} один элемент состава: имя — аргумент, тип — --type \"Строка(200)\".");
+
+        if (descriptor.HasType && string.IsNullOrWhiteSpace(parsed.TypeText))
+            return Usage(stderr, $"укажите тип {descriptor.GenitiveSingular}: --type \"Строка(200)\".");
+
+        if (!descriptor.HasType && !string.IsNullOrWhiteSpace(parsed.TypeText))
+            return Usage(stderr, $"у {descriptor.GenitiveSingular} нет типа — --type не применяется.");
+
+        // Шаблон URL и его метод: шаблон адреса, HTTP-метод и обработчик — свои
+        // флаги; у остальных членов состава их быть не должно.
+        if (descriptor.Kind == MetadataMemberKind.UrlTemplate)
+        {
+            if (parsed.HttpMethod is not null || parsed.Handler is not null)
+                return Usage(stderr,
+                    "у шаблона URL нет HTTP-метода и обработчика: они у его метода — " +
+                    "add url-method <вид>.<Объект> <Шаблон> <Имя> --http-method GET --handler Обработчик.");
+            if (string.IsNullOrWhiteSpace(parsed.Template))
+                return Usage(stderr,
+                    "укажите шаблон URL: --template \"/package/{name}\" — без него метод не по чему вызвать.");
+        }
+        else if (parsed.Template is not null)
+        {
+            return Usage(stderr,
+                $"шаблон URL (--template) задаётся только у шаблона URL: add url-template <вид>.<Объект> <Имя> --template \"/…\".");
+        }
+
+        if (descriptor.Kind == MetadataMemberKind.UrlTemplateMethod)
+        {
+            if (string.IsNullOrWhiteSpace(parsed.HttpMethod))
+                return Usage(stderr,
+                    "укажите HTTP-метод: --http-method GET (GET, POST, PUT, DELETE, PATCH, MERGE, HEAD, OPTIONS, ANY).");
+            if (string.IsNullOrWhiteSpace(parsed.Handler))
+                return Usage(stderr,
+                    "укажите обработчик: --handler ПолучитьПакет — имя метода модуля HTTP-сервиса.");
+        }
+        else if ((parsed.HttpMethod is not null || parsed.Handler is not null)
+                 && descriptor.Kind != MetadataMemberKind.UrlTemplate)
+        {
+            return Usage(stderr,
+                "--http-method и --handler — у метода шаблона URL: add url-method <вид>.<Объект> <Шаблон> <Имя> ….");
+        }
+
+        return PrintEdit(stdout, MetadataScaffolder.AddMember(
+            manifest, kind!, entityName, descriptor.Kind,
+            parsed.Positional[withSection ? 3 : 2], parsed.TypeText,
+            withSection ? parsed.Positional[2] : null,
+            template: parsed.Template,
+            httpMethod: parsed.HttpMethod,
+            handler: parsed.Handler));
     }
+
+    /// <summary>
+    /// Первый аргумент <c>add</c>/<c>remove</c> — код члена состава из таблицы
+    /// <see cref="MetadataMembers.All"/>, у которого есть эта операция
+    /// (<c>attribute</c>, <c>dimension</c>, <c>resource</c>, <c>tabular-section</c>,
+    /// <c>ts-attribute</c>, <c>enum-value</c>). Проверка по таблице, а не списком
+    /// строк: новый член состава с операцией получает подкоманду сразу.
+    /// </summary>
+    private static bool IsMemberSubcommand(string verb, MetadataMemberOps operation)
+        => MetadataMembers.ByCode(verb.Trim()) is { } descriptor && descriptor.Ops.HasFlag(operation);
 
     /// <summary>
     /// <c>&lt;вид&gt;.&lt;Имя объекта&gt;</c> → вид и имя (<c>catalog.ЗдНастройки</c>).
@@ -394,20 +499,42 @@ public static class MetadataCommand
 
         if (dot == path.Length - 1)
             return Usage(stderr,
-                $"пустой реквизит в '{path}': укажите «<ТЧ>.<Реквизит>» или просто «<Реквизит>».");
+                $"пустой элемент в '{path}': укажите «<ТЧ>.<Реквизит>», «dimension.<Измерение>» или просто «<Реквизит>».");
+
+        var head = path[..dot];
+        var tail = path[(dot + 1)..];
+
+        // У регистра то же имя может быть и измерением, и ресурсом, и реквизитом —
+        // что менять, говорит тег состава: dimension/Измерение, resource/Ресурс,
+        // attribute/Реквизит. Остальное — табличная часть.
+        if (IsTag(head, "dimension", "Измерение"))
+            return PrintEdit(stdout, MetadataScaffolder.SetDimensionType(
+                manifest, kind!, entityName, tail, parsed.TypeText));
+
+        if (IsTag(head, "resource", "Ресурс"))
+            return PrintEdit(stdout, MetadataScaffolder.SetResourceType(
+                manifest, kind!, entityName, tail, parsed.TypeText));
+
+        if (IsTag(head, "attribute", "Реквизит"))
+            return PrintEdit(stdout, MetadataScaffolder.SetAttributeType(
+                manifest, kind!, entityName, tail, parsed.TypeText));
 
         return PrintEdit(stdout, MetadataScaffolder.SetTabularSectionAttributeType(
-            manifest, kind!, entityName, path[..dot], path[(dot + 1)..], parsed.TypeText));
+            manifest, kind!, entityName, head, tail, parsed.TypeText));
+
+        // Тег XML, английское или русское имя состава — одно и то же (регистр не важен).
+        static bool IsTag(string head, string english, string russian)
+            => head.Equals(english, StringComparison.OrdinalIgnoreCase)
+               || head.Equals(russian, StringComparison.OrdinalIgnoreCase);
     }
 
     // ── remove ──────────────────────────────────────────────────────────────
 
     private static int Remove(MetadataArguments parsed, TextWriter stdout, TextWriter stderr)
     {
-        // `remove attribute|tabular-section|ts-attribute …` — из состава объекта,
-        // `remove <вид> <Имя>` — объект целиком.
-        if (parsed.Positional.Count > 0 && parsed.Positional[0].ToLowerInvariant() is
-            "attribute" or "tabular-section" or "ts-attribute")
+        // `remove attribute|dimension|resource|tabular-section|ts-attribute|enum-value …` —
+        // из состава объекта, `remove <вид> <Имя>` — объект целиком.
+        if (parsed.Positional.Count > 0 && IsMemberSubcommand(parsed.Positional[0], MetadataMemberOps.Remove))
             return RemoveFromExisting(parsed, stdout, stderr);
 
         if (parsed.Positional.Count != 2)
@@ -426,19 +553,25 @@ public static class MetadataCommand
         return ExitOk;
     }
 
-    // ── remove attribute|tabular-section|ts-attribute ───────────────────────
+    // ── remove <член состава> ───────────────────────────────────────────────
 
+    /// <summary>
+    /// <c>remove attribute|dimension|resource|tabular-section|ts-attribute|enum-value …</c>:
+    /// элемент состава существующего объекта. Как и у <c>add</c>, разбор — по
+    /// таблице членов состава: у реквизита ТЧ перед именем идёт табличная часть.
+    /// </summary>
     private static int RemoveFromExisting(MetadataArguments parsed, TextWriter stdout, TextWriter stderr)
     {
         var sub = parsed.Positional[0].ToLowerInvariant();
+        var descriptor = MetadataMembers.ByCode(sub)!;
 
         if (parsed.Positional.Count < 2)
-            return Usage(stderr, sub switch
-            {
-                "attribute" => "укажите объект и реквизит: remove attribute <вид>.<Объект> <Имя>.",
-                "tabular-section" => "укажите объект и табличную часть: remove tabular-section <вид>.<Объект> <Имя>.",
-                _ => "укажите объект, табличную часть и реквизит: remove ts-attribute <вид>.<Объект> <ТЧ> <Имя>.",
-            });
+            return Usage(stderr, descriptor.Kind is MetadataMemberKind.TabularSectionAttribute
+                or MetadataMemberKind.UrlTemplateMethod
+                ? $"укажите объект, {(descriptor.Kind == MetadataMemberKind.UrlTemplateMethod ? "шаблон URL" : "табличную часть")} " +
+                  $"и {descriptor.GenitiveSingular}: remove {sub} <вид>.<Объект> <" +
+                  $"{(descriptor.Kind == MetadataMemberKind.UrlTemplateMethod ? "Шаблон" : "ТЧ")}> <Имя>."
+                : $"укажите объект и {descriptor.GenitiveSingular}: remove {sub} <вид>.<Объект> <Имя>.");
 
         if (!TryParseTarget(parsed.Positional[1], out var kind, out var entityName, out var targetError))
             return Usage(stderr, targetError!);
@@ -446,25 +579,20 @@ public static class MetadataCommand
         if (!string.IsNullOrWhiteSpace(parsed.TypeText) || parsed.Attributes.Count > 0 || parsed.Values.Count > 0)
             return Usage(stderr, "у remove нет флагов: удаляется то, что названо в аргументах.");
 
-        var needed = sub == "ts-attribute" ? 4 : 3;
+        var withSection = descriptor.Kind is MetadataMemberKind.TabularSectionAttribute
+            or MetadataMemberKind.UrlTemplateMethod;
+        var needed = withSection ? 4 : 3;
         if (parsed.Positional.Count != needed)
-            return Usage(stderr, sub switch
-            {
-                "attribute" => "у remove attribute один аргумент после вида: <Имя реквизита>.",
-                "tabular-section" => "у remove tabular-section один аргумент после вида: <Имя табличной части>.",
-                _ => "у remove ts-attribute два аргумента после вида: <ТЧ> <Имя реквизита>.",
-            });
+            return Usage(stderr, withSection
+                ? $"у remove {sub} два аргумента после вида: " +
+                  $"<{(descriptor.Kind == MetadataMemberKind.UrlTemplateMethod ? "Шаблон" : "ТЧ")}> " +
+                  $"<Имя {descriptor.GenitiveSingular}>."
+                : $"у remove {sub} один аргумент после вида: <Имя {descriptor.GenitiveSingular}>.");
 
-        var manifest = ManifestPath(parsed);
-        return PrintEdit(stdout, sub switch
-        {
-            "attribute" => MetadataScaffolder.RemoveAttribute(
-                manifest, kind!, entityName, parsed.Positional[2]),
-            "tabular-section" => MetadataScaffolder.RemoveTabularSection(
-                manifest, kind!, entityName, parsed.Positional[2]),
-            _ => MetadataScaffolder.RemoveTabularSectionAttribute(
-                manifest, kind!, entityName, parsed.Positional[2], parsed.Positional[3]),
-        });
+        return PrintEdit(stdout, MetadataScaffolder.RemoveMember(
+            ManifestPath(parsed), kind!, entityName, descriptor.Kind,
+            parsed.Positional[withSection ? 3 : 2],
+            withSection ? parsed.Positional[2] : null));
     }
 
     // ── list ────────────────────────────────────────────────────────────────
@@ -510,9 +638,9 @@ public static class MetadataCommand
                 stdout.WriteLine($"    Тип значения: {entity.ValueType}");
             if (entity.Attributes.Count > 0)
                 stdout.WriteLine($"    Реквизиты: {FormatAttributes(entity.Attributes)}");
-            // Измерения и ресурсы — состав регистра: командами они пока не правятся
-            // (руками в XML), но видеть их нужно: иначе регистр сведений выглядит
-            // пустым, хотя платформа его читает именно из Dimensions и Resources.
+            // Измерения и ресурсы — состав регистра: тот же ChildObjects, что и
+            // реквизиты, только с тегами Dimension/Resource. Без них регистр
+            // сведений выглядит пустым, хотя платформа читает именно их.
             if (entity.DimensionsOrEmpty.Count > 0)
                 stdout.WriteLine($"    Измерения: {FormatAttributes(entity.DimensionsOrEmpty)}");
             if (entity.ResourcesOrEmpty.Count > 0)
@@ -522,6 +650,14 @@ public static class MetadataCommand
                 stdout.WriteLine(ts.Columns.Count > 0
                     ? $"    Табличная часть {ts.Name}: {FormatAttributes(ts.Columns)}"
                     : $"    Табличная часть {ts.Name} (без колонок)");
+            }
+            // HTTP-сервис: шаблоны URL и их методы — то, по чему платформа находит
+            // обработчик; без них сервис выглядит объявленным впустую.
+            foreach (var ut in entity.UrlTemplatesOrEmpty)
+            {
+                stdout.WriteLine($"    Шаблон URL {ut.Name}: {ut.Template}");
+                foreach (var method in ut.Methods)
+                    stdout.WriteLine($"      Метод {method.Name}: {method.HttpMethod} → {method.Handler}");
             }
             if (entity.EnumValues.Count > 0)
                 stdout.WriteLine($"    Значения: {string.Join(", ", entity.EnumValues)}");
@@ -557,7 +693,7 @@ public static class MetadataCommand
             typedbsl metadata — объекты метаданных вклада проекта.
 
             Команды:
-              add <вид> <Имя> [--attr "Имя: Тип"]… [--value Имя]…
+              add <вид> <Имя> [--attr "Имя: Тип"]… [--value Имя]… [--dimension …] [--resource …]
                   создать объект метаданных: XML в папке вклада, детерминированный
                   uuid, provides.metadata и version 3 в typedbsl.json
               add constant|session-parameter <Имя> --type "Строка(200)"
@@ -565,28 +701,54 @@ public static class MetadataCommand
                   (он обязателен — без него объект не загрузится платформой)
               add attribute <вид>.<Объект> <Имя> --type "Строка(200)"
                   реквизит уже существующего объекта вклада
+              add dimension <вид>.<Объект> <Имя> --type "Строка(50)"
+                  измерение регистра (у регистра сведений и накопления — ключ записи)
+              add resource <вид>.<Объект> <Имя> --type "Число(15,2)"
+                  ресурс регистра — то, что регистр накапливает
               add tabular-section <вид>.<Объект> <Имя> [--attr "Имя: Тип"]…
                   табличная часть существующего объекта (сразу с колонками или пустая)
               add ts-attribute <вид>.<Объект> <ТЧ> <Имя> --type "Число(10,2)"
                   реквизит существующей табличной части
-              set-type <вид>.<Объект> [<Реквизит> | <ТЧ>.<Реквизит>] --type "Строка(500)"
-                  сменить тип реквизита (без реквизита — тип значения константы
-                  или параметра сеанса); меняется только Properties/Type
+              add enum-value <вид>.<Объект> <Имя>
+                  значение перечисления (имя и есть значение; типа у него нет)
+              add url-template <вид>.<Объект> <Имя> --template "/package/{name}"
+                  шаблон URL HTTP-сервиса (без шаблона адреса метод не по чему вызвать)
+              add url-method <вид>.<Объект> <Шаблон> <Имя> --http-method GET --handler ПолучитьПакет
+                  метод шаблона URL: HTTP-метод и метод модуля сервиса-обработчик
+              set-type <вид>.<Объект> [<Реквизит> | dimension.<Измерение> | resource.<Ресурс> | <ТЧ>.<Реквизит>] --type "Строка(500)"
+                  сменить тип реквизита, измерения или ресурса (без элемента — тип
+                  значения константы или параметра сеанса); меняется только Properties/Type
               remove <вид> <Имя>
                   удалить объект из вклада (файл XML; typedbsl.json не меняется)
               remove attribute <вид>.<Объект> <Имя>
                   удалить реквизит объекта
+              remove dimension <вид>.<Объект> <Имя>
+                  удалить измерение регистра
+              remove resource <вид>.<Объект> <Имя>
+                  удалить ресурс регистра
               remove tabular-section <вид>.<Объект> <Имя>
                   удалить табличную часть вместе с её реквизитами
               remove ts-attribute <вид>.<Объект> <ТЧ> <Имя>
                   удалить реквизит табличной части
+              remove enum-value <вид>.<Объект> <Имя>
+                  удалить значение перечисления
+              remove url-template <вид>.<Объект> <Имя>
+                  удалить шаблон URL HTTP-сервиса вместе с его методами
+              remove url-method <вид>.<Объект> <Шаблон> <Имя>
+                  удалить метод шаблона URL
               list
                   что во вкладе: вид, имя, uuid, реквизиты, табличные части и тип значения
 
             Флаги:
               --attr "Имя: Тип"                   реквизит объекта (повторяемый)
+              --dimension "Имя: Тип"              измерение регистра (повторяемый)
+              --resource "Имя: Тип"               ресурс регистра (повторяемый)
               --value Имя                         значение перечисления (повторяемый)
               --type "Строка(200)"                тип значения константы/параметра сеанса
+              --template "/package/{name}"        шаблон URL HTTP-сервиса (add url-template)
+              --http-method GET                   HTTP-метод шаблона URL (add url-method): GET, POST,
+                                                  PUT, DELETE, PATCH, MERGE, HEAD, OPTIONS, ANY
+              --handler ПолучитьПакет             обработчик метода — имя метода модуля сервиса
               --project <каталог|typedbsl.json>   проект (по умолчанию — текущий каталог)
               -h, --help                          эта справка
 
@@ -605,6 +767,12 @@ public static class MetadataCommand
               typedbsl metadata add constant ЗдАдресСервиса --type "Строка(200)"
               typedbsl metadata add session-parameter ЗдРежим --type "Строка(50)"
               typedbsl metadata add http-service ЗдAPI
+              typedbsl metadata add url-template http-service.ЗдAPI Пакет --template "/package/{name}"
+              typedbsl metadata add url-method http-service.ЗдAPI Пакет Получить --http-method GET --handler получитьПакет
+              typedbsl metadata add information-register ЗдКурсы --dimension "Валюта: Строка(3)" --resource "Курс: Число(15,4)"
+              typedbsl metadata add dimension information-register.ЗдКурсы Дата --type "Дата"
+              typedbsl metadata set-type information-register.ЗдКурсы resource.Курс --type "Число(15,4)"
+              typedbsl metadata remove resource information-register.ЗдКурсы Курс
               typedbsl metadata add attribute catalog.ЗдНастройки Повторов --type "Число(3,0)"
               typedbsl metadata add tabular-section catalog.ЗдНастройки Товары --attr "Номенклатура: Строка(100)"
               typedbsl metadata add ts-attribute catalog.ЗдНастройки Товары Количество --type "Число(10,2)"

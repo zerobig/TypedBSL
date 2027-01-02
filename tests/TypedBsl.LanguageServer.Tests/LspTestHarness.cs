@@ -24,6 +24,8 @@ public sealed class LspTestHarness
     public ProjectNavigation Navigation { get; }
     public WorkspaceState Workspace { get; }
     public TypedBslSettings Settings { get; }
+    public MetadataRenames Renames { get; }
+    public MetadataReferenceDiagnostics ReferenceDiagnostics { get; }
     public Uri Uri { get; } = new("file:///test.tbsl");
 
     /// <param name="strict">
@@ -44,12 +46,16 @@ public sealed class LspTestHarness
     {
         Store = new DocumentStore();
         Cache = new AnalysisCache(knownPlatformNames, strict: () => strict);
-        Loader = new ProjectLoader();
+        Renames = new MetadataRenames();
+        Loader = new ProjectLoader(Renames);
         Loader.SetStrict(strict);
         KnownNames = knownNames ?? new KnownPlatformNames();
         Navigation = new ProjectNavigation(Store);
         Workspace = new WorkspaceState();
         Settings = new TypedBslSettings();
+        // Сервер диагностик не публикует (его нет в тестах без LSP): кэш сканов
+        // ссылок работает, им пользуется быстрая правка.
+        ReferenceDiagnostics = new MetadataReferenceDiagnostics(Renames);
         if (uri is not null) Uri = uri;
     }
 
@@ -97,7 +103,7 @@ public sealed class LspTestHarness
     public SelectionRangeHandler SelectionRanges => new(Store);
     public InlayHintsHandler InlayHints => new(Store, Cache, Loader, Settings);
     public CodeLensHandler CodeLens => new(Store, Cache, Loader);
-    public CodeActionsHandler CodeActions => new(Store, Cache, Loader);
+    public CodeActionsHandler CodeActions => new(Store, Cache, Loader, ReferenceDiagnostics, Renames);
     public WorkspaceSymbolsHandler WorkspaceSymbols => new(Loader, Workspace);
 
     // ───────────── convenience ─────────────

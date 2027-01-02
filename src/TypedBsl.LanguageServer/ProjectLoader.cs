@@ -39,6 +39,14 @@ public sealed class ProjectLoader
         new(StringComparer.OrdinalIgnoreCase);
     private readonly object _lock = new();
     private volatile bool _strict;
+    private readonly MetadataRenames? _renames;
+
+    /// <param name="renames">
+    /// Память имён объектов метаданных по <c>uuid</c> (PKG-7h): без неё не
+    /// отличить переименование объекта от удаления и создания нового. Сервер
+    /// передаёт её синглтоном; в тестах загрузчика она не нужна.
+    /// </param>
+    public ProjectLoader(MetadataRenames? renames = null) => _renames = renames;
 
     /// <summary>
     /// Строгий режим проверок типов в загружаемых <see cref="ProjectContext"/>
@@ -98,6 +106,7 @@ public sealed class ProjectLoader
         var ctx = new ProjectContext(isStrict: _strict, configDir);
         var sw = System.Diagnostics.Stopwatch.StartNew();
         new LoadMetadataPass().Run(ctx);
+        _renames?.Observe(MetadataRenames.ProjectKey(ctx), ctx.Metadata);
         sw.Stop();
         LspLog.Stage("ProjectLoader", "метаданные (без манифеста)", sw.ElapsedMilliseconds,
             $"каталог: {configDir}");
@@ -241,6 +250,35 @@ public sealed class ProjectLoader
     }
 
     /// <summary>
+    /// Файл метаданных (XML выгрузки Designer или вклада, <c>.mdo</c> EDT)
+    /// изменили на диске (<c>workspace/didChangeWatchedFiles</c>, см.
+    /// <see cref="WatchedFilesHandler"/>): метаданные входят в
+    /// <see cref="ProjectContext"/>, поэтому проект перечитывается целиком — как
+    /// при правке манифеста. Без этого правка <c>&lt;Name&gt;</c> в XML не
+    /// доходила бы до типизации и diagnostics открытых модулей, пока в них
+    /// что-нибудь не изменишь.
+    /// </summary>
+    public void ReloadMetadata(string filePath)
+    {
+        var manifestPath = FindManifest(filePath);
+        if (manifestPath is not null)
+        {
+            ReloadManifest(manifestPath);
+            return;
+        }
+
+        // Single-file режим: контекст без манифеста (`config:<каталог выгрузки>`).
+        var configDir = FindConfigDir(filePath);
+        if (configDir is null) return;
+        bool wasCached;
+        lock (_lock)
+        {
+            wasCached = _cache.Remove("config:" + configDir);
+        }
+        if (wasCached) ProjectReloaded?.Invoke();
+    }
+
+    /// <summary>
     /// Корень для поиска метаданных: каталог выгрузки конфигурации из поля
     /// <c>metadata</c> манифеста (если задан и существует — см.
     /// <see cref="ProjectContext.MetadataDirectory"/>), иначе — корень проекта.
@@ -344,6 +382,9 @@ public sealed class ProjectLoader
         // выглядел бы как молча пустой проект — см. ProjectContext.LoadDiagnostics.
         ctx.SetLoadDiagnostics(new LoadProjectPass().Run(ctx).Diagnostics);
         new LoadMetadataPass().Run(ctx);
+        // Имена объектов метаданных по uuid: объект с тем же uuid, но другим
+        // именем — переименован (нужно для правки битых ссылок, PKG-7h).
+        _renames?.Observe(MetadataRenames.ProjectKey(ctx), ctx.Metadata);
         new BuildProjectSymbolsPass().Run(ctx);
         // P4-24a: без этого тихого fixpoint'а `Модуль.Ф()` у Экспорт-функции без
         // аннотации возврата в редакторе получал бы Unknown, хотя компилятор

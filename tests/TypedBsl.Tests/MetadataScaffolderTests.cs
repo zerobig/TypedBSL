@@ -224,6 +224,34 @@ public class MetadataScaffolderTests
     }
 
     [Fact]
+    public void Attribute_Qualifiers_Follow_Configurator_Notation()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+
+        var result = MetadataScaffolder.Add(
+            p.ManifestPath, Catalog, "ЗдНастройки",
+            [
+                new MetadataAttributeRequest("КодФикс", "Строка(50, Фиксированная)"),
+                new MetadataAttributeRequest("Количество", "Число(10,2, Неотрицательное)"),
+                new MetadataAttributeRequest("День", "Дата(Дата)"),
+                new MetadataAttributeRequest("Момент", "Дата"),
+            ]);
+
+        var xml = p.Read(result.File);
+
+        // Строка: допустимая длина — отдельный элемент v8:AllowedLength.
+        Assert.Contains("<v8:Length>50</v8:Length>", xml);
+        Assert.Contains("<v8:AllowedLength>Fixed</v8:AllowedLength>", xml);
+        // Число: допустимый знак — v8:AllowedSign.
+        Assert.Contains("<v8:AllowedSign>NonNegative</v8:AllowedSign>", xml);
+        // Дата: состав даты пишется, только когда он не «дата и время»
+        // (у «Момент» — голый xs:dateTime, как у выгрузки по умолчанию).
+        Assert.Contains("<v8:DateFractions>Date</v8:DateFractions>", xml);
+        Assert.Equal(1, xml.Split("<v8:DateQualifiers>").Length - 1);
+    }
+
+    [Fact]
     public void Union_Type_Is_Read_Back_As_Union()
     {
         using var p = new TempProject();
@@ -496,6 +524,139 @@ public class MetadataScaffolderTests
         Assert.Contains("Его состав: измерения, ресурсы, реквизиты", error.Message);
     }
 
+    // ───────────── состав регистра: измерения и ресурсы ─────────────
+
+    /// <summary>
+    /// Измерения и ресурсы регистра пишутся теми же тегами, что и в выгрузке
+    /// Designer (<c>Dimension</c>, <c>Resource</c>), и идут в <c>ChildObjects</c>
+    /// раньше реквизитов — как в Конфигураторе показан состав регистра.
+    /// </summary>
+    [Fact]
+    public void Add_Register_With_Dimensions_And_Resources_Is_Read_By_Loader()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        var register = MetadataKind.ByKind("InformationRegister")!;
+
+        var result = MetadataScaffolder.Add(
+            p.ManifestPath, register, "ЗдКурсы",
+            attributes: [new MetadataAttributeRequest("Комментарий", "Строка(100)")],
+            dimensions: [new MetadataAttributeRequest("Валюта", "Строка(50)")],
+            resources: [new MetadataAttributeRequest("Курс", "Число(15,2)")]);
+
+        Assert.True(result.Created);
+        Assert.Equal(["Валюта"], result.Dimensions!);
+        Assert.Equal(["Курс"], result.Resources!);
+
+        // Файл читается загрузчиком: без этого вклад был бы не виден проекту.
+        var entity = Assert.Single(MetadataLoader.ReadContribution(Path.Combine(p.Root, "metadata")));
+        Assert.Equal("Валюта", Assert.Single(entity.DimensionsOrEmpty).Name);
+        Assert.Equal("Курс", Assert.Single(entity.ResourcesOrEmpty).Name);
+        Assert.Equal("Комментарий", Assert.Single(entity.Attributes).Name);
+
+        var xml = p.Read("metadata/InformationRegisters/РегистрСведений.ЗдКурсы.xml");
+        Assert.Contains("<Dimension uuid=", xml);
+        Assert.Contains("<Resource uuid=", xml);
+        Assert.True(xml.IndexOf("<Dimension ", StringComparison.Ordinal)
+            < xml.IndexOf("<Resource ", StringComparison.Ordinal));
+        Assert.True(xml.IndexOf("<Resource ", StringComparison.Ordinal)
+            < xml.IndexOf("<Attribute ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Add_Duplicate_Dimension_Throws()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        var register = MetadataKind.ByKind("InformationRegister")!;
+
+        var error = Assert.Throws<InvalidOperationException>(() => MetadataScaffolder.Add(
+            p.ManifestPath, register, "ЗдКурсы",
+            dimensions: [new MetadataAttributeRequest("Валюта", "Строка(50)"),
+                         new MetadataAttributeRequest("Валюта", "Строка(50)")]));
+
+        Assert.Contains("Измерение 'Валюта' у объекта 'ЗдКурсы' объявлено дважды", error.Message);
+        Assert.False(Directory.Exists(Path.Combine(p.Root, "metadata")));
+    }
+
+    /// <summary>
+    /// Измерений у справочника не бывает — отказ на этапе проверки состава, до
+    /// создания файла, и с составом вида в тексте.
+    /// </summary>
+    [Fact]
+    public void Add_Dimensions_For_Catalog_Throws_With_Composition()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+
+        var error = Assert.Throws<InvalidOperationException>(() => MetadataScaffolder.Add(
+            p.ManifestPath, Catalog, "ЗдНастройки",
+            dimensions: [new MetadataAttributeRequest("Валюта", "Строка(50)")]));
+
+        Assert.Contains("не бывает измерений", error.Message);
+        Assert.Contains("Его состав: реквизиты, табличные части", error.Message);
+        Assert.False(Directory.Exists(Path.Combine(p.Root, "metadata")));
+    }
+
+    [Fact]
+    public void AddDimension_Appends_Dimension_To_Existing_Register()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        var register = MetadataKind.ByKind("InformationRegister")!;
+        MetadataScaffolder.Add(p.ManifestPath, register, "ЗдКурсы",
+            resources: [new MetadataAttributeRequest("Курс", "Число(15,2)")]);
+
+        var result = MetadataScaffolder.AddDimension(
+            p.ManifestPath, register, "ЗдКурсы", new MetadataAttributeRequest("Валюта", "Строка(50)"));
+
+        Assert.True(result.Changed);
+        Assert.Equal("Dimension.Валюта", result.Element);
+        Assert.Equal("metadata/InformationRegisters/РегистрСведений.ЗдКурсы.xml", result.File);
+
+        var entity = Assert.Single(MetadataLoader.ReadContribution(Path.Combine(p.Root, "metadata")));
+        Assert.Equal("Валюта", Assert.Single(entity.DimensionsOrEmpty).Name);
+        Assert.Equal("Курс", Assert.Single(entity.ResourcesOrEmpty).Name);
+
+        // То же измерение ещё раз — не дубль и не ошибка.
+        var second = MetadataScaffolder.AddDimension(
+            p.ManifestPath, register, "ЗдКурсы", new MetadataAttributeRequest("Валюта", "Строка(50)"));
+        Assert.False(second.Changed);
+    }
+
+    [Fact]
+    public void AddResource_Appends_Resource_To_Existing_Register()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        var register = MetadataKind.ByKind("InformationRegister")!;
+        MetadataScaffolder.Add(p.ManifestPath, register, "ЗдКурсы",
+            dimensions: [new MetadataAttributeRequest("Валюта", "Строка(50)")]);
+
+        var result = MetadataScaffolder.AddResource(
+            p.ManifestPath, register, "ЗдКурсы", new MetadataAttributeRequest("Курс", "Число(15,2)"));
+
+        Assert.True(result.Changed);
+        Assert.Equal("Resource.Курс", result.Element);
+        var entity = Assert.Single(MetadataLoader.ReadContribution(Path.Combine(p.Root, "metadata")));
+        Assert.Equal("Курс", Assert.Single(entity.ResourcesOrEmpty).Name);
+        Assert.Equal("Валюта", Assert.Single(entity.DimensionsOrEmpty).Name);
+    }
+
+    [Fact]
+    public void AddDimension_For_Catalog_Throws_With_Composition()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        MetadataScaffolder.Add(p.ManifestPath, Catalog, "ЗдНастройки");
+
+        var error = Assert.Throws<InvalidOperationException>(() => MetadataScaffolder.AddDimension(
+            p.ManifestPath, Catalog, "ЗдНастройки", new MetadataAttributeRequest("Валюта", "Строка(50)")));
+
+        Assert.Contains("не бывает измерений", error.Message);
+        Assert.Contains("Его состав: реквизиты, табличные части", error.Message);
+    }
+
     // ───────────── правка существующего объекта: реквизиты ─────────────
 
     [Fact]
@@ -665,6 +826,157 @@ public class MetadataScaffolderTests
         Assert.Contains("не бывает табличных частей", error.Message);
         // Отказ называет состав вида: у перечисления это значения.
         Assert.Contains("Его состав: значения перечисления", error.Message);
+    }
+
+    // ───────────── HTTP-сервис: шаблоны URL и их методы ─────────────
+
+    [Fact]
+    public void AddUrlTemplate_Writes_Template_And_Is_Read_By_Loader()
+    {
+        // Шаблон URL — то, по чему платформа находит обработчик: без шаблона
+        // адреса сервис объявлен впустую.
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        var http = MetadataKind.ByKind("HTTPService")!;
+        MetadataScaffolder.Add(p.ManifestPath, http, "ЗдAPI");
+
+        var result = MetadataScaffolder.AddMember(
+            p.ManifestPath, http, "ЗдAPI", MetadataMemberKind.UrlTemplate, "Пакет",
+            template: "package/{name}");
+
+        Assert.True(result.Changed);
+        Assert.Equal("URLTemplate.Пакет", result.Element);
+
+        var entity = Assert.Single(MetadataLoader.ReadContribution(Path.Combine(p.Root, "metadata")));
+        var template = Assert.Single(entity.UrlTemplatesOrEmpty);
+        Assert.Equal("Пакет", template.Name);
+        // Ведущий «/» дописывается: в Конфигураторе шаблон пишется как «/package/{name}».
+        Assert.Equal("/package/{name}", template.Template);
+        Assert.Empty(template.Methods);
+    }
+
+    [Fact]
+    public void AddUrlTemplateMethod_Appends_Method_To_Existing_Template()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        var http = MetadataKind.ByKind("HTTPService")!;
+        MetadataScaffolder.Add(p.ManifestPath, http, "ЗдAPI");
+        MetadataScaffolder.AddUrlTemplate(p.ManifestPath, http, "ЗдAPI", "Пакет", "/package/{name}");
+
+        var result = MetadataScaffolder.AddUrlTemplateMethod(
+            p.ManifestPath, http, "ЗдAPI", "Пакет", "Получить", "get", "получитьПакет");
+
+        Assert.True(result.Changed);
+        Assert.Equal("url-template.Пакет.Method.Получить", result.Element);
+
+        var entity = Assert.Single(MetadataLoader.ReadContribution(Path.Combine(p.Root, "metadata")));
+        var method = Assert.Single(Assert.Single(entity.UrlTemplatesOrEmpty).Methods);
+        Assert.Equal("Получить", method.Name);
+        Assert.Equal("GET", method.HttpMethod);   // регистр приведён к платформенному
+        Assert.Equal("получитьПакет", method.Handler);
+    }
+
+    [Fact]
+    public void AddUrlTemplate_Twice_Is_Not_Error_And_Does_Not_Duplicate()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        var http = MetadataKind.ByKind("HTTPService")!;
+        MetadataScaffolder.Add(p.ManifestPath, http, "ЗдAPI");
+
+        MetadataScaffolder.AddUrlTemplate(p.ManifestPath, http, "ЗдAPI", "Пакет", "/package/{name}");
+        var second = MetadataScaffolder.AddUrlTemplate(
+            p.ManifestPath, http, "ЗдAPI", "Пакет", "/другой/{name}");
+
+        Assert.False(second.Changed);
+        var entity = Assert.Single(MetadataLoader.ReadContribution(Path.Combine(p.Root, "metadata")));
+        Assert.Equal("/package/{name}", Assert.Single(entity.UrlTemplatesOrEmpty).Template);
+    }
+
+    [Fact]
+    public void AddUrlTemplate_Without_Template_Throws()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        var http = MetadataKind.ByKind("HTTPService")!;
+        MetadataScaffolder.Add(p.ManifestPath, http, "ЗдAPI");
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            MetadataScaffolder.AddUrlTemplate(p.ManifestPath, http, "ЗдAPI", "Пакет", "  "));
+
+        Assert.Contains("--template", error.Message);
+    }
+
+    [Fact]
+    public void AddUrlTemplate_For_Catalog_Throws_With_Composition()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        MetadataScaffolder.Add(p.ManifestPath, Catalog, "ЗдНастройки");
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            MetadataScaffolder.AddUrlTemplate(
+                p.ManifestPath, Catalog, "ЗдНастройки", "Пакет", "/package/{name}"));
+
+        Assert.Contains("не бывает шаблонов URL", error.Message);
+        Assert.Contains("Его состав: реквизиты, табличные части", error.Message);
+    }
+
+    [Fact]
+    public void AddUrlTemplateMethod_With_Unknown_HttpMethod_Throws()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        var http = MetadataKind.ByKind("HTTPService")!;
+        MetadataScaffolder.Add(p.ManifestPath, http, "ЗдAPI");
+        MetadataScaffolder.AddUrlTemplate(p.ManifestPath, http, "ЗдAPI", "Пакет", "/package/{name}");
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            MetadataScaffolder.AddUrlTemplateMethod(
+                p.ManifestPath, http, "ЗдAPI", "Пакет", "Получить", "GTE", "получитьПакет"));
+
+        Assert.Contains("GTE", error.Message);
+        Assert.Contains("GET", error.Message);
+    }
+
+    [Fact]
+    public void AddUrlTemplateMethod_For_Missing_Template_Throws_With_Hint()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        var http = MetadataKind.ByKind("HTTPService")!;
+        MetadataScaffolder.Add(p.ManifestPath, http, "ЗдAPI");
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            MetadataScaffolder.AddUrlTemplateMethod(
+                p.ManifestPath, http, "ЗдAPI", "Пакет", "Получить", "GET", "получитьПакет"));
+
+        Assert.Contains("нет шаблона URL 'Пакет'", error.Message);
+        Assert.Contains("add url-template", error.Message);
+    }
+
+    [Fact]
+    public void RemoveUrlTemplate_And_Method_Are_Removed_From_Xml()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        var http = MetadataKind.ByKind("HTTPService")!;
+        MetadataScaffolder.Add(p.ManifestPath, http, "ЗдAPI");
+        MetadataScaffolder.AddUrlTemplate(p.ManifestPath, http, "ЗдAPI", "Пакет", "/package/{name}");
+        MetadataScaffolder.AddUrlTemplateMethod(
+            p.ManifestPath, http, "ЗдAPI", "Пакет", "Получить", "GET", "получитьПакет");
+
+        var method = MetadataScaffolder.RemoveUrlTemplateMethod(
+            p.ManifestPath, http, "ЗдAPI", "Пакет", "Получить");
+        Assert.Equal(MetadataEditOperation.Removed, method.Operation);
+
+        var entity = Assert.Single(MetadataLoader.ReadContribution(Path.Combine(p.Root, "metadata")));
+        Assert.Empty(Assert.Single(entity.UrlTemplatesOrEmpty).Methods);
+
+        MetadataScaffolder.RemoveUrlTemplate(p.ManifestPath, http, "ЗдAPI", "Пакет");
+        entity = Assert.Single(MetadataLoader.ReadContribution(Path.Combine(p.Root, "metadata")));
+        Assert.Empty(entity.UrlTemplatesOrEmpty);
     }
 
     // ───────────── удаление объекта ─────────────
@@ -877,6 +1189,76 @@ public class MetadataScaffolderTests
         Assert.Equal("Номенклатура", Assert.Single(ts.Columns).Name);
     }
 
+    [Fact]
+    public void RemoveDimension_Deletes_Only_Dimension()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        var register = MetadataKind.ByKind("InformationRegister")!;
+        MetadataScaffolder.Add(p.ManifestPath, register, "ЗдКурсы",
+            dimensions: [new MetadataAttributeRequest("Валюта", "Строка(50)"),
+                         new MetadataAttributeRequest("Организация", "Строка(100)")],
+            resources: [new MetadataAttributeRequest("Курс", "Число(15,2)")]);
+
+        var result = MetadataScaffolder.RemoveDimension(p.ManifestPath, register, "ЗдКурсы", "Валюта");
+
+        Assert.True(result.Changed);
+        Assert.Equal("Dimension.Валюта", result.Element);
+        var entity = Assert.Single(MetadataLoader.ReadContribution(Path.Combine(p.Root, "metadata")));
+        Assert.Equal("Организация", Assert.Single(entity.DimensionsOrEmpty).Name);
+        Assert.Equal("Курс", Assert.Single(entity.ResourcesOrEmpty).Name);
+    }
+
+    [Fact]
+    public void RemoveDimension_Of_Missing_Lists_Available()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        var register = MetadataKind.ByKind("InformationRegister")!;
+        MetadataScaffolder.Add(p.ManifestPath, register, "ЗдКурсы",
+            dimensions: [new MetadataAttributeRequest("Валюта", "Строка(50)")]);
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            MetadataScaffolder.RemoveDimension(p.ManifestPath, register, "ЗдКурсы", "Валют"));
+
+        Assert.Contains("нет измерения 'Валют'", error.Message);
+        Assert.Contains("Есть: Валюта", error.Message);
+    }
+
+    [Fact]
+    public void RemoveResource_Deletes_Only_Resource()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        var register = MetadataKind.ByKind("InformationRegister")!;
+        MetadataScaffolder.Add(p.ManifestPath, register, "ЗдКурсы",
+            dimensions: [new MetadataAttributeRequest("Валюта", "Строка(50)")],
+            resources: [new MetadataAttributeRequest("Курс", "Число(15,2)"),
+                        new MetadataAttributeRequest("Кратность", "Число(10,0)")]);
+
+        var result = MetadataScaffolder.RemoveResource(p.ManifestPath, register, "ЗдКурсы", "Курс");
+
+        Assert.True(result.Changed);
+        Assert.Equal("Resource.Курс", result.Element);
+        var entity = Assert.Single(MetadataLoader.ReadContribution(Path.Combine(p.Root, "metadata")));
+        Assert.Equal("Кратность", Assert.Single(entity.ResourcesOrEmpty).Name);
+        Assert.Equal("Валюта", Assert.Single(entity.DimensionsOrEmpty).Name);
+    }
+
+    [Fact]
+    public void RemoveResource_For_Catalog_Throws_With_Composition()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        MetadataScaffolder.Add(p.ManifestPath, Catalog, "ЗдНастройки");
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            MetadataScaffolder.RemoveResource(p.ManifestPath, Catalog, "ЗдНастройки", "Курс"));
+
+        Assert.Contains("не бывает ресурсов", error.Message);
+        Assert.Contains("Его состав: реквизиты, табличные части", error.Message);
+    }
+
     // ───────────── смена типа ─────────────
 
     [Fact]
@@ -996,8 +1378,205 @@ public class MetadataScaffolderTests
         Assert.Contains("set-type catalog.ЗдНастройки", error.Message);
     }
 
+    [Fact]
+    public void SetDimensionType_Changes_Type_And_Keeps_Uuid()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        var register = MetadataKind.ByKind("InformationRegister")!;
+        MetadataScaffolder.Add(p.ManifestPath, register, "ЗдКурсы",
+            dimensions: [new MetadataAttributeRequest("Валюта", "Строка(50)")]);
+        var path = Path.Combine(p.Root, "metadata/InformationRegisters/РегистрСведений.ЗдКурсы.xml");
+        var uuidBefore = MemberUuid(File.ReadAllText(path), "Dimension");
+
+        var result = MetadataScaffolder.SetDimensionType(
+            p.ManifestPath, register, "ЗдКурсы", "Валюта", "Строка(100)");
+
+        Assert.True(result.Changed);
+        Assert.Equal(MetadataEditOperation.TypeChanged, result.Operation);
+        Assert.Equal("Dimension.Валюта", result.Element);
+
+        var after = File.ReadAllText(path);
+        Assert.Contains("<v8:Length>100</v8:Length>", after);
+        // uuid измерения тот же: для платформы это то же измерение.
+        Assert.Equal(uuidBefore, MemberUuid(after, "Dimension"));
+        Assert.Equal("Строка", Assert.Single(
+            MetadataLoader.ReadContribution(Path.Combine(p.Root, "metadata"))).DimensionsOrEmpty[0].Type.ToString());
+    }
+
+    [Fact]
+    public void SetResourceType_Changes_Type()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        var register = MetadataKind.ByKind("InformationRegister")!;
+        MetadataScaffolder.Add(p.ManifestPath, register, "ЗдКурсы",
+            dimensions: [new MetadataAttributeRequest("Валюта", "Строка(50)")],
+            resources: [new MetadataAttributeRequest("Курс", "Число(15,2)")]);
+
+        var result = MetadataScaffolder.SetResourceType(
+            p.ManifestPath, register, "ЗдКурсы", "Курс", "Число(15,4)");
+
+        Assert.True(result.Changed);
+        Assert.Equal("Resource.Курс", result.Element);
+        var after = p.Read("metadata/InformationRegisters/РегистрСведений.ЗдКурсы.xml");
+        Assert.Contains("<v8:Digits>15</v8:Digits>", after);
+        Assert.Contains("<v8:FractionDigits>4</v8:FractionDigits>", after);
+        Assert.Equal("Число", Assert.Single(
+            MetadataLoader.ReadContribution(Path.Combine(p.Root, "metadata"))).ResourcesOrEmpty[0].Type.ToString());
+    }
+
+    [Fact]
+    public void SetResourceType_Of_Missing_Resource_Throws_With_List()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        var register = MetadataKind.ByKind("InformationRegister")!;
+        MetadataScaffolder.Add(p.ManifestPath, register, "ЗдКурсы",
+            resources: [new MetadataAttributeRequest("Курс", "Число(15,2)")]);
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            MetadataScaffolder.SetResourceType(p.ManifestPath, register, "ЗдКурсы", "КурсВалюты", "Число(15,4)"));
+
+        Assert.Contains("нет ресурса 'КурсВалюты'", error.Message);
+        Assert.Contains("Есть: Курс", error.Message);
+    }
+
+    /// <summary>
+    /// Измерение и реквизит с одним именем — разные члены состава, и uuid у них
+    /// разные: <c>MetadataUuid.Child</c> считается от тега, а не от имени.
+    /// </summary>
+    [Fact]
+    public void Dimension_And_Attribute_With_Same_Name_Have_Different_Uuids()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        var register = MetadataKind.ByKind("InformationRegister")!;
+        MetadataScaffolder.Add(p.ManifestPath, register, "ЗдКурсы",
+            attributes: [new MetadataAttributeRequest("Валюта", "Строка(50)")],
+            dimensions: [new MetadataAttributeRequest("Валюта", "Строка(50)")]);
+
+        var xml = p.Read("metadata/InformationRegisters/РегистрСведений.ЗдКурсы.xml");
+        var dimensionUuid = MemberUuid(xml, "Dimension");
+        var attributeUuid = MemberUuid(xml, "Attribute");
+
+        Assert.NotEqual("", dimensionUuid);
+        Assert.NotEqual("", attributeUuid);
+        Assert.NotEqual(dimensionUuid, attributeUuid);
+    }
+
+    // ───────────── значения перечисления (состав перечисления) ─────────────
+
+    /// <summary>
+    /// Значение перечисления дописывается в готовое перечисление тем же
+    /// элементом, что и при создании объекта: <c>add enum --value</c> и
+    /// <c>add enum-value</c> дают один и тот же XML (и тот же uuid значения).
+    /// </summary>
+    [Fact]
+    public void AddEnumValue_Appends_Value_And_Is_Read_By_Loader()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        MetadataScaffolder.Add(p.ManifestPath, Enum, "Зд_ВидыОбработки", enumValues: ["Чтение"]);
+
+        var result = MetadataScaffolder.AddEnumValue(
+            p.ManifestPath, Enum, "Зд_ВидыОбработки", "Запись");
+
+        Assert.True(result.Changed);
+        Assert.Equal("EnumValue.Запись", result.Element);
+        var entity = Assert.Single(MetadataLoader.ReadContribution(Path.Combine(p.Root, "metadata")));
+        Assert.Equal(new[] { "Чтение", "Запись" }, entity.EnumValues);
+
+        // uuid значения — тот же, что дал бы `add enum --value Запись`:
+        // MetadataUuid.Child(uuid перечисления, имя значения).
+        var xml = p.Read("metadata/Enums/Перечисление.Зд_ВидыОбработки.xml");
+        Assert.Contains("<Name>Запись</Name>", xml);
+        var valueUuid = MetadataUuid.Child(MemberUuid(xml, "Enum")!, "Запись");
+        Assert.Contains($"<EnumValue uuid=\"{valueUuid}\"", xml);
+    }
+
+    [Fact]
+    public void AddEnumValue_Twice_Is_Not_Error_And_Does_Not_Duplicate()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        MetadataScaffolder.Add(p.ManifestPath, Enum, "Зд_ВидыОбработки", enumValues: ["Чтение"]);
+
+        var result = MetadataScaffolder.AddEnumValue(
+            p.ManifestPath, Enum, "Зд_ВидыОбработки", "Чтение");
+
+        Assert.False(result.Changed);
+        var entity = Assert.Single(MetadataLoader.ReadContribution(Path.Combine(p.Root, "metadata")));
+        Assert.Equal(new[] { "Чтение" }, entity.EnumValues);
+    }
+
+    [Fact]
+    public void RemoveEnumValue_Deletes_Only_That_Value()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        MetadataScaffolder.Add(p.ManifestPath, Enum, "Зд_ВидыОбработки",
+            enumValues: ["Чтение", "Запись"]);
+
+        var result = MetadataScaffolder.RemoveEnumValue(p.ManifestPath, Enum, "Зд_ВидыОбработки", "Чтение");
+
+        Assert.Equal(MetadataEditOperation.Removed, result.Operation);
+        Assert.Equal("EnumValue.Чтение", result.Element);
+        var entity = Assert.Single(MetadataLoader.ReadContribution(Path.Combine(p.Root, "metadata")));
+        Assert.Equal(new[] { "Запись" }, entity.EnumValues);
+    }
+
+    [Fact]
+    public void AddEnumValue_For_Catalog_Throws_With_Composition()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        MetadataScaffolder.Add(p.ManifestPath, Catalog, "ЗдНастройки");
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            MetadataScaffolder.AddEnumValue(p.ManifestPath, Catalog, "ЗдНастройки", "Чтение"));
+
+        Assert.Contains("не бывает значений перечисления", error.Message);
+        Assert.Contains("Его состав: реквизиты, табличные части", error.Message);
+    }
+
+    /// <summary>
+    /// У значения перечисления нет типа: <c>set-type</c> по нему — ошибка с
+    /// объяснением, а не молчаливая запись пустого <c>Properties/Type</c>.
+    /// </summary>
+    [Fact]
+    public void SetMemberType_Of_EnumValue_Throws_No_Type()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        MetadataScaffolder.Add(p.ManifestPath, Enum, "Зд_ВидыОбработки", enumValues: ["Чтение"]);
+
+        var error = Assert.Throws<InvalidOperationException>(() => MetadataScaffolder.SetMemberType(
+            p.ManifestPath, Enum, "Зд_ВидыОбработки", MetadataMemberKind.EnumValue, "Чтение", "Строка(10)"));
+
+        Assert.Contains("нет типа", error.Message);
+        Assert.Contains("Тип есть у: реквизиты", error.Message);
+    }
+
+    [Fact]
+    public void RemoveEnumValue_Of_Missing_Lists_Available()
+    {
+        using var p = new TempProject();
+        p.Manifest("""{ "version": 3, "name": "zod-1c", "modules": [] }""");
+        MetadataScaffolder.Add(p.ManifestPath, Enum, "Зд_ВидыОбработки", enumValues: ["Чтение"]);
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            MetadataScaffolder.RemoveEnumValue(p.ManifestPath, Enum, "Зд_ВидыОбработки", "Запись"));
+
+        Assert.Contains("нет значения перечисления 'Запись'", error.Message);
+        Assert.Contains("Есть: Чтение", error.Message);
+    }
+
     /// <summary><c>uuid</c> реквизита из XML вклада — для проверки, что смена типа его не меняет.</summary>
-    private static string? AttributeUuid(string xml)
-        => System.Text.RegularExpressions.Regex.Match(xml, "<Attribute uuid=\"([^\"]+)\"")
+    private static string? AttributeUuid(string xml) => MemberUuid(xml, "Attribute");
+
+    /// <summary><c>uuid</c> члена состава с указанным тегом (<c>Attribute</c>, <c>Dimension</c>, …).</summary>
+    private static string MemberUuid(string xml, string tag)
+        => System.Text.RegularExpressions.Regex.Match(xml, $"<{tag} uuid=\"([^\"]+)\"")
             .Groups[1].Value;
 }

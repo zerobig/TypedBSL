@@ -365,6 +365,190 @@ public class MetadataCommandTests
         Assert.Contains("Значения: Чтение, Запись", stdout);
     }
 
+    // ───────────── состав перечисления: значения ─────────────
+
+    /// <summary>
+    /// Значение перечисления у существующего перечисления — та же подкоманда
+    /// состава, что <c>add dimension</c> у регистра: имя аргументом, типа нет.
+    /// </summary>
+    [Fact]
+    public void Add_Enum_Value_To_Existing_Enum_Prints_Element()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+        env.Run("add", "enum", "Зд_ВидыОбработки", "--value", "Чтение");
+
+        var (code, stdout, stderr) = env.Run(
+            "add", "enum-value", "enum.Зд_ВидыОбработки", "Запись");
+
+        Assert.Equal(MetadataCommand.ExitOk, code);
+        Assert.Equal("", stderr);
+        Assert.Contains(
+            "Добавлено: EnumValue.Запись у Enum.Зд_ВидыОбработки → " +
+            "metadata/Enums/Перечисление.Зд_ВидыОбработки.xml", stdout);
+    }
+
+    [Fact]
+    public void Remove_Enum_Value_From_Enum_Prints_Element()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+        env.Run("add", "enum", "Зд_ВидыОбработки", "--value", "Чтение", "--value", "Запись");
+
+        var (code, stdout, stderr) = env.Run(
+            "remove", "enum-value", "enum.Зд_ВидыОбработки", "Чтение");
+
+        Assert.Equal(MetadataCommand.ExitOk, code);
+        Assert.Equal("", stderr);
+        Assert.Contains("Удалено: EnumValue.Чтение у Enum.Зд_ВидыОбработки", stdout);
+    }
+
+    /// <summary>У значения перечисления нет типа — <c>--type</c> не принимается.</summary>
+    [Fact]
+    public void Add_Enum_Value_With_Type_Is_Usage_Error()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+        env.Run("add", "enum", "Зд_ВидыОбработки", "--value", "Чтение");
+
+        var (code, _, stderr) = env.Run(
+            "add", "enum-value", "enum.Зд_ВидыОбработки", "Запись", "--type", "Строка(10)");
+
+        Assert.Equal(MetadataCommand.ExitUsage, code);
+        Assert.Contains("у значения перечисления нет типа", stderr);
+    }
+
+    /// <summary>
+    /// Значения перечисления у справочника — ошибка выполнения (код 1): аргументы
+    /// верны, отказал состав вида.
+    /// </summary>
+    [Fact]
+    public void Add_Enum_Value_For_Catalog_Is_Runtime_Error()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+        env.Run("add", "catalog", "ЗдНастройки");
+
+        var (code, _, stderr) = env.Run(
+            "add", "enum-value", "catalog.ЗдНастройки", "Чтение");
+
+        Assert.Equal(MetadataCommand.ExitError, code);
+        Assert.Contains("не бывает значений перечисления", stderr);
+        Assert.Contains("Его состав: реквизиты, табличные части", stderr);
+    }
+
+    // ───────────── состав регистра: измерения и ресурсы ─────────────
+
+    /// <summary>
+    /// Регистр создаётся сразу с составом: измерения — ключ записи, ресурсы — то,
+    /// что регистр накапливает. Флаги повторяемые, как <c>--attr</c>.
+    /// </summary>
+    [Fact]
+    public void Add_Register_With_Dimensions_And_Resources_Prints_Them()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+
+        var (code, stdout, stderr) = env.Run(
+            "add", "information-register", "ЗдКурсы",
+            "--dimension", "Валюта: Строка(3)", "--dimension", "Организация: Строка(100)",
+            "--resource", "Курс: Число(15,4)");
+
+        Assert.Equal(MetadataCommand.ExitOk, code);
+        Assert.Equal("", stderr);
+        Assert.Contains(
+            "Создан InformationRegister.ЗдКурсы → metadata/InformationRegisters/РегистрСведений.ЗдКурсы.xml",
+            stdout);
+        Assert.Contains("Измерения: Валюта: Строка(3), Организация: Строка(100)", stdout);
+        Assert.Contains("Ресурсы: Курс: Число(15,4)", stdout);
+    }
+
+    [Fact]
+    public void Add_Dimension_To_Existing_Register_Prints_Element()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+        env.Run("add", "information-register", "ЗдКурсы", "--resource", "Курс: Число(15,2)");
+
+        var (code, stdout, stderr) = env.Run(
+            "add", "dimension", "information-register.ЗдКурсы", "Валюта", "--type", "Строка(3)");
+
+        Assert.Equal(MetadataCommand.ExitOk, code);
+        Assert.Equal("", stderr);
+        Assert.Contains(
+            "Добавлено: Dimension.Валюта у InformationRegister.ЗдКурсы → " +
+            "metadata/InformationRegisters/РегистрСведений.ЗдКурсы.xml", stdout);
+    }
+
+    [Fact]
+    public void Add_Resource_To_Existing_Register_Prints_Element()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+        env.Run("add", "information-register", "ЗдКурсы", "--dimension", "Валюта: Строка(3)");
+
+        var (code, stdout, stderr) = env.Run(
+            "add", "resource", "information-register.ЗдКурсы", "Курс", "--type", "Число(15,4)");
+
+        Assert.Equal(MetadataCommand.ExitOk, code);
+        Assert.Equal("", stderr);
+        Assert.Contains("Добавлено: Resource.Курс у InformationRegister.ЗдКурсы", stdout);
+    }
+
+    [Fact]
+    public void Add_Dimension_Without_Type_Is_Usage_Error()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+        env.Run("add", "information-register", "ЗдКурсы");
+
+        var (code, _, stderr) = env.Run(
+            "add", "dimension", "information-register.ЗдКурсы", "Валюта");
+
+        Assert.Equal(MetadataCommand.ExitUsage, code);
+        Assert.Contains("укажите тип измерения", stderr);
+    }
+
+    /// <summary>
+    /// Флаг <c>--dimension</c> у вида без измерений — ошибка аргументов (код 2),
+    /// файл не создаётся: спрашивать нечего.
+    /// </summary>
+    [Fact]
+    public void Add_Dimension_Flag_For_Catalog_Is_Usage_Error()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+
+        var (code, _, stderr) = env.Run(
+            "add", "catalog", "ЗдНастройки", "--dimension", "Валюта: Строка(3)");
+
+        Assert.Equal(MetadataCommand.ExitUsage, code);
+        Assert.Contains("у вида Справочник нет измерений", stderr);
+        Assert.Contains("--dimension не применяется", stderr);
+        Assert.Empty(Directory.GetFiles(env.Project, "*.xml", SearchOption.AllDirectories));
+    }
+
+    /// <summary>
+    /// Подкоманда <c>add dimension</c> у справочника — ошибка выполнения (код 1):
+    /// аргументы верны, отказал состав вида.
+    /// </summary>
+    [Fact]
+    public void Add_Dimension_Subcommand_For_Catalog_Is_Runtime_Error()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+        env.Run("add", "catalog", "ЗдНастройки");
+
+        var (code, _, stderr) = env.Run(
+            "add", "dimension", "catalog.ЗдНастройки", "Валюта", "--type", "Строка(3)");
+
+        Assert.Equal(MetadataCommand.ExitError, code);
+        Assert.Contains("не бывает измерений", stderr);
+        Assert.Contains("Его состав: реквизиты, табличные части", stderr);
+    }
+
+    // ───────────── ошибки аргументов (код 2) ─────────────
+
     // ───────────── ошибки аргументов (код 2) ─────────────
 
     [Fact]
@@ -597,6 +781,124 @@ public class MetadataCommandTests
         Assert.Contains("Есть: Повторов", stderr);
     }
 
+    // ───────────── set-type измерения и ресурса ─────────────
+
+    /// <summary>
+    /// У регистра одно имя может быть и измерением, и ресурсом, и реквизитом —
+    /// что менять, говорит тег в пути: <c>dimension.X</c> / <c>resource.X</c>.
+    /// </summary>
+    [Fact]
+    public void SetType_Of_Dimension_And_Resource_By_Tag()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+        env.Run("add", "information-register", "ЗдКурсы",
+            "--dimension", "Валюта: Строка(3)", "--resource", "Курс: Число(15,2)",
+            "--attr", "Курс: Строка(50)");
+
+        var (dimensionCode, dimensionOut, dimensionErr) = env.Run(
+            "set-type", "information-register.ЗдКурсы", "dimension.Валюта", "--type", "Строка(10)");
+        var (resourceCode, resourceOut, _) = env.Run(
+            "set-type", "information-register.ЗдКурсы", "resource.Курс", "--type", "Число(15,4)");
+        var (attributeCode, attributeOut, _) = env.Run(
+            "set-type", "information-register.ЗдКурсы", "Курс", "--type", "Строка(100)");
+
+        Assert.Equal(MetadataCommand.ExitOk, dimensionCode);
+        Assert.Equal("", dimensionErr);
+        Assert.Contains("Тип изменён: Dimension.Валюта у InformationRegister.ЗдКурсы", dimensionOut);
+        Assert.Equal(MetadataCommand.ExitOk, resourceCode);
+        Assert.Contains("Тип изменён: Resource.Курс у InformationRegister.ЗдКурсы", resourceOut);
+        // Без тега — реквизит: ресурс с тем же именем не тронут.
+        Assert.Equal(MetadataCommand.ExitOk, attributeCode);
+        Assert.Contains("Тип изменён: Attribute.Курс у InformationRegister.ЗдКурсы", attributeOut);
+    }
+
+    [Fact]
+    public void SetType_Of_Missing_Dimension_Is_Runtime_Error()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+        env.Run("add", "information-register", "ЗдКурсы", "--dimension", "Валюта: Строка(3)");
+
+        var (code, _, stderr) = env.Run(
+            "set-type", "information-register.ЗдКурсы", "dimension.Валют", "--type", "Строка(10)");
+
+        Assert.Equal(MetadataCommand.ExitError, code);
+        Assert.Contains("нет измерения 'Валют'", stderr);
+        Assert.Contains("Есть: Валюта", stderr);
+    }
+
+    [Fact]
+    public void SetType_Of_Dimension_For_Catalog_Is_Runtime_Error()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+        env.Run("add", "catalog", "ЗдНастройки");
+
+        var (code, _, stderr) = env.Run(
+            "set-type", "catalog.ЗдНастройки", "dimension.Валюта", "--type", "Строка(10)");
+
+        Assert.Equal(MetadataCommand.ExitError, code);
+        Assert.Contains("не бывает измерений", stderr);
+    }
+
+    // ───────────── remove dimension|resource ─────────────
+
+    [Fact]
+    public void Remove_Dimension_And_Resource_From_Register()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+        env.Run("add", "information-register", "ЗдКурсы",
+            "--dimension", "Валюта: Строка(3)", "--resource", "Курс: Число(15,2)");
+
+        var (dimensionCode, dimensionOut, _) = env.Run(
+            "remove", "dimension", "information-register.ЗдКурсы", "Валюта");
+        var (resourceCode, resourceOut, _) = env.Run(
+            "remove", "resource", "information-register.ЗдКурсы", "Курс");
+
+        Assert.Equal(MetadataCommand.ExitOk, dimensionCode);
+        Assert.Contains("Удалено: Dimension.Валюта у InformationRegister.ЗдКурсы", dimensionOut);
+        Assert.Equal(MetadataCommand.ExitOk, resourceCode);
+        Assert.Contains("Удалено: Resource.Курс у InformationRegister.ЗдКурсы", resourceOut);
+
+        var (listCode, listOut, _) = env.Run("list");
+        Assert.Equal(MetadataCommand.ExitOk, listCode);
+        Assert.DoesNotContain("Измерения:", listOut);
+        Assert.DoesNotContain("Ресурсы:", listOut);
+    }
+
+    [Fact]
+    public void Remove_Dimension_Without_Name_Is_Usage_Error()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+        env.Run("add", "information-register", "ЗдКурсы");
+
+        var (code, _, stderr) = env.Run(
+            "remove", "dimension", "information-register.ЗдКурсы");
+
+        Assert.Equal(MetadataCommand.ExitUsage, code);
+        Assert.Contains("у remove dimension один аргумент после вида", stderr);
+    }
+
+    [Fact]
+    public void Remove_Resource_Of_Missing_Is_Runtime_Error()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+        env.Run("add", "information-register", "ЗдКурсы");
+
+        var (code, _, stderr) = env.Run(
+            "remove", "resource", "information-register.ЗдКурсы", "Курс");
+
+        Assert.Equal(MetadataCommand.ExitError, code);
+        Assert.Contains("нет ресурса 'Курс'", stderr);
+        Assert.Contains("Состав пуст", stderr);
+    }
+
+    // ───────────── remove attribute|tabular-section|ts-attribute ─────────────
+
     // ───────────── remove attribute|tabular-section|ts-attribute ─────────────
 
     [Fact]
@@ -650,5 +952,83 @@ public class MetadataCommandTests
 
         Assert.Equal(MetadataCommand.ExitUsage, code);
         Assert.Contains("у remove нет флагов", stderr);
+    }
+
+    // ───────────── HTTP-сервис: шаблоны URL и их методы ─────────────
+
+    [Fact]
+    public void Add_Url_Template_And_Method_To_Http_Service()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+        env.Run("add", "http-service", "ЗдAPI");
+
+        var (code, stdout, stderr) = env.Run(
+            "add", "url-template", "http-service.ЗдAPI", "Пакет", "--template", "/package/{name}");
+        Assert.Equal(MetadataCommand.ExitOk, code);
+        Assert.Equal("", stderr);
+        Assert.Contains("Добавлено: URLTemplate.Пакет у HTTPService.ЗдAPI", stdout);
+
+        var (methodCode, methodOut, methodErr) = env.Run(
+            "add", "url-method", "http-service.ЗдAPI", "Пакет", "Получить",
+            "--http-method", "get", "--handler", "получитьПакет");
+        Assert.Equal(MetadataCommand.ExitOk, methodCode);
+        Assert.Equal("", methodErr);
+        Assert.Contains("url-template.Пакет.Method.Получить", methodOut);
+
+        // `metadata list` показывает состав сервиса — иначе добавленное не видно.
+        var (listCode, listOut, _) = env.Run("list");
+        Assert.Equal(MetadataCommand.ExitOk, listCode);
+        Assert.Contains("Шаблон URL Пакет: /package/{name}", listOut);
+        Assert.Contains("Метод Получить: GET → получитьПакет", listOut);
+    }
+
+    [Fact]
+    public void Add_Url_Template_Without_Template_Is_Usage_Error()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+        env.Run("add", "http-service", "ЗдAPI");
+
+        var (code, _, stderr) = env.Run("add", "url-template", "http-service.ЗдAPI", "Пакет");
+
+        Assert.Equal(MetadataCommand.ExitUsage, code);
+        Assert.Contains("--template", stderr);
+    }
+
+    [Fact]
+    public void Add_Url_Method_Without_Http_Method_Is_Usage_Error()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+        env.Run("add", "http-service", "ЗдAPI");
+        env.Run("add", "url-template", "http-service.ЗдAPI", "Пакет", "--template", "/package/{name}");
+
+        var (code, _, stderr) = env.Run(
+            "add", "url-method", "http-service.ЗдAPI", "Пакет", "Получить", "--handler", "получитьПакет");
+
+        Assert.Equal(MetadataCommand.ExitUsage, code);
+        Assert.Contains("--http-method", stderr);
+    }
+
+    [Fact]
+    public void Remove_Url_Method_And_Template()
+    {
+        using var env = new Env();
+        env.Manifest(ManifestV3);
+        env.Run("add", "http-service", "ЗдAPI");
+        env.Run("add", "url-template", "http-service.ЗдAPI", "Пакет", "--template", "/package/{name}");
+        env.Run(
+            "add", "url-method", "http-service.ЗдAPI", "Пакет", "Получить",
+            "--http-method", "GET", "--handler", "получитьПакет");
+
+        var (methodCode, methodOut, _) = env.Run(
+            "remove", "url-method", "http-service.ЗдAPI", "Пакет", "Получить");
+        Assert.Equal(MetadataCommand.ExitOk, methodCode);
+        Assert.Contains("Удалено: url-template.Пакет.Method.Получить", methodOut);
+
+        var (code, stdout, _) = env.Run("remove", "url-template", "http-service.ЗдAPI", "Пакет");
+        Assert.Equal(MetadataCommand.ExitOk, code);
+        Assert.Contains("Удалено: URLTemplate.Пакет", stdout);
     }
 }

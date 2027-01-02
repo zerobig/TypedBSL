@@ -159,8 +159,18 @@ public sealed class ProjectMetadataDto
     /// <summary>XML-тег вида (<c>Catalog</c>).</summary>
     public string Kind { get; set; } = "";
 
-    /// <summary>Русское имя вида (<c>Справочник</c>) — то, что видно в дереве.</summary>
+    /// <summary>
+    /// Русское имя вида в именительном падеже — то, что видно у объекта в дереве:
+    /// <c>Справочник</c>, <c>Регистр сведений</c> (<see cref="Semantics.Metadata.MetadataKind.Title"/>).
+    /// </summary>
     public string Title { get; set; } = "";
+
+    /// <summary>
+    /// Ветка дерева метаданных — вид во множественном числе с пробелами, как в
+    /// Конфигураторе (<c>Регистры сведений</c>): панель «Проект» группирует
+    /// объекты вклада по виду. У вида не из таблицы — XML-тег (<see cref="Kind"/>).
+    /// </summary>
+    public string Group { get; set; } = "";
 
     public string Name { get; set; } = "";
 
@@ -199,6 +209,35 @@ public sealed class ProjectMetadataDto
     /// или смены типа можно только из готового списка.
     /// </summary>
     public List<ProjectTabularSectionDto> TabularSections { get; set; } = new();
+
+    /// <summary>
+    /// Шаблоны URL HTTP-сервиса с их методами: дерево показывает их веткой
+    /// «Шаблоны URL», мастер правки — при удалении шаблона или его метода.
+    /// </summary>
+    public List<ProjectUrlTemplateDto> UrlTemplates { get; set; } = new();
+}
+
+/// <summary>Шаблон URL HTTP-сервиса (узел состава в списке проектов).</summary>
+public sealed class ProjectUrlTemplateDto
+{
+    public string Name { get; set; } = "";
+
+    /// <summary>Шаблон адреса: <c>/package/{name}</c>.</summary>
+    public string Template { get; set; } = "";
+
+    public List<ProjectUrlMethodDto> Methods { get; set; } = new();
+}
+
+/// <summary>Метод шаблона URL: HTTP-метод и обработчик — имя метода модуля сервиса.</summary>
+public sealed class ProjectUrlMethodDto
+{
+    public string Name { get; set; } = "";
+
+    /// <summary><c>GET</c>, <c>POST</c>, …</summary>
+    public string HttpMethod { get; set; } = "";
+
+    /// <summary>Имя метода модуля HTTP-сервиса.</summary>
+    public string Handler { get; set; } = "";
 }
 
 /// <summary>Табличная часть объекта вклада (узел состава в списке проектов).</summary>
@@ -327,12 +366,18 @@ public sealed class ProjectsListHandler : IJsonRpcRequestHandler<ProjectsListPar
             project.MetadataContribution = view.DeclaredPath;
             if (view.Directory is null || !view.Exists) return;
 
-            foreach (var entity in view.Entities.OrderBy(e => e.Kind).ThenBy(e => e.Name))
+            // Порядок — как в дереве Конфигуратора (таблица видов: константы,
+            // справочники, документы, … регистры, HTTP-сервисы), внутри вида — по
+            // имени: панель «Проект» группирует объекты в этом же порядке.
+            foreach (var entity in view.Entities
+                .OrderBy(e => MetadataKind.OrderOf(e.Kind))
+                .ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase))
             {
                 project.Metadata.Add(new ProjectMetadataDto
                 {
                     Kind = entity.Kind,
-                    Title = MetadataKind.ByKind(entity.Kind)?.Prefix ?? entity.Kind,
+                    Title = MetadataKind.ByKind(entity.Kind)?.Title ?? entity.Kind,
+                    Group = MetadataKind.ByKind(entity.Kind)?.Plural ?? entity.Kind,
                     Name = entity.Name,
                     Uuid = entity.Uuid,
                     // Файл объекта — абсолютный: узел дерева открывает его в
@@ -350,6 +395,17 @@ public sealed class ProjectsListHandler : IJsonRpcRequestHandler<ProjectsListPar
                     {
                         Name = ts.Name,
                         Columns = ts.Columns.Select(c => $"{c.Name}: {c.Type}").ToList(),
+                    }).ToList(),
+                    UrlTemplates = entity.UrlTemplatesOrEmpty.Select(ut => new ProjectUrlTemplateDto
+                    {
+                        Name = ut.Name,
+                        Template = ut.Template,
+                        Methods = ut.Methods.Select(m => new ProjectUrlMethodDto
+                        {
+                            Name = m.Name,
+                            HttpMethod = m.HttpMethod,
+                            Handler = m.Handler,
+                        }).ToList(),
                     }).ToList(),
                 });
             }

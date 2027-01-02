@@ -211,6 +211,12 @@ public static class DiagnosticCodes
     /// они не читаются — код модулей берётся из модулей проекта (пакета).</summary>
     public const string MetadataContributionCode = "metadata-contribution-code";
 
+    /// <summary>Тип реквизита (XML метаданных) ссылается на объект, которого нет
+    /// в конфигурации: <c>cfg:CatalogRef.Номенклатура</c>, когда справочник
+    /// переименован или удалён (PKG-7h). Ссылки в выгрузке Designer — по имени,
+    /// поэтому переименование объекта делает их битыми.</summary>
+    public const string MetadataReferenceNotFound = "metadata-reference-not-found";
+
     /// <summary>Два модуля пишут в один и тот же выходной файл.</summary>
     public const string OutputFileConflict = "output-file-conflict";
 
@@ -297,6 +303,7 @@ public static class DiagnosticCodes
         MetadataContributionEmpty,
         MetadataContributionConflict,
         MetadataContributionCode,
+        MetadataReferenceNotFound,
         OutputFileConflict,
         DependencyInvalid,
         DependencyNotLocked,

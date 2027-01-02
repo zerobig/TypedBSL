@@ -10,6 +10,22 @@ public sealed record MetadataTabularSection(
     string Name,
     IReadOnlyList<MetadataAttribute> Columns);
 
+/// <summary>
+/// Метод шаблона URL HTTP-сервиса (<c>URLTemplate/ChildObjects/Method</c>):
+/// имя, HTTP-метод (<c>GET</c>, <c>POST</c>, …) и обработчик — имя метода
+/// модуля сервиса, который платформа вызывает по URL.
+/// </summary>
+public sealed record MetadataUrlMethod(string Name, string HttpMethod, string Handler);
+
+/// <summary>
+/// Шаблон URL HTTP-сервиса (<c>ChildObjects/URLTemplate</c>): имя, шаблон
+/// (<c>Properties/Template</c>, например <c>/package/{name}</c>) и его методы.
+/// </summary>
+public sealed record MetadataUrlTemplate(
+    string Name,
+    string Template,
+    IReadOnlyList<MetadataUrlMethod> Methods);
+
 /// <param name="Uuid">
 /// <c>uuid</c> объекта из файла выгрузки Designer (PKG-7b). Нужен, чтобы при
 /// слиянии вкладов отличать «тот же объект» от «чужое имя»: потребитель уже мог
@@ -29,6 +45,10 @@ public sealed record MetadataTabularSection(
 /// <c>Properties/Type</c>. <c>null</c> — вид не объект-значение либо тип в XML
 /// не указан («Любое»).
 /// </param>
+/// <param name="UrlTemplates">
+/// Шаблоны URL HTTP-сервиса (<c>ChildObjects/URLTemplate</c>) с их методами.
+/// <c>null</c> — вид не HTTP-сервис либо шаблонов нет.
+/// </param>
 public sealed record MetadataEntity(
     string Kind,
     string Name,
@@ -39,7 +59,8 @@ public sealed record MetadataEntity(
     IReadOnlyList<MetadataAttribute>? Resources = null,
     string? Uuid = null,
     string? File = null,
-    Type? ValueType = null)
+    Type? ValueType = null,
+    IReadOnlyList<MetadataUrlTemplate>? UrlTemplates = null)
 {
     public IReadOnlyList<MetadataTabularSection> TabularSectionsOrEmpty
         => TabularSections ?? Array.Empty<MetadataTabularSection>();
@@ -49,6 +70,9 @@ public sealed record MetadataEntity(
 
     public IReadOnlyList<MetadataAttribute> ResourcesOrEmpty
         => Resources ?? Array.Empty<MetadataAttribute>();
+
+    public IReadOnlyList<MetadataUrlTemplate> UrlTemplatesOrEmpty
+        => UrlTemplates ?? Array.Empty<MetadataUrlTemplate>();
 }
 
 /// <summary>

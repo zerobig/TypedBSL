@@ -310,6 +310,8 @@ internal sealed class ContextValidator
         ModuleKind.ObjectModule => "модуле объекта "
             + (_objectKind ?? MetadataKind.ByKind("DataProcessor")!).Genitive,
         ModuleKind.ManagerModule => "модуле менеджера " + (_objectKind?.Genitive ?? "1С"),
+        // Модуль HTTP-сервиса: вид у него один — «модуле HTTP-сервиса».
+        ModuleKind.HttpServiceModule => "модуле HTTP-сервиса",
         _ => CommonModuleKindName(kind),
     };
 

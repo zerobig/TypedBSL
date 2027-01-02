@@ -26,6 +26,12 @@ namespace TypedBsl.Compiler.Compilation;
 /// (<c>Catalogs/&lt;Имя&gt;/Ext/ManagerModule.bsl</c>): те же правила контекста,
 /// но неявной переменной <c>ЭтотОбъект</c> нет (в 1С модуль менеджера её не
 /// объявляет — у типа <c>&lt;Вид&gt;Менеджер.&lt;Имя&gt;</c> такого свойства нет).
+///
+/// <see cref="HttpServiceModule"/> — модуль HTTP-сервиса 1С
+/// (<c>HTTPServices/&lt;Имя&gt;/Ext/Module.bsl</c>): директивы не эмитятся,
+/// разрешён только серверный контекст, неявного <c>ЭтотОбъект</c> нет (в 1С
+/// модуль HTTP-сервиса его не объявляет — платформа вызывает экспортные
+/// функции-обработчики по URL, см. <c>Handler</c> методов шаблона URL).
 /// </summary>
 public enum ModuleKind
 {
@@ -54,13 +60,23 @@ public enum ModuleKind
     /// <c>&lt;Вид&gt;Объект.&lt;Имя&gt;</c>).
     /// </summary>
     ManagerModule,
+
+    /// <summary>
+    /// Модуль HTTP-сервиса 1С (<c>HTTPServices/&lt;Имя&gt;/Ext/Module.bsl</c>).
+    /// Директивы не эмитятся, разрешён только Server; неявного <c>ЭтотОбъект</c>
+    /// нет — платформа вызывает экспортные функции-обработчики по URL. Типов
+    /// языка вид не даёт (коллекции <c>HTTPСервисы</c> в BSL нет), поэтому
+    /// модуль нужен ради выгрузки в раскладку конфигурации и подсказок, а не
+    /// ради новых типов.
+    /// </summary>
+    HttpServiceModule,
 }
 
 public static class ModuleKindExtensions
 {
     /// <summary>Принимаемые значения kind (CLI / manifest / control comment).</summary>
     public const string ValidKindNames =
-        "server|client|server-common|client-common|object-module|manager-module|form";
+        "server|client|server-common|client-common|object-module|manager-module|http-service-module|form";
 
     /// <summary>
     /// Парсит значение kind из CLI-флага, манифеста или control comment.
@@ -77,6 +93,7 @@ public static class ModuleKindExtensions
             "client-common" => ModuleKind.ClientCommon,
             "object-module" => ModuleKind.ObjectModule,
             "manager-module" => ModuleKind.ManagerModule,
+            "http-service-module" => ModuleKind.HttpServiceModule,
             _ => (ModuleKind)(-1),
         };
         return kind is not (ModuleKind)(-1);
@@ -93,16 +110,19 @@ public static class ModuleKindExtensions
         ModuleKind.ClientCommon => "client-common",
         ModuleKind.ObjectModule => "object-module",
         ModuleKind.ManagerModule => "manager-module",
+        ModuleKind.HttpServiceModule => "http-service-module",
         _ => "server",
     };
 
     /// <summary>
-    /// Модуль объекта метаданных 1С (<c>object-module</c>, <c>manager-module</c>):
-    /// вид объекта и его имя берутся из <c>config-path</c> манифеста, а сам модуль
-    /// ложится в раскладку выгрузки конфигурации.
+    /// Модуль объекта метаданных 1С (<c>object-module</c>, <c>manager-module</c>,
+    /// <c>http-service-module</c>): вид объекта и его имя берутся из
+    /// <c>config-path</c> манифеста, а сам модуль ложится в раскладку выгрузки
+    /// конфигурации.
     /// </summary>
     public static bool IsMetadataObjectModule(this ModuleKind kind)
-        => kind is ModuleKind.ObjectModule or ModuleKind.ManagerModule;
+        => kind is ModuleKind.ObjectModule or ModuleKind.ManagerModule
+            or ModuleKind.HttpServiceModule;
 
     public static MethodContext DefaultContext(this ModuleKind kind) => kind switch
     {
@@ -116,6 +136,7 @@ public static class ModuleKindExtensions
         ModuleKind.ServerCommon or ModuleKind.ClientCommon => false,
         ModuleKind.ObjectModule => false,
         ModuleKind.ManagerModule => false,
+        ModuleKind.HttpServiceModule => false,
         _ => true,
     };
 
@@ -130,6 +151,7 @@ public static class ModuleKindExtensions
         ModuleKind.ClientCommon => ctx == MethodContext.Client,
         ModuleKind.ObjectModule => ctx == MethodContext.Server,
         ModuleKind.ManagerModule => ctx == MethodContext.Server,
+        ModuleKind.HttpServiceModule => ctx == MethodContext.Server,
         _ => true,
     };
 }

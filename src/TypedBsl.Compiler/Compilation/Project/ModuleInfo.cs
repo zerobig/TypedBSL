@@ -68,6 +68,10 @@ public sealed record ModuleInfo(
         ModuleKind.ObjectModule => ObjectKindOf(configPath) ?? ObjectKindOf(target)
             ?? MetadataKind.ByKind("DataProcessor"),
         ModuleKind.ManagerModule => ObjectKindOf(configPath) ?? ObjectKindOf(target),
+        // Модуль HTTP-сервиса есть только у одного вида — путь вида нужен лишь
+        // ради имени объекта (<c>HTTPService.ЗдAPI</c> → <c>ЗдAPI</c>, папка
+        // <c>HTTPServices</c>).
+        ModuleKind.HttpServiceModule => MetadataKind.ByKind("HTTPService"),
         _ => null,
     };
 

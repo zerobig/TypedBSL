@@ -38,6 +38,12 @@ var server = await LanguageServer.From(options =>
             services.AddSingleton<DiagnosticsHandler>();
             services.AddSingleton<ProjectNavigation>();
             services.AddSingleton<WorkspaceState>();
+            // Память имён объектов метаданных по uuid (PKG-7h): по ней видно,
+            // что объект переименован, а не удалён и создан заново.
+            services.AddSingleton<MetadataRenames>();
+            // Ссылки на объекты метаданных в XML: диагностика «объекта нет» и
+            // данные для быстрой правки «Обновить ссылки».
+            services.AddSingleton<MetadataReferenceDiagnostics>();
             services.AddSingleton<TypedBslSettings>();
         })
         // Настройки из initializationOptions (клиент присылает их в initialize).
@@ -85,6 +91,11 @@ var server = await LanguageServer.From(options =>
         // (список видов и создание объекта тем же MetadataScaffolder, что у CLI).
         .WithHandler<MetadataKindsHandler>()
         .WithHandler<MetadataAddHandler>()
+        // Диалог выбора типа реквизита в мастере: список типов (примитивы из
+        // MetadataTypeText.Primitives + ссылки из индекса метаданных проекта) и
+        // проверка набранного руками типа тем же разбором, что у CLI.
+        .WithHandler<MetadataTypesHandler>()
+        .WithHandler<MetadataTypeCheckHandler>()
         // Правка существующего объекта вклада: реквизит, ТЧ, реквизит ТЧ, удаление
         // (тот же MetadataScaffolder, что у `typedbsl metadata add attribute|…`, `remove`).
         .WithHandler<MetadataEditHandler>()

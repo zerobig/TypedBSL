@@ -18,6 +18,8 @@ public sealed record MetadataAttributeRequest(string Name, string? TypeText = nu
 /// Тип значения объекта-значения (<c>Constant</c>, <c>SessionParameter</c>);
 /// <c>null</c> — вид не объект-значение либо объект уже был.
 /// </param>
+/// <param name="Dimensions">Имена измерений регистра (пусто — у вида их не бывает).</param>
+/// <param name="Resources">Имена ресурсов регистра.</param>
 public sealed record MetadataAddResult(
     string Kind,
     string Name,
@@ -28,7 +30,9 @@ public sealed record MetadataAddResult(
     bool ManifestChanged,
     IReadOnlyList<string> Attributes,
     IReadOnlyList<string> EnumValues,
-    string? ValueType = null);
+    string? ValueType = null,
+    IReadOnlyList<string>? Dimensions = null,
+    IReadOnlyList<string>? Resources = null);
 
 /// <summary>Состав вклада метаданных проекта (результат <see cref="MetadataScaffolder.List"/>).</summary>
 /// <param name="DeclaredPath">Путь вклада из манифеста (<c>provides.metadata</c>); <c>null</c> — вклад не объявлен.</param>
@@ -70,6 +74,12 @@ public static partial class MetadataScaffolder
     /// в синтаксисе TypedBSL (<c>Строка(200)</c>). У них тип обязателен: без него
     /// платформа не загрузит объект. Для остальных видов — ошибка (это не реквизит).
     /// </param>
+    /// <param name="dimensions">
+    /// Измерения регистра (<c>--dimension "Имя: Тип"</c>): у регистра сведений и
+    /// накопления без измерений запись не к чему привязать. У видов без измерений
+    /// (<c>MetadataKind.Members</c>) — ошибка.
+    /// </param>
+    /// <param name="resources">Ресурсы регистра (<c>--resource "Имя: Тип"</c>).</param>
     /// <exception cref="InvalidOperationException">
     /// Ошибка для человека: манифест — не JSON, имя не идентификатор 1С, тип
     /// реквизита не распознан, реквизит объявлен дважды.
@@ -80,7 +90,9 @@ public static partial class MetadataScaffolder
         string name,
         IReadOnlyList<MetadataAttributeRequest>? attributes = null,
         IReadOnlyList<string>? enumValues = null,
-        string? valueType = null)
+        string? valueType = null,
+        IReadOnlyList<MetadataAttributeRequest>? dimensions = null,
+        IReadOnlyList<MetadataAttributeRequest>? resources = null)
     {
         var fullPath = Path.GetFullPath(manifestPath);
         var manifestDir = Path.GetDirectoryName(fullPath)!;
@@ -109,7 +121,8 @@ public static partial class MetadataScaffolder
                 kind.Kind, name, existing.Value.Uuid ?? "",
                 $"{ContributionPrefix(contributionPath)}{existing.Value.File}",
                 Created: false, contributionPath, manifestChangedExisting,
-                Array.Empty<string>(), Array.Empty<string>());
+                Array.Empty<string>(), Array.Empty<string>(),
+                Dimensions: Array.Empty<string>(), Resources: Array.Empty<string>());
         }
 
         ValidateName(name, "Имя объекта");
@@ -122,19 +135,30 @@ public static partial class MetadataScaffolder
             EnsureCanHave(kind, MetadataMemberKind.Attribute, AttributeHint(kind));
         if (enumValues is { Count: > 0 })
             EnsureCanHave(kind, MetadataMemberKind.EnumValue);
+        if (dimensions is { Count: > 0 })
+            EnsureCanHave(kind, MetadataMemberKind.Dimension);
+        if (resources is { Count: > 0 })
+            EnsureCanHave(kind, MetadataMemberKind.Resource);
 
         var valueEntries = BuildValueType(kind, valueType);
 
         var uuid = MetadataUuid.Entity(package, kind.Kind, name);
         var attributeSpecs = kind.HasAttributes
-            ? BuildAttributes(attributes, name, uuid)
+            ? BuildMembers(attributes, name, uuid, MetadataMemberKind.Attribute)
+            : Array.Empty<MetadataAttributeSpec>();
+        var dimensionSpecs = kind.HasDimensions
+            ? BuildMembers(dimensions, name, uuid, MetadataMemberKind.Dimension)
+            : Array.Empty<MetadataAttributeSpec>();
+        var resourceSpecs = kind.HasResources
+            ? BuildMembers(resources, name, uuid, MetadataMemberKind.Resource)
             : Array.Empty<MetadataAttributeSpec>();
         var valueSpecs = kind.HasEnumValues
             ? BuildEnumValues(enumValues, name, uuid)
             : Array.Empty<MetadataEnumValueSpec>();
 
         var xml = MetadataXmlWriter.Write(new MetadataObjectSpec(
-            kind.Kind, name, uuid, attributeSpecs, valueSpecs, valueEntries));
+            kind.Kind, name, uuid, attributeSpecs, valueSpecs, valueEntries,
+            dimensionSpecs, resourceSpecs));
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         File.WriteAllText(file, xml);
 
@@ -145,7 +169,9 @@ public static partial class MetadataScaffolder
             kind.Kind, name, uuid, relativeFile, Created: true, contributionPath, manifestChanged,
             attributeSpecs.Select(a => a.Name).ToList(),
             valueSpecs.Select(v => v.Name).ToList(),
-            kind.HasValueType ? valueType!.Trim() : null);
+            kind.HasValueType ? valueType!.Trim() : null,
+            dimensionSpecs.Select(d => d.Name).ToList(),
+            resourceSpecs.Select(r => r.Name).ToList());
     }
 
     /// <summary>Путь вклада в POSIX-виде и с завершающим «/» — для путей в выводе.</summary>
@@ -193,21 +219,20 @@ public static partial class MetadataScaffolder
 
     /// <summary>
     /// Что из состава вида умеют менять команды (<c>metadata add|set-type|remove</c>
-    /// и мастер в VS Code). Состав вида шире: измерения, ресурсы регистров и
-    /// шаблоны URL правятся в XML руками — поэтому интерфейс не должен предлагать
-    /// действие, которого нет («удалить табличную часть» у регистра сведений), а
-    /// новый вид из таблицы <see cref="MetadataKind.All"/> получает доступные
-    /// действия сразу, без правки мастера.
+    /// и мастер в VS Code): состав вида (<see cref="MetadataKind.Members"/>) без
+    /// тех членов, у которых в таблице членов состава нет ни одной операции
+    /// (<see cref="MetadataMemberDescriptor.Ops"/>). Интерфейс не должен
+    /// предлагать действие, которого нет («удалить табличную часть» у регистра
+    /// сведений, «добавить реквизит» у перечисления), а новый член состава
+    /// получает действия сразу, без правки мастера.
+    ///
+    /// Члены состава контейнеров (реквизит табличной части, метод шаблона URL) в
+    /// список не входят — как и в <see cref="MetadataKind.Members"/>: мастер
+    /// решает по наличию контейнера, а команды проверяют его же
+    /// (<c>RequireSection</c>).
     /// </summary>
     public static IReadOnlyList<MetadataMemberKind> EditableMembers(MetadataKind kind)
-    {
-        var members = new List<MetadataMemberKind>();
-        if (kind.HasAttributes) members.Add(MetadataMemberKind.Attribute);
-        if (kind.HasTabularSections) members.Add(MetadataMemberKind.TabularSection);
-        if (kind.HasEnumValues) members.Add(MetadataMemberKind.EnumValue);
-        if (kind.HasValueType) members.Add(MetadataMemberKind.ValueType);
-        return members;
-    }
+        => kind.Members.Where(member => MetadataMembers.Of(member).Editable).ToList();
 
     /// <summary>
     /// Объект с тем же видом и именем уже лежит во вкладе: по ожидаемому пути
@@ -298,28 +323,46 @@ public static partial class MetadataScaffolder
         return changed;
     }
 
-    private static IReadOnlyList<MetadataAttributeSpec> BuildAttributes(
-        IReadOnlyList<MetadataAttributeRequest>? attributes, string entityName, string entityUuid)
+    /// <summary>
+    /// Запросы элементов состава с типом (реквизит, измерение, ресурс, колонка
+    /// ТЧ) → спецификации для писателя: имя, типы, детерминированный uuid.
+    /// Тег и названия — из таблицы членов состава
+    /// (<see cref="MetadataMembers.Of"/>): ошибки говорят «Измерение 'X' у
+    /// объекта 'Y' объявлено дважды», а не пересказывают это в каждом вызове.
+    /// </summary>
+    private static IReadOnlyList<MetadataAttributeSpec> BuildMembers(
+        IReadOnlyList<MetadataAttributeRequest>? requests, string entityName, string entityUuid,
+        MetadataMemberKind member)
     {
+        var descriptor = MetadataMembers.Of(member);
         var result = new List<MetadataAttributeSpec>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var request in attributes ?? Array.Empty<MetadataAttributeRequest>())
+        foreach (var request in requests ?? Array.Empty<MetadataAttributeRequest>())
         {
-            ValidateName(request.Name, $"Имя реквизита {entityName}");
+            ValidateName(request.Name, $"Имя {descriptor.GenitiveSingular} {entityName}");
             if (!seen.Add(request.Name))
                 throw new InvalidOperationException(
-                    $"Реквизит '{request.Name}' у объекта '{entityName}' объявлен дважды.");
+                    $"{descriptor.Noun} '{request.Name}' у объекта '{entityName}' объявлено дважды.");
 
             if (!MetadataTypeText.TryParse(request.TypeText, out var types, out var error))
-                throw new InvalidOperationException($"Реквизит '{request.Name}': {error}");
+                throw new InvalidOperationException($"{descriptor.Noun} '{request.Name}': {error}");
 
             result.Add(new MetadataAttributeSpec(
-                request.Name, types, MetadataUuid.Child(entityUuid, request.Name)));
+                request.Name, types, MemberUuid(entityUuid, descriptor.Tag, request.Name)));
         }
 
         return result;
     }
+
+    /// <summary>
+    /// uuid элемента состава — от uuid объекта. У реквизита он считается по
+    /// одному имени (так уже выпущены пакеты: менять нельзя — разъедется
+    /// <c>metadata-contribution-conflict</c>), а измерение/ресурс с тем же
+    /// именем, что реквизит, получает свой: в ключ входит тег состава.
+    /// </summary>
+    private static string MemberUuid(string entityUuid, string tag, string name)
+        => MetadataUuid.Child(entityUuid, tag == "Attribute" ? name : $"{tag}.{name}");
 
     /// <summary>
     /// Тип значения объекта-значения (константа, параметр сеанса). У этих видов нет
@@ -353,15 +396,16 @@ public static partial class MetadataScaffolder
     private static IReadOnlyList<MetadataEnumValueSpec> BuildEnumValues(
         IReadOnlyList<string>? values, string entityName, string entityUuid)
     {
+        var descriptor = MetadataMembers.Of(MetadataMemberKind.EnumValue);
         var result = new List<MetadataEnumValueSpec>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var value in values ?? Array.Empty<string>())
         {
-            ValidateName(value, $"Значение перечисления {entityName}");
+            ValidateName(value, $"Имя {descriptor.GenitiveSingular} {entityName}");
             if (!seen.Add(value))
                 throw new InvalidOperationException(
-                    $"Значение '{value}' у перечисления '{entityName}' объявлено дважды.");
+                    $"{descriptor.Noun} '{value}' у объекта '{entityName}' объявлено дважды.");
 
             result.Add(new MetadataEnumValueSpec(value, MetadataUuid.Child(entityUuid, value)));
         }

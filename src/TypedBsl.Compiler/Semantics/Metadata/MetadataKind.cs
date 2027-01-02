@@ -29,6 +29,13 @@ namespace TypedBsl.Compiler.Semantics.Metadata;
 /// проверки команд, действия мастера VS Code и DTO LSP.</item>
 /// <item><see cref="Genitive"/> — название вида в родительном падеже для
 /// диагностик («в модуле объекта <b>справочника</b>»).</item>
+/// <item><see cref="Plural"/> — ветка дерева метаданных с пробелами, как в
+/// Конфигураторе («Регистры сведений», «HTTP-сервисы»): <see cref="Root"/> — имя
+/// коллекции BSL без пробелов, в дереве оно читается плохо.</item>
+/// <item><see cref="Title"/> — имя вида в именительном падеже для интерфейса
+/// («Регистр сведений», «HTTP-сервис»): им подписан объект в дереве и в списке
+/// видов мастера. <see cref="Prefix"/> для этого не годится — он склеен без
+/// пробелов, потому что из него собираются имена платформенных типов.</item>
 /// </list>
 ///
 /// Таблица — единственный источник правды: из неё выводятся корни-менеджеры, префиксы
@@ -42,7 +49,9 @@ public sealed record MetadataKind(
     string Placeholder,
     IReadOnlyList<string> FamilySuffixes,
     IReadOnlyList<MetadataMemberKind> Members,
-    string Genitive)
+    string Genitive,
+    string Plural,
+    string Title)
 {
     private static readonly string[] _refFamilies =
         { "Ссылка", "Объект", "Менеджер", "Выборка" };
@@ -98,46 +107,73 @@ public sealed record MetadataKind(
     /// <summary>Все виды, которые читает <see cref="MetadataLoader"/>.</summary>
     public static readonly IReadOnlyList<MetadataKind> All = new MetadataKind[]
     {
-        new("Catalog", "Catalogs", "Справочники", "Справочник",
-            "<Имя справочника>", _refFamilies, _attributesAndSections, "справочника"),
-        new("Document", "Documents", "Документы", "Документ",
-            "<Имя документа>", _refFamilies, _attributesAndSections, "документа"),
-        new("Enum", "Enums", "Перечисления", "Перечисление",
-            "<Имя перечисления>", _enumFamilies, _enumComposition, "перечисления"),
         new("Constant", "Constants", "Константы", "Константа",
-            "<Имя константы>", _constantFamilies, _valueTypeComposition, "константы"),
+            "<Имя константы>", _constantFamilies, _valueTypeComposition, "константы",
+            "Константы", "Константа"),
+        new("Catalog", "Catalogs", "Справочники", "Справочник",
+            "<Имя справочника>", _refFamilies, _attributesAndSections, "справочника",
+            "Справочники", "Справочник"),
+        new("Document", "Documents", "Документы", "Документ",
+            "<Имя документа>", _refFamilies, _attributesAndSections, "документа",
+            "Документы", "Документ"),
+        new("Enum", "Enums", "Перечисления", "Перечисление",
+            "<Имя перечисления>", _enumFamilies, _enumComposition, "перечисления",
+            "Перечисления", "Перечисление"),
         new("SessionParameter", "SessionParameters", "ПараметрыСеанса", "ПараметрСеанса",
-            "<Имя параметра сеанса>", _noFamilies, _valueTypeComposition, "параметра сеанса"),
+            "<Имя параметра сеанса>", _noFamilies, _valueTypeComposition, "параметра сеанса",
+            "Параметры сеанса", "Параметр сеанса"),
         new("ChartOfCharacteristicTypes", "ChartsOfCharacteristicTypes",
             "ПланыВидовХарактеристик", "ПланВидовХарактеристик",
             "<Имя плана видов характеристик>", _refFamiliesWithoutSelection, _attributesAndSections,
-            "плана видов характеристик"),
+            "плана видов характеристик", "Планы видов характеристик", "План видов характеристик"),
         new("ChartOfAccounts", "ChartsOfAccounts", "ПланыСчетов", "ПланСчетов",
-            "<Имя плана счетов>", _refFamilies, _attributesAndSections, "плана счетов"),
+            "<Имя плана счетов>", _refFamilies, _attributesAndSections, "плана счетов",
+            "Планы счетов", "План счетов"),
         new("ChartOfCalculationTypes", "ChartsOfCalculationTypes", "ПланыВидовРасчета", "ПланВидовРасчета",
             "<Имя плана видов расчета>", _refFamiliesWithoutSelection, _attributesAndSections,
-            "плана видов расчета"),
+            "плана видов расчета", "Планы видов расчета", "План видов расчета"),
         new("ExchangePlan", "ExchangePlans", "ПланыОбмена", "ПланОбмена",
-            "<Имя плана обмена>", _refFamilies, _attributesAndSections, "плана обмена"),
+            "<Имя плана обмена>", _refFamilies, _attributesAndSections, "плана обмена",
+            "Планы обмена", "План обмена"),
         new("DataProcessor", "DataProcessors", "Обработки", "Обработка",
-            "<Имя обработки>", _objectFamilies, _attributesAndSections, "обработки"),
+            "<Имя обработки>", _objectFamilies, _attributesAndSections, "обработки",
+            "Обработки", "Обработка"),
         new("Report", "Reports", "Отчеты", "Отчет",
-            "<Имя отчета>", _objectFamilies, _attributesAndSections, "отчета"),
+            "<Имя отчета>", _objectFamilies, _attributesAndSections, "отчета",
+            "Отчеты", "Отчет"),
         new("BusinessProcess", "BusinessProcesses", "БизнесПроцессы", "БизнесПроцесс",
-            "<Имя бизнес-процесса>", _refFamilies, _attributesAndSections, "бизнес-процесса"),
+            "<Имя бизнес-процесса>", _refFamilies, _attributesAndSections, "бизнес-процесса",
+            "Бизнес-процессы", "Бизнес-процесс"),
         new("Task", "Tasks", "Задачи", "Задача",
-            "<Имя задачи>", _refFamilies, _attributesAndSections, "задачи"),
+            "<Имя задачи>", _refFamilies, _attributesAndSections, "задачи",
+            "Задачи", "Задача"),
         new("InformationRegister", "InformationRegisters", "РегистрыСведений", "РегистрСведений",
-            "<Имя регистра сведений>", _registerFamilies, _registerComposition, "регистра сведений"),
+            "<Имя регистра сведений>", _registerFamilies, _registerComposition, "регистра сведений",
+            "Регистры сведений", "Регистр сведений"),
         new("AccumulationRegister", "AccumulationRegisters", "РегистрыНакопления", "РегистрНакопления",
-            "<Имя регистра накопления>", _registerFamilies, _registerComposition, "регистра накопления"),
+            "<Имя регистра накопления>", _registerFamilies, _registerComposition, "регистра накопления",
+            "Регистры накопления", "Регистр накопления"),
         // HTTP-сервис — объект конфигурации без типов языка: в BSL нет коллекции
         // «HTTPСервисы», модуль сервиса вызывается платформой по URL. Вид нужен,
         // чтобы сервис можно было объявить во вкладе (и увидеть в `metadata list`
         // и в панели «Проект»), а не ради новых типов.
         new("HTTPService", "HTTPServices", "HTTPСервисы", "HTTPСервис",
-            "<Имя HTTP-сервиса>", _noFamilies, _urlTemplateComposition, "HTTP-сервиса"),
+            "<Имя HTTP-сервиса>", _noFamilies, _urlTemplateComposition, "HTTP-сервиса",
+            "HTTP-сервисы", "HTTP-сервис"),
+
     };
+
+    /// <summary>
+    /// Порядок вида в дереве метаданных (индекс в <see cref="All"/>): как в
+    /// Конфигураторе — константы и справочники выше регистров. Неизвестный вид
+    /// (не из таблицы) — в конце.
+    /// </summary>
+    public static int OrderOf(string kind)
+    {
+        for (var i = 0; i < All.Count; i++)
+            if (All[i].Kind.Equals(kind, StringComparison.OrdinalIgnoreCase)) return i;
+        return All.Count;
+    }
 
     /// <summary>Префиксы всех платформенных типов вида (<c>СправочникСсылка</c>, <c>ОбработкаМенеджер</c>, ...).</summary>
     public IEnumerable<string> TypePrefixes => FamilySuffixes.Select(s => Prefix + s);

@@ -67,7 +67,7 @@ public class MetadataToolsTests
         // Константа и параметр сеанса — «объекты-значения» (мастер спрашивает
         // тип значения, а не реквизиты); HTTP-сервис — вид без типов языка;
         // у регистра сведений табличных частей не бывает, зато есть измерения
-        // и ресурсы — их команды пока не правят, поэтому в editable только реквизит.
+        // и ресурсы — все три части состава мастера и правятся.
         var handler = new MetadataKindsHandler();
 
         var result = await handler.Handle(new MetadataKindsParams(), CancellationToken.None);
@@ -78,16 +78,18 @@ public class MetadataToolsTests
         Assert.Equal(new[] { "value-type" }, constant.Editable);
 
         var session = Assert.Single(result.Kinds, k => k.Kind == "SessionParameter");
+        Assert.Equal("Параметр сеанса", session.Title);
         Assert.Equal(new[] { "value-type" }, session.Members);
 
         var http = Assert.Single(result.Kinds, k => k.Kind == "HTTPService");
-        Assert.Equal("HTTPСервис", http.Title);
+        Assert.Equal("HTTP-сервис", http.Title);
         Assert.Equal(new[] { "url-template" }, http.Members);
-        Assert.Empty(http.Editable);
+        Assert.Equal(new[] { "url-template" }, http.Editable);
 
         var register = Assert.Single(result.Kinds, k => k.Kind == "InformationRegister");
+        Assert.Equal("Регистр сведений", register.Title);
         Assert.Equal(new[] { "dimension", "resource", "attribute" }, register.Members);
-        Assert.Equal(new[] { "attribute" }, register.Editable);
+        Assert.Equal(new[] { "dimension", "resource", "attribute" }, register.Editable);
         Assert.DoesNotContain("tabular-section", register.Members);
     }
 
@@ -189,6 +191,84 @@ public class MetadataToolsTests
         Assert.Equal(new[] { "Чтение", "Запись" }, result.Values);
         Assert.Equal("metadata/Enums/Перечисление.Зд_ВидыОбработки.xml", result.File);
         Assert.Contains("Чтение", File.ReadAllText(result.FullPath));
+    }
+
+    /// <summary>
+    /// Регистр создаётся сразу с измерениями и ресурсами; ответ возвращает имена
+    /// созданных членов состава (как и <c>Attributes</c>) — мастер показывает их
+    /// в уведомлении, не перечитывая файл.
+    /// </summary>
+    [Fact]
+    public async Task Add_Register_With_Dimensions_And_Resources_Echoes_Them()
+    {
+        using var p = new TempProject();
+        var handler = new MetadataAddHandler(new ProjectLoader());
+
+        var result = await handler.Handle(new MetadataAddParams
+        {
+            Manifest = p.ManifestPath,
+            Kind = "InformationRegister",
+            Name = "ЗдКурсы",
+            Dimensions = new List<MetadataAttributeParams>
+            {
+                new() { Name = "Валюта", Type = "Строка(3)" },
+            },
+            Resources = new List<MetadataAttributeParams>
+            {
+                new() { Name = "Курс", Type = "Число(15,4)" },
+            },
+        }, CancellationToken.None);
+
+        Assert.True(result.Ok, result.Error);
+        Assert.Equal(new[] { "Валюта" }, result.Dimensions);
+        Assert.Equal(new[] { "Курс" }, result.Resources);
+        Assert.Equal("metadata/InformationRegisters/РегистрСведений.ЗдКурсы.xml", result.File);
+
+        var xml = File.ReadAllText(result.FullPath);
+        Assert.Contains("<Dimension uuid=", xml);
+        Assert.Contains("<Resource uuid=", xml);
+    }
+
+    [Fact]
+    public async Task Add_Dimension_For_Catalog_Is_Error_With_Composition()
+    {
+        using var p = new TempProject();
+        var handler = new MetadataAddHandler(new ProjectLoader());
+
+        var result = await handler.Handle(new MetadataAddParams
+        {
+            Manifest = p.ManifestPath,
+            Kind = "Catalog",
+            Name = "ЗдНастройки",
+            Dimensions = new List<MetadataAttributeParams>
+            {
+                new() { Name = "Валюта", Type = "Строка(3)" },
+            },
+        }, CancellationToken.None);
+
+        Assert.False(result.Ok);
+        Assert.Contains("не бывает измерений", result.Error!);
+        Assert.Contains("Его состав: реквизиты, табличные части", result.Error!);
+    }
+
+    /// <summary>
+    /// Регистр без измерений и ресурсов — тоже законный ответ: пустые списки, а
+    /// не <c>null</c>, чтобы клиент не проверял поле на null.
+    /// </summary>
+    [Fact]
+    public async Task Add_Register_Without_Members_Returns_Empty_Lists()
+    {
+        using var p = new TempProject();
+        var handler = new MetadataAddHandler(new ProjectLoader());
+
+        var result = await handler.Handle(new MetadataAddParams
+        {
+            Manifest = p.ManifestPath, Kind = "InformationRegister", Name = "ЗдКурсы",
+        }, CancellationToken.None);
+
+        Assert.True(result.Ok, result.Error);
+        Assert.Empty(result.Dimensions);
+        Assert.Empty(result.Resources);
     }
 
     // ───────────── ошибки ввода: ответ с текстом, а не исключение ─────────────
@@ -517,6 +597,237 @@ public class MetadataToolsTests
         Assert.DoesNotContain("TabularSection", final);
     }
 
+    /// <summary>
+    /// Измерения и ресурсы правятся теми же действиями, что и реквизиты:
+    /// добавить, сменить тип, удалить. У регистра одно имя может быть и
+    /// измерением, и ресурсом — действия разделены тегом состава.
+    /// </summary>
+    [Fact]
+    public async Task Edit_Adds_Sets_Type_And_Removes_Dimensions_And_Resources()
+    {
+        using var p = new TempProject();
+        var add = new MetadataAddHandler(new ProjectLoader());
+        await add.Handle(new MetadataAddParams
+        {
+            Manifest = p.ManifestPath, Kind = "InformationRegister", Name = "ЗдКурсы",
+            Dimensions = new List<MetadataAttributeParams>
+            {
+                new() { Name = "Валюта", Type = "Строка(3)" },
+            },
+        }, CancellationToken.None);
+
+        var edit = new MetadataEditHandler(new ProjectLoader());
+
+        var resource = await edit.Handle(new MetadataEditParams
+        {
+            Manifest = p.ManifestPath, Action = "add-resource",
+            Kind = "InformationRegister", Object = "ЗдКурсы", Name = "Курс", Type = "Число(15,2)",
+        }, CancellationToken.None);
+        Assert.True(resource.Ok, resource.Error);
+        Assert.True(resource.Changed);
+        Assert.Equal("Resource.Курс", resource.Element);
+
+        var dimension = await edit.Handle(new MetadataEditParams
+        {
+            Manifest = p.ManifestPath, Action = "add-dimension",
+            Kind = "InformationRegister", Object = "ЗдКурсы", Name = "Организация", Type = "Строка(100)",
+        }, CancellationToken.None);
+        Assert.True(dimension.Ok, dimension.Error);
+        Assert.Equal("Dimension.Организация", dimension.Element);
+
+        var dimensionType = await edit.Handle(new MetadataEditParams
+        {
+            Manifest = p.ManifestPath, Action = "set-dimension-type",
+            Kind = "InformationRegister", Object = "ЗдКурсы", Name = "Валюта", Type = "Строка(10)",
+        }, CancellationToken.None);
+        Assert.True(dimensionType.Ok, dimensionType.Error);
+        Assert.True(dimensionType.Changed);
+        Assert.Equal("Dimension.Валюта", dimensionType.Element);
+
+        var resourceType = await edit.Handle(new MetadataEditParams
+        {
+            Manifest = p.ManifestPath, Action = "set-resource-type",
+            Kind = "InformationRegister", Object = "ЗдКурсы", Name = "Курс", Type = "Число(15,4)",
+        }, CancellationToken.None);
+        Assert.True(resourceType.Ok, resourceType.Error);
+        Assert.Equal("Resource.Курс", resourceType.Element);
+
+        var xml = File.ReadAllText(resourceType.FullPath);
+        Assert.Contains("<v8:Length>10</v8:Length>", xml);
+        Assert.Contains("<v8:FractionDigits>4</v8:FractionDigits>", xml);
+
+        var removedDimension = await edit.Handle(new MetadataEditParams
+        {
+            Manifest = p.ManifestPath, Action = "remove-dimension",
+            Kind = "InformationRegister", Object = "ЗдКурсы", Name = "Организация",
+        }, CancellationToken.None);
+        Assert.True(removedDimension.Ok, removedDimension.Error);
+        Assert.Equal("Dimension.Организация", removedDimension.Element);
+
+        var removedResource = await edit.Handle(new MetadataEditParams
+        {
+            Manifest = p.ManifestPath, Action = "remove-resource",
+            Kind = "InformationRegister", Object = "ЗдКурсы", Name = "Курс",
+        }, CancellationToken.None);
+        Assert.True(removedResource.Ok, removedResource.Error);
+
+        var final = File.ReadAllText(removedResource.FullPath);
+        // Ищем по имени члена состава: «Курс» есть и в имени объекта «ЗдКурсы».
+        Assert.DoesNotContain("<Name>Организация</Name>", final);
+        Assert.DoesNotContain("<Name>Курс</Name>", final);
+        // Измерение «Валюта» на месте — чужие члены состава не задеты.
+        Assert.Contains("<Name>Валюта</Name>", final);
+    }
+
+    /// <summary>
+    /// Значения перечисления правятся теми же действиями состава, что измерения и
+    /// ресурсы: <c>add-enum-value</c>, <c>remove-enum-value</c>. Действия называет
+    /// таблица членов состава — отдельной ветки на значение перечисления нет.
+    /// </summary>
+    [Fact]
+    public async Task Edit_Adds_And_Removes_Enum_Values()
+    {
+        using var p = new TempProject();
+        var add = new MetadataAddHandler(new ProjectLoader());
+        await add.Handle(new MetadataAddParams
+        {
+            Manifest = p.ManifestPath, Kind = "Enum", Name = "Зд_ВидыОбработки",
+            Values = new List<string> { "Чтение" },
+        }, CancellationToken.None);
+
+        var edit = new MetadataEditHandler(new ProjectLoader());
+        var added = await edit.Handle(new MetadataEditParams
+        {
+            Manifest = p.ManifestPath, Action = "add-enum-value",
+            Kind = "Enum", Object = "Зд_ВидыОбработки", Name = "Запись",
+        }, CancellationToken.None);
+        Assert.True(added.Ok, added.Error);
+        Assert.True(added.Changed);
+        Assert.Equal("EnumValue.Запись", added.Element);
+
+        var xml = File.ReadAllText(added.FullPath);
+        Assert.Contains("<Name>Чтение</Name>", xml);
+        Assert.Contains("<Name>Запись</Name>", xml);
+
+        var removed = await edit.Handle(new MetadataEditParams
+        {
+            Manifest = p.ManifestPath, Action = "remove-enum-value",
+            Kind = "Enum", Object = "Зд_ВидыОбработки", Name = "Чтение",
+        }, CancellationToken.None);
+        Assert.True(removed.Ok, removed.Error);
+        Assert.Equal("EnumValue.Чтение", removed.Element);
+        var after = File.ReadAllText(removed.FullPath);
+        Assert.DoesNotContain("<Name>Чтение</Name>", after);
+        Assert.Contains("<Name>Запись</Name>", after);
+    }
+
+    /// <summary>
+    /// Шаблон URL и его метод правятся теми же действиями, что и остальной
+    /// состав: <c>add-url-template</c> (шаблон адреса — поле <c>template</c>) и
+    /// <c>add-url-method</c> (контейнер — <c>urlTemplate</c>, плюс
+    /// <c>httpMethod</c> и <c>handler</c>). Удаление — обратными действиями.
+    /// </summary>
+    [Fact]
+    public async Task Edit_Adds_And_Removes_Url_Template_And_Method()
+    {
+        using var p = new TempProject();
+        var add = new MetadataAddHandler(new ProjectLoader());
+        await add.Handle(new MetadataAddParams
+        {
+            Manifest = p.ManifestPath, Kind = "HTTPService", Name = "ЗдAPI",
+        }, CancellationToken.None);
+
+        var edit = new MetadataEditHandler(new ProjectLoader());
+        var template = await edit.Handle(new MetadataEditParams
+        {
+            Manifest = p.ManifestPath, Action = "add-url-template",
+            Kind = "HTTPService", Object = "ЗдAPI", Name = "Пакет",
+            Template = "/package/{name}",
+        }, CancellationToken.None);
+        Assert.True(template.Ok, template.Error);
+        Assert.True(template.Changed);
+        Assert.Equal("URLTemplate.Пакет", template.Element);
+        Assert.Contains("<Template>/package/{name}</Template>", File.ReadAllText(template.FullPath));
+
+        var method = await edit.Handle(new MetadataEditParams
+        {
+            Manifest = p.ManifestPath, Action = "add-url-method",
+            Kind = "HTTPService", Object = "ЗдAPI", Name = "Получить",
+            UrlTemplate = "Пакет", HttpMethod = "GET", Handler = "получитьПакет",
+        }, CancellationToken.None);
+        Assert.True(method.Ok, method.Error);
+        Assert.Equal("url-template.Пакет.Method.Получить", method.Element);
+        var xml = File.ReadAllText(method.FullPath);
+        Assert.Contains("<HTTPMethod>GET</HTTPMethod>", xml);
+        Assert.Contains("<Handler>получитьПакет</Handler>", xml);
+
+        var removed = await edit.Handle(new MetadataEditParams
+        {
+            Manifest = p.ManifestPath, Action = "remove-url-template",
+            Kind = "HTTPService", Object = "ЗдAPI", Name = "Пакет",
+        }, CancellationToken.None);
+        Assert.True(removed.Ok, removed.Error);
+        Assert.DoesNotContain("URLTemplate", File.ReadAllText(removed.FullPath));
+    }
+
+    /// <summary>
+    /// Действия вида (<c>actions</c>) выводятся из таблицы членов состава: у
+    /// перечисления — добавить и удалить значение, у константы — только сменить
+    /// тип, у HTTP-сервиса — добавить и удалить шаблон URL.
+    /// </summary>
+    [Fact]
+    public async Task Kinds_Actions_Follow_Member_Table()
+    {
+        var handler = new MetadataKindsHandler();
+
+        var result = await handler.Handle(new MetadataKindsParams(), CancellationToken.None);
+
+        var @enum = Assert.Single(result.Kinds, k => k.Kind == "Enum");
+        Assert.Equal(new[] { "add-enum-value", "remove-enum-value" }, @enum.Actions);
+
+        var constant = Assert.Single(result.Kinds, k => k.Kind == "Constant");
+        Assert.Equal(new[] { "set-value-type" }, constant.Actions);
+
+        var http = Assert.Single(result.Kinds, k => k.Kind == "HTTPService");
+        Assert.Equal(new[] { "add-url-template", "remove-url-template" }, http.Actions);
+
+        var catalog = Assert.Single(result.Kinds, k => k.Kind == "Catalog");
+        Assert.Equal(new[]
+        {
+            "add-attribute", "remove-attribute", "set-attribute-type",
+            "add-tabular-section", "remove-tabular-section",
+        }, catalog.Actions);
+
+        var register = Assert.Single(result.Kinds, k => k.Kind == "InformationRegister");
+        Assert.Equal(new[]
+        {
+            "add-dimension", "remove-dimension", "set-dimension-type",
+            "add-resource", "remove-resource", "set-resource-type",
+            "add-attribute", "remove-attribute", "set-attribute-type",
+        }, register.Actions);
+    }
+
+    [Fact]
+    public async Task Edit_Dimension_For_Catalog_Fails_With_Text()
+    {
+        using var p = new TempProject();
+        var add = new MetadataAddHandler(new ProjectLoader());
+        await add.Handle(new MetadataAddParams
+        {
+            Manifest = p.ManifestPath, Kind = "Catalog", Name = "ЗдНастройки",
+        }, CancellationToken.None);
+
+        var edit = new MetadataEditHandler(new ProjectLoader());
+        var result = await edit.Handle(new MetadataEditParams
+        {
+            Manifest = p.ManifestPath, Action = "add-dimension",
+            Kind = "Catalog", Object = "ЗдНастройки", Name = "Валюта", Type = "Строка(3)",
+        }, CancellationToken.None);
+
+        Assert.False(result.Ok);
+        Assert.Contains("не бывает измерений", result.Error!);
+    }
+
     [Fact]
     public async Task ProjectsList_Shows_Tabular_Sections_And_Value_Type()
     {
@@ -608,10 +919,101 @@ public class MetadataToolsTests
 
         var register = Assert.Single(
             Assert.Single(list.Projects).Metadata, m => m.Kind == "InformationRegister");
+        Assert.Equal("Регистр сведений", register.Title);
+        // Ветка дерева — как в Конфигураторе: с пробелами, а не «РегистрыСведений».
+        Assert.Equal("Регистры сведений", register.Group);
         Assert.StartsWith("Валюта: Строка", Assert.Single(register.Dimensions));
         Assert.StartsWith("Курс: Число", Assert.Single(register.Resources));
         Assert.StartsWith("Комментарий: Строка", Assert.Single(register.Attributes));
         Assert.Empty(register.TabularSections);
+    }
+
+    [Fact]
+    public async Task ProjectsList_Shows_Url_Templates_And_Methods_Of_Http_Service()
+    {
+        // Шаблон URL и его метод — состав HTTP-сервиса: панель «Проект» показывает
+        // их веткой «Шаблоны URL», а мастер правки — для удаления.
+        using var p = new TempProject("3");
+        File.WriteAllText(p.ManifestPath,
+            """{ "version": 3, "name": "zod-1c", "provides": { "metadata": "metadata" }, "modules": [] }""");
+        var file = p.ContributionFile("HTTPServices/HTTPСервис.ЗдAPI.xml");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:v8="http://v8.1c.ru/8.1/data/core" version="2.18">
+              <HTTPService uuid="c4006927-5eba-5986-a9f8-47d8fe7398c5">
+                <Properties>
+                  <Name>ЗдAPI</Name>
+                </Properties>
+                <ChildObjects>
+                  <URLTemplate uuid="0d98b8c8-1604-5b52-bc5e-183a4f28c215">
+                    <Properties>
+                      <Name>Пакет</Name>
+                      <Template>/package/{name}</Template>
+                    </Properties>
+                    <ChildObjects>
+                      <Method uuid="0d98b8c8-1604-5b52-bc5e-183a4f28c216">
+                        <Properties>
+                          <Name>Получить</Name>
+                          <HTTPMethod>GET</HTTPMethod>
+                          <Handler>получитьПакет</Handler>
+                        </Properties>
+                      </Method>
+                    </ChildObjects>
+                  </URLTemplate>
+                </ChildObjects>
+              </HTTPService>
+            </MetaDataObject>
+            """);
+
+        var handler = new ProjectsListHandler(new ProjectLoader(), new WorkspaceState());
+        var list = await handler.Handle(
+            new ProjectsListParams { Manifests = new List<string> { p.ManifestPath } },
+            CancellationToken.None);
+
+        var service = Assert.Single(
+            Assert.Single(list.Projects).Metadata, m => m.Kind == "HTTPService");
+        var template = Assert.Single(service.UrlTemplates);
+        Assert.Equal("Пакет", template.Name);
+        Assert.Equal("/package/{name}", template.Template);
+        var method = Assert.Single(template.Methods);
+        Assert.Equal("Получить", method.Name);
+        Assert.Equal("GET", method.HttpMethod);
+        Assert.Equal("получитьПакет", method.Handler);
+    }
+
+    /// <summary>
+    /// Порядок объектов в ответе — порядок дерева Конфигуратора (таблица видов):
+    /// константы, справочники, документы, … регистры. Панель «Проект» группирует
+    /// объекты по <c>Group</c> в этом же порядке, поэтому сортировать их ей не надо.
+    /// </summary>
+    [Fact]
+    public async Task ProjectsList_Orders_Objects_As_Configurator_Tree()
+    {
+        using var p = new TempProject();
+        var add = new MetadataAddHandler(new ProjectLoader());
+        await add.Handle(new MetadataAddParams
+        {
+            Manifest = p.ManifestPath, Kind = "InformationRegister", Name = "ЗдКурсы",
+        }, CancellationToken.None);
+        await add.Handle(new MetadataAddParams
+        {
+            Manifest = p.ManifestPath, Kind = "Catalog", Name = "ЗдНастройки",
+        }, CancellationToken.None);
+        await add.Handle(new MetadataAddParams
+        {
+            Manifest = p.ManifestPath, Kind = "Constant", Name = "ЗдАдресСервиса", Type = "Строка(200)",
+        }, CancellationToken.None);
+
+        var handler = new ProjectsListHandler(new ProjectLoader(), new WorkspaceState());
+        var list = await handler.Handle(
+            new ProjectsListParams { Manifests = new List<string> { p.ManifestPath } },
+            CancellationToken.None);
+
+        var kinds = Assert.Single(list.Projects).Metadata.Select(m => m.Kind).ToList();
+        Assert.Equal(new[] { "Constant", "Catalog", "InformationRegister" }, kinds);
+        Assert.Equal(new[] { "Константы", "Справочники", "Регистры сведений" },
+            Assert.Single(list.Projects).Metadata.Select(m => m.Group));
     }
 
     // ───────────── контракт с расширением VS Code ─────────────
@@ -636,12 +1038,33 @@ public class MetadataToolsTests
         Assert.Contains("'typedbsl.addMetadata'", command);
         Assert.Contains("'typedbsl/metadata/edit'", editCommand);
         Assert.Contains("'typedbsl.editMetadata'", editCommand);
-        // Действия правки — те же имена, что в MetadataEditHandler.
+        // Тип реквизита выбирается диалогом: оба мастера зовут `pickType`
+        // (`metadataType.ts`), а список типов и проверка ввода — запросы сервера.
+        var typeDialog = File.ReadAllText(Path.Combine(extension, "src", "metadataType.ts"));
+        Assert.Contains("'typedbsl/metadata/types'", typeDialog);
+        Assert.Contains("'typedbsl/metadata/check-type'", typeDialog);
+        // Форма — вебвью-вкладка (модальных окон с полями в API VS Code нет):
+        // дерево типов и поля квалификаторов рисуются по схеме сервера, а не
+        // по зашитому в TypeScript списку.
+        var typeView = File.ReadAllText(Path.Combine(extension, "src", "metadataTypeView.ts"));
+        Assert.Contains("createWebviewPanel", typeView);
+        Assert.Contains("acquireVsCodeApi", typeView);
+        Assert.Contains("qualifiers", typeView);
+        Assert.Contains("showTypePicker", typeDialog);
+        Assert.Contains("pickType(", command);
+        Assert.Contains("pickType(", editCommand);
+        // Действия правки — те же имена, что в MetadataEditHandler: они в таблице
+        // мастера (MEMBER_UI) и разбираются сервером по таблице членов состава.
         foreach (var action in new[]
                  {
-                     "add-attribute", "add-tabular-section", "add-ts-attribute",
-                     "set-attribute-type", "set-ts-attribute-type", "set-value-type",
-                     "remove-attribute", "remove-tabular-section", "remove-ts-attribute", "remove",
+                     "add-attribute", "add-dimension", "add-resource", "add-tabular-section",
+                     "add-ts-attribute", "add-enum-value",
+                     "add-url-template", "add-url-method",
+                     "set-attribute-type", "set-dimension-type", "set-resource-type",
+                     "set-ts-attribute-type", "set-value-type",
+                     "remove-attribute", "remove-dimension", "remove-resource",
+                     "remove-tabular-section", "remove-ts-attribute", "remove-enum-value",
+                     "remove-url-template", "remove-url-method", "remove",
                  })
         {
             Assert.Contains($"'{action}'", editCommand);
@@ -653,10 +1076,46 @@ public class MetadataToolsTests
         Assert.Contains("editable", editCommand);
         // Состав объекта мастер правки берёт из typedbsl/projects/list.
         Assert.Contains("tabularSections", editCommand);
+        // Шаблоны URL HTTP-сервиса — тоже состав объекта (ветка «Шаблоны URL»).
+        Assert.Contains("urlTemplates", editCommand);
+        // Измерения и ресурсы регистра — те же списки строк «Имя: Тип».
+        Assert.Contains("dimensions", editCommand);
+        Assert.Contains("resources", editCommand);
+        Assert.Contains("dimensions", command);
+        Assert.Contains("resources", command);
         Assert.Contains("registerMetadataAdd(", activation);
         Assert.Contains("registerMetadataEdit(", activation);
         Assert.Contains("\"typedbsl.addMetadata\"", manifest);
         Assert.Contains("\"typedbsl.editMetadata\"", manifest);
+    }
+
+    /// <summary>
+    /// Панель «Проект» следует за файлами метаданных: сохранение XML — не
+    /// <c>didSave</c> модуля и не <c>typedbsl.json</c>, а правят их и вовсе не из
+    /// VS Code (выгрузка Конфигуратора, git, EDT). Без своего watcher'а дерево
+    /// показывало старое имя объекта, пока в проекте не сохранишь модуль.
+    /// </summary>
+    [Fact]
+    public void Project_Tree_Follows_Metadata_Files()
+    {
+        var extensionDir = Path.Combine(RepoRoot(), "vscode-extension", "src");
+        var activation = File.ReadAllText(Path.Combine(extensionDir, "extension.ts"));
+        var tree = File.ReadAllText(Path.Combine(extensionDir, "projectTree.ts"));
+
+        // Watcher по XML (Designer) и MDO (EDT) — в activate, один на окно.
+        Assert.Contains("createFileSystemWatcher('**/*.{xml,mdo}')", activation);
+        // Изменения файлов метаданных уходят серверу тем же каналом, что и
+        // манифест: `workspace/didChangeWatchedFiles` — перечитать проект.
+        Assert.Contains("workspace/didChangeWatchedFiles", activation);
+        // Дерево перестраивается по событиям этого watcher'а, а не только по
+        // сохранению модуля.
+        Assert.Contains("metadataWatcher.onDidCreate", tree);
+        Assert.Contains("metadataWatcher.onDidChange", tree);
+        Assert.Contains("metadataWatcher.onDidDelete", tree);
+        // Пачка событий (правка в редакторе) схлопывается в один refresh, и
+        // только внутри проектов окна: случайные xml дерево не дёргают.
+        Assert.Contains("belongsToProject", tree);
+        Assert.Contains("debounce", tree);
     }
 
     /// <summary>
@@ -687,6 +1146,149 @@ public class MetadataToolsTests
         var missing = commands.Where(c => !events.Contains("onCommand:" + c)).ToList();
         Assert.True(missing.Count == 0,
             "Нет onCommand в activationEvents: " + string.Join(", ", missing));
+    }
+
+    // ───────────── typedbsl/metadata/types ─────────────
+
+    /// <summary>
+    /// Список типов для диалога мастера: примитивы из таблицы
+    /// <see cref="MetadataTypeText.Primitives"/> (с квалификатором — «Строка»
+    /// спросит длину) и ссылки на объекты вклада: созданный справочник
+    /// появляется в списке как <c>СправочникСсылка.ЗдНастройки</c>.
+    /// </summary>
+    [Fact]
+    public async Task Types_List_Primitives_And_Contribution_References()
+    {
+        using var p = new TempProject();
+        await new MetadataAddHandler(new ProjectLoader()).Handle(new MetadataAddParams
+        {
+            Manifest = p.ManifestPath, Kind = "Catalog", Name = "ЗдНастройки",
+        }, CancellationToken.None);
+
+        var handler = new MetadataTypesHandler(new ProjectLoader());
+        var result = await handler.Handle(
+            new MetadataTypesParams { Manifest = p.ManifestPath }, CancellationToken.None);
+
+        var primitives = Assert.Single(
+            result.Groups, g => g.Title == MetadataTypeChoices.PrimitivesTitle);
+        Assert.Equal("length",
+            Assert.Single(primitives.Types, t => t.Text == "Строка").Qualifier);
+        Assert.Equal("precision",
+            Assert.Single(primitives.Types, t => t.Text == "Число").Qualifier);
+        Assert.Equal("date",
+            Assert.Single(primitives.Types, t => t.Text == "Дата").Qualifier);
+        Assert.Null(Assert.Single(primitives.Types, t => t.Text == "Булево").Qualifier);
+        Assert.DoesNotContain(primitives.Types, t => t.Text == "Неопределено");
+
+        var catalogs = Assert.Single(result.Groups, g => g.Title == "Справочники");
+        var reference = Assert.Single(catalogs.Types);
+        Assert.Equal("СправочникСсылка.ЗдНастройки", reference.Text);
+        Assert.Null(reference.Qualifier);
+    }
+
+    /// <summary>
+    /// Без манифеста (проект не загружен) список не пустой: примитивы есть
+    /// всегда, ссылки — только когда известен индекс метаданных.
+    /// </summary>
+    [Fact]
+    public async Task Types_Without_Manifest_Are_Primitives_Only()
+    {
+        var handler = new MetadataTypesHandler(new ProjectLoader());
+
+        var result = await handler.Handle(new MetadataTypesParams(), CancellationToken.None);
+
+        var primitives = Assert.Single(result.Groups);
+        Assert.Equal(MetadataTypeChoices.PrimitivesTitle, primitives.Title);
+    }
+
+    /// <summary>
+    /// Схема полей квалификаторов едет вместе со списком типов: форма рисует
+    /// поля по ней (длина и допустимая длина у строки, разрядность, дробная
+    /// часть и знак у числа, состав даты у даты), а не знает их заранее.
+    /// </summary>
+    [Fact]
+    public async Task Types_Carry_Qualifier_Fields()
+    {
+        var handler = new MetadataTypesHandler(new ProjectLoader());
+        var result = await handler.Handle(new MetadataTypesParams(), CancellationToken.None);
+
+        Assert.Equal(new[] { "length", "precision", "date" },
+            result.Qualifiers.Select(q => q.Code));
+
+        var length = Assert.Single(result.Qualifiers, q => q.Code == "length");
+        Assert.Equal(new[] { "length", "allowedLength" }, length.Fields.Select(f => f.Id));
+        Assert.Equal("Длина", length.Fields[0].Title);
+        Assert.Equal("integer", length.Fields[0].Kind);
+        Assert.Equal("choice", length.Fields[1].Kind);
+        Assert.Equal(new[] { "Переменная", "Фиксированная" },
+            length.Fields[1].Options!.Select(o => o.Value));
+        Assert.Equal("Переменная", length.Fields[1].Default);
+
+        var precision = Assert.Single(result.Qualifiers, q => q.Code == "precision");
+        Assert.Equal(new[] { "digits", "scale", "allowedSign" },
+            precision.Fields.Select(f => f.Id));
+        Assert.Equal(38, precision.Fields[0].Max);
+        Assert.Equal(new[] { "Любой", "Неотрицательное" },
+            precision.Fields[2].Options!.Select(o => o.Value));
+
+        var date = Assert.Single(result.Qualifiers, q => q.Code == "date");
+        var fractions = Assert.Single(date.Fields);
+        Assert.Equal("Состав даты", fractions.Title);
+        Assert.Equal(new[] { "Дата", "ДатаВремя", "Время" },
+            fractions.Options!.Select(o => o.Value));
+        Assert.Equal(new[] { "Дата", "Дата и время", "Время" },
+            fractions.Options!.Select(o => o.Title));
+        Assert.Equal("ДатаВремя", fractions.Default);
+    }
+
+    // ───────────── typedbsl/metadata/check-type ─────────────
+
+    /// <summary>
+    /// Проверка поля «ввести вручную» — тот же разбор, что у скаффолдера:
+    /// «Строка(200) | Булево» принимается, «СправочникСсылка.» отвергается с
+    /// причиной, пустое поле — «Любое» (обязательность решает мастер).
+    /// </summary>
+    [Fact]
+    public async Task CheckType_Reports_Error_For_Unrecognized_Type()
+    {
+        var handler = new MetadataTypeCheckHandler();
+
+        var ok = await handler.Handle(
+            new MetadataTypeCheckParams { Text = "Строка(200) | Булево" }, CancellationToken.None);
+        Assert.True(ok.Ok, ok.Error);
+        Assert.Null(ok.Error);
+
+        var bad = await handler.Handle(
+            new MetadataTypeCheckParams { Text = "СправочникСсылка." }, CancellationToken.None);
+        Assert.False(bad.Ok);
+        Assert.Contains("не распознан", bad.Error);
+
+        var empty = await handler.Handle(
+            new MetadataTypeCheckParams { Text = "" }, CancellationToken.None);
+        Assert.True(empty.Ok);
+    }
+
+    /// <summary>
+    /// Обработчики запросов мастера зарегистрированы в сервере (<c>Program.cs</c>):
+    /// метод, объявленный атрибутом <c>[Method]</c>, но не попавший в
+    /// <c>WithHandler</c>, в редакторе отвечает «Method not found» — мастер
+    /// молчит, а тесты обработчиков при этом зелёные.
+    /// </summary>
+    [Fact]
+    public void Server_Registers_Metadata_Handlers()
+    {
+        var program = File.ReadAllText(
+            Path.Combine(RepoRoot(), "src", "TypedBsl.LanguageServer", "Program.cs"));
+
+        foreach (var handler in new[]
+                 {
+                     nameof(MetadataKindsHandler), nameof(MetadataAddHandler),
+                     nameof(MetadataEditHandler), nameof(MetadataTypesHandler),
+                     nameof(MetadataTypeCheckHandler),
+                 })
+        {
+            Assert.Contains($".WithHandler<{handler}>()", program);
+        }
     }
 
     private static string RepoRoot()

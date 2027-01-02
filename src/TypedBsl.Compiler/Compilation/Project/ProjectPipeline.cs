@@ -175,8 +175,10 @@ public sealed class ProjectPipeline
     /// раскладке выгрузки конфигурации 1С:
     /// <c>&lt;Каталог вида&gt;/&lt;Имя&gt;/Ext/ObjectModule.bsl</c> (обработка → тот
     /// же <c>DataProcessors/…</c>, что и в v0.8.0-beta; вид — из <c>config-path</c>,
-    /// см. <see cref="ModuleInfo.MetadataObjectKind"/>) или
-    /// <c>&lt;Каталог вида&gt;/&lt;Имя&gt;/Ext/ManagerModule.bsl</c>. Модуль пакета —
+    /// см. <see cref="ModuleInfo.MetadataObjectKind"/>),
+    /// <c>&lt;Каталог вида&gt;/&lt;Имя&gt;/Ext/ManagerModule.bsl</c> или
+    /// <c>HTTPServices/&lt;Имя&gt;/Ext/Module.bsl</c> (модуль HTTP-сервиса).
+    /// Модуль пакета —
     /// плоско в корне вывода (<c>Zod.bsl</c>): в конфигурации 1С он живёт по имени,
     /// а не в дереве пакета.
     /// </summary>
@@ -185,9 +187,14 @@ public sealed class ProjectPipeline
         if (module.Kind.IsMetadataObjectModule())
         {
             var folder = module.MetadataObjectKind?.Folder;
-            var fileName = module.Kind == ModuleKind.ObjectModule
-                ? "ObjectModule.bsl"
-                : "ManagerModule.bsl";
+            var fileName = module.Kind switch
+            {
+                ModuleKind.ObjectModule => "ObjectModule.bsl",
+                // Модуль HTTP-сервиса в выгрузке конфигурации — просто Module.bsl:
+                // <c>HTTPServices/&lt;Имя&gt;/Ext/Module.bsl</c>.
+                ModuleKind.HttpServiceModule => "Module.bsl",
+                _ => "ManagerModule.bsl",
+            };
             if (folder is not null)
                 return $"{folder}/{module.ObjectName}/Ext/{fileName}";
         }
@@ -229,7 +236,7 @@ public sealed class ProjectPipeline
             return "Модули пакетов выводятся плоско по имени модуля — переименуйте один из модулей " +
                    "или перенесите одноимённый исходник в подкаталог проекта.";
         if (current.Kind.IsMetadataObjectModule() || owner.Kind.IsMetadataObjectModule())
-            return "Модуль объекта/менеджера пишется в раскладке выгрузки конфигурации " +
+            return "Модуль объекта/менеджера/HTTP-сервиса пишется в раскладке выгрузки конфигурации " +
                    "(<Каталог вида>/<Имя>/Ext/…) — проверьте имя объекта в манифесте.";
         return "Исходники вне каталога манифеста выводятся плоско по имени файла — " +
                "переименуйте файл или перенесите исходник в каталог проекта.";

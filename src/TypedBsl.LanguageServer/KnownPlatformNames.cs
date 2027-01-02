@@ -151,6 +151,18 @@ public sealed class KnownPlatformNames
             : Array.Empty<string>();
     }
 
+    /// <summary>
+    /// Сбросить индекс проекта: файлы метаданных (XML выгрузки и вклада)
+    /// изменились на диске (PKG-7h) — имена объектов теперь другие, а ключ
+    /// индекса (<see cref="BuildKey"/>) от содержимого не зависит (в нём только
+    /// пути и штамп папки вклада). Следующий запрос пересканирует каталоги.
+    /// </summary>
+    public void Invalidate(string indexKey)
+    {
+        if (string.IsNullOrEmpty(indexKey)) return;
+        _indexes.TryRemove(NormalizeKey(indexKey), out _);
+    }
+
     /// <summary>Есть ли root в индексе (для special-case в completion).</summary>
     public bool IsKnownRoot(string root) => RootRegexes.ContainsKey(root);
 

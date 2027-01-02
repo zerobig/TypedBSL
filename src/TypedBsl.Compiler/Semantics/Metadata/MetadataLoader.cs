@@ -326,6 +326,7 @@ public static class MetadataLoader
         var dimensions = new List<MetadataAttribute>();
         var resources = new List<MetadataAttribute>();
         var tabularSections = new List<MetadataTabularSection>();
+        var urlTemplates = new List<MetadataUrlTemplate>();
         var childObjects = root.Element(Md + "ChildObjects");
         if (childObjects is not null)
         {
@@ -353,6 +354,12 @@ public static class MetadataLoader
                 }
                 tabularSections.Add(new MetadataTabularSection(tsName, columns));
             }
+
+            // HTTP-сервис: шаблоны URL и их методы — тот же состав в ChildObjects,
+            // только без типов: шаблон строкой адреса, метод парой «HTTP-метод +
+            // обработчик».
+            foreach (var ut in childObjects.Elements(Md + "URLTemplate"))
+                if (ParseUrlTemplate(ut) is { } template) urlTemplates.Add(template);
         }
 
         return new MetadataEntity(
@@ -361,7 +368,39 @@ public static class MetadataLoader
             dimensions.Count > 0 ? dimensions : null,
             resources.Count > 0 ? resources : null,
             Uuid(root),
-            ValueType: valueType);
+            ValueType: valueType,
+            UrlTemplates: urlTemplates.Count > 0 ? urlTemplates : null);
+    }
+
+    /// <summary>
+    /// Шаблон URL HTTP-сервиса (<c>ChildObjects/URLTemplate</c>): имя, шаблон и
+    /// методы. <c>null</c> — у шаблона нет имени (битый XML).
+    /// </summary>
+    private static MetadataUrlTemplate? ParseUrlTemplate(XElement element)
+    {
+        var props = element.Element(Md + "Properties");
+        var name = props?.Element(Md + "Name")?.Value;
+        if (string.IsNullOrEmpty(name)) return null;
+
+        var methods = new List<MetadataUrlMethod>();
+        var children = element.Element(Md + "ChildObjects");
+        if (children is not null)
+        {
+            foreach (var method in children.Elements(Md + "Method"))
+            {
+                var methodProps = method.Element(Md + "Properties");
+                var methodName = methodProps?.Element(Md + "Name")?.Value;
+                if (string.IsNullOrEmpty(methodName)) continue;
+
+                methods.Add(new MetadataUrlMethod(
+                    methodName,
+                    methodProps?.Element(Md + "HTTPMethod")?.Value ?? string.Empty,
+                    methodProps?.Element(Md + "Handler")?.Value ?? string.Empty));
+            }
+        }
+
+        return new MetadataUrlTemplate(
+            name, props?.Element(Md + "Template")?.Value ?? string.Empty, methods);
     }
 
     private static MetadataAttribute? ParseAttribute(XElement attr, MetadataIndex index)

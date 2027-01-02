@@ -173,4 +173,115 @@ public class Semantic_MetadataKindTests
             Assert.False(kind.HasTabularSections && (kind.HasDimensions || kind.HasResources), kind.Kind);
         }
     }
+
+    // ───────────── ветка дерева метаданных (Plural) ─────────────
+
+    /// <summary>
+    /// Ветка дерева метаданных — вид во множественном числе, как в Конфигураторе:
+    /// с пробелами (<c>Регистры сведений</c>), а не именем коллекции BSL
+    /// (<c>РегистрыСведений</c>). У видов ветки не повторяются: иначе
+    /// «Справочники» и «Справочники» слились бы в одну.
+    /// </summary>
+    [Theory]
+    [InlineData("Catalog", "Справочники")]
+    [InlineData("InformationRegister", "Регистры сведений")]
+    [InlineData("AccumulationRegister", "Регистры накопления")]
+    [InlineData("SessionParameter", "Параметры сеанса")]
+    [InlineData("ChartOfCharacteristicTypes", "Планы видов характеристик")]
+    [InlineData("BusinessProcess", "Бизнес-процессы")]
+    [InlineData("HTTPService", "HTTP-сервисы")]
+    public void Plural_Is_Tree_Branch_Like_Configurator(string kind, string plural)
+        => Assert.Equal(plural, MetadataKind.ByKind(kind)!.Plural);
+
+    [Fact]
+    public void All_Has_Unique_Plural()
+    {
+        var plurals = MetadataKind.All.Select(k => k.Plural).ToList();
+        Assert.Equal(plurals.Count, plurals.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.All(MetadataKind.All, k => Assert.False(string.IsNullOrWhiteSpace(k.Plural), k.Kind));
+    }
+
+    /// <summary>
+    /// Порядок ветвей дерева — порядок таблицы видов (как в Конфигураторе:
+    /// справочники выше регистров). Вид не из таблицы — в конец.
+    /// </summary>
+    [Fact]
+    public void OrderOf_Follows_Table_Order()
+    {
+        Assert.True(MetadataKind.OrderOf("Catalog") < MetadataKind.OrderOf("InformationRegister"));
+        Assert.True(MetadataKind.OrderOf("Constant") < MetadataKind.OrderOf("Catalog"));
+        Assert.Equal(MetadataKind.All.Count, MetadataKind.OrderOf("Subsystem"));
+    }
+
+    // ───────────── таблица членов состава (MetadataMembers) ─────────────
+
+    /// <summary>
+    /// Таблица членов состава — одна строка на член: у каждого свой код (он же
+    /// подкоманда CLI и часть имени LSP-действия), названия по-русски и хотя бы
+    /// одна операция. Коды не повторяются: ими размечен ответ
+    /// <c>typedbsl/metadata/kinds</c> и разбираются действия.
+    /// </summary>
+    [Fact]
+    public void Member_Table_Has_Unique_Codes_And_Russian_Names()
+    {
+        var codes = MetadataMembers.All.Select(d => d.Code).ToList();
+        Assert.Equal(codes.Count, codes.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.Equal(Enum.GetValues<MetadataMemberKind>().Length, MetadataMembers.All.Count);
+
+        foreach (var descriptor in MetadataMembers.All)
+        {
+            Assert.False(string.IsNullOrWhiteSpace(descriptor.Code), descriptor.Kind.ToString());
+            Assert.False(string.IsNullOrWhiteSpace(descriptor.Noun), descriptor.Code);
+            Assert.False(string.IsNullOrWhiteSpace(descriptor.GenitiveSingular), descriptor.Code);
+            Assert.False(string.IsNullOrWhiteSpace(descriptor.GenitivePlural), descriptor.Code);
+            Assert.False(string.IsNullOrWhiteSpace(descriptor.Title), descriptor.Code);
+            // Тип пишется в XML только у того, у кого он есть в таблице.
+            if (descriptor.HasType) Assert.NotEqual(MetadataMemberOps.None, descriptor.Ops & MetadataMemberOps.SetType);
+            if (descriptor.InChildObjects) Assert.NotEqual("", descriptor.Tag);
+        }
+    }
+
+    /// <summary>
+    /// Имя действия собирается из кода и операции и разбирается обратно:
+    /// <c>add-enum-value</c>, <c>remove-attribute</c>, <c>set-value-type</c> (код
+    /// «value-type» уже кончается на «-type» — второго суффикса нет).
+    /// </summary>
+    [Fact]
+    public void Action_Names_Round_Trip()
+    {
+        Assert.Equal("add-enum-value", MetadataMembers.Action(MetadataMemberOps.Add, MetadataMemberKind.EnumValue));
+        Assert.Equal("remove-enum-value", MetadataMembers.Action(MetadataMemberOps.Remove, MetadataMemberKind.EnumValue));
+        Assert.Equal("set-value-type", MetadataMembers.Action(MetadataMemberOps.SetType, MetadataMemberKind.ValueType));
+        Assert.Equal("set-attribute-type", MetadataMembers.Action(MetadataMemberOps.SetType, MetadataMemberKind.Attribute));
+
+        foreach (var action in MetadataMembers.AllActions())
+        {
+            Assert.True(MetadataMembers.TryParseAction(action, out var op, out var member), action);
+            Assert.Equal(action, MetadataMembers.Action(op, member));
+        }
+
+        // У значения перечисления типа нет — set-… для него не собирается.
+        Assert.False(MetadataMembers.TryParseAction("set-enum-value-type", out _, out _));
+        // Действие не из таблицы — не разбирается (remove объекта целиком — отдельно).
+        Assert.False(MetadataMembers.TryParseAction("remove", out _, out _));
+    }
+
+    /// <summary>
+    /// Операции вида выводятся из состава вида и таблицы членов: у перечисления —
+    /// добавить и удалить значение, у константы — только сменить тип, у
+    /// HTTP-сервиса — добавить и удалить шаблон URL. Новый член состава с
+    /// операцией появляется в этом списке без правки видов.
+    /// </summary>
+    [Fact]
+    public void Actions_Are_Derived_From_Composition_And_Member_Table()
+    {
+        Assert.Equal(new[] { "add-enum-value", "remove-enum-value" },
+            MetadataMembers.Actions(MetadataKind.ByKind("Enum")!));
+        Assert.Equal(new[] { "set-value-type" },
+            MetadataMembers.Actions(MetadataKind.ByKind("Constant")!));
+        Assert.Equal(new[] { "add-url-template", "remove-url-template" },
+            MetadataMembers.Actions(MetadataKind.ByKind("HTTPService")!));
+        Assert.Contains("add-dimension", MetadataMembers.Actions(MetadataKind.ByKind("InformationRegister")!));
+        Assert.DoesNotContain("add-tabular-section", MetadataMembers.Actions(MetadataKind.ByKind("InformationRegister")!));
+    }
 }

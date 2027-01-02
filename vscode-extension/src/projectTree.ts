@@ -1,15 +1,28 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { LanguageClient } from 'vscode-languageclient/node';
+import {
+    MetadataGroup, MetadataMember, metadataGroups, ProjectMetadataDto,
+    ProjectTabularSectionDto, ProjectUrlTemplateDto, splitAttribute,
+} from './metadataModel';
 import { LspRange, TestCaseDto, TestSuiteDto, TestsListResult } from './testExplorer';
-import { samePath } from './workspaceProjects';
+import { isInsideFolder, samePath } from './workspaceProjects';
 
-// Панель «TypedBSL: Проект» в боковой панели: проекты окна → модули и наборы
-// тестов. Данные — у сервера: `typedbsl/projects/list` (проекты, модули, Records
-// по уже загруженному ProjectContext) и `typedbsl/tests/list` (наборы и кейсы —
-// тот же запрос, что у Test Explorer). Расширение дерево только показывает:
-// клик открывает файл (у Record'а и кейса — на его строке), контекстное меню
-// запускает тесты и показывает сгенерированный BSL (P5-52).
+// Панель «TypedBSL: Проект» в боковой панели: проекты окна → модули, метаданные
+// вклада и наборы тестов. Данные — у сервера: `typedbsl/projects/list` (проекты,
+// модули, Records по уже загруженному ProjectContext, объекты вклада метаданных)
+// и `typedbsl/tests/list` (наборы и кейсы — тот же запрос, что у Test Explorer).
+// Расширение дерево только показывает: клик открывает файл (у Record'а и кейса —
+// на его строке), контекстное меню запускает тесты и показывает сгенерированный
+// BSL (P5-52).
+//
+// Метаданные вклада — деревом, как в Конфигураторе 1С: вид (`Справочники`,
+// `Регистры сведений`, …) → объект → состав (`Измерения`, `Ресурсы`,
+// `Реквизиты`, `Табличные части` → их реквизиты, `Значения`) →
+// элементы с типом. Состав приходит готовым (`metadataModel.ts`), здесь только
+// его показ: что у вида бывает — знает сервер (`MetadataKind.Members`).
+// Тип значения константы и параметра сеанса — в строке объекта, рядом с именем:
+// так же, как тип реквизита, а не отдельной веткой дерева.
 
 /// Record модуля: имя и позиция объявления.
 interface ProjectRecordDto {
@@ -28,24 +41,6 @@ interface ProjectModuleDto {
     /// Версия пакета (`0.5.0`); у `path`-зависимости её нет.
     packageVersion?: string | null;
     records: ProjectRecordDto[];
-}
-
-/// Объект вклада метаданных проекта (`provides.metadata`): вид, имя, uuid,
-/// файл XML и реквизиты — тот же список, что у `typedbsl metadata list`.
-interface ProjectMetadataDto {
-    kind: string;
-    /// Русское имя вида (`Справочник`) — то, что видно в дереве.
-    title: string;
-    name: string;
-    uuid?: string | null;
-    /// Абсолютный путь XML — узел открывает его в редакторе.
-    file: string;
-    attributes: string[];
-    /// Измерения и ресурсы регистра: командами не правятся, но в подсказке
-    /// видны — иначе регистр сведений выглядит пустым.
-    dimensions?: string[];
-    resources?: string[];
-    values: string[];
 }
 
 /// Проект окна (`typedbsl.json`).
@@ -67,14 +62,29 @@ interface ProjectsListResult {
 }
 
 /// Узел дерева. `resourceUri` — файл узла: по нему работают «показать
-/// сгенерированный BSL» и открытие файла из контекстного меню.
+/// сгенерированный BSL», правка состава метаданных и открытие файла из
+/// контекстного меню. У ветвей и элементов состава метаданных это файл
+/// объекта вклада: правка состава вызывается с любого уровня дерева.
+///
+/// Метаданные вклада — иерархией, как в Конфигураторе 1С:
+/// `metadata` (вклад) → `metadataKind` (вид: «Справочники», «Регистры сведений»)
+/// → `metadataObject` (объект; у константы и параметра сеанса в описании — тип
+/// значения) → `metadataGroup` (состав: «Измерения»,
+/// «Ресурсы», «Реквизиты», «Табличные части», «Значения») →
+/// `metadataSection` (табличная часть) → `metadataMember` (реквизит, измерение,
+/// ресурс, значение — имя и тип).
 type ProjectNode =
     | { kind: 'project'; project: ProjectDto; resourceUri: vscode.Uri }
     | { kind: 'modules'; project: ProjectDto }
     | { kind: 'module'; project: ProjectDto; module: ProjectModuleDto; resourceUri: vscode.Uri }
     | { kind: 'record'; project: ProjectDto; module: ProjectModuleDto; record: ProjectRecordDto; resourceUri: vscode.Uri }
     | { kind: 'metadata'; project: ProjectDto }
+    | { kind: 'metadataKind'; project: ProjectDto; groupTitle: string; entities: ProjectMetadataDto[] }
     | { kind: 'metadataObject'; project: ProjectDto; entity: ProjectMetadataDto; resourceUri: vscode.Uri }
+    | { kind: 'metadataGroup'; project: ProjectDto; entity: ProjectMetadataDto; group: MetadataGroup; resourceUri: vscode.Uri }
+    | { kind: 'metadataSection'; project: ProjectDto; entity: ProjectMetadataDto; group: MetadataGroup; section: ProjectTabularSectionDto; resourceUri: vscode.Uri }
+    | { kind: 'metadataUrlTemplate'; project: ProjectDto; entity: ProjectMetadataDto; group: MetadataGroup; urlTemplate: ProjectUrlTemplateDto; resourceUri: vscode.Uri }
+    | { kind: 'metadataMember'; project: ProjectDto; entity: ProjectMetadataDto; code: string; section?: string; member: MetadataMember; detail: string; resourceUri: vscode.Uri }
     | { kind: 'tests'; project: ProjectDto }
     | { kind: 'suite'; project: ProjectDto; suite: TestSuiteDto; resourceUri: vscode.Uri }
     | { kind: 'case'; project: ProjectDto; suite: TestSuiteDto; testCase: TestCaseDto; resourceUri: vscode.Uri }
@@ -87,12 +97,14 @@ export interface TestRunner {
 
 /// Регистрирует дерево `typedbsl.project`. `manifestWatcher` — общий watcher
 /// `**/typedbsl.json` из `activate`: проект появился/исчез/изменился — дерево
-/// перестраивается.
+/// перестраивается. `metadataWatcher` — watcher файлов метаданных
+/// (`**/*.{xml,mdo}`): правка объекта в XML меняет то, что показывает дерево.
 export function registerProjectTree(
     context: vscode.ExtensionContext,
     getClient: () => LanguageClient | undefined,
     runner: TestRunner,
     manifestWatcher: vscode.FileSystemWatcher,
+    metadataWatcher: vscode.FileSystemWatcher,
 ): { refresh(): Promise<void> } {
     const provider = new ProjectTreeProvider(getClient);
     const view = vscode.window.createTreeView('typedbsl.project', {
@@ -122,6 +134,23 @@ export function registerProjectTree(
         manifestWatcher.onDidChange(() => void provider.refresh()),
         manifestWatcher.onDidDelete(() => void provider.refresh()),
         vscode.workspace.onDidChangeWorkspaceFolders(() => void provider.refresh()),
+    );
+
+    // Метаданные — не `.tbsl`: сохранение XML не приходит как сохранение
+    // модуля, а правят их и вовсе не из VS Code (выгрузка Конфигуратора, git,
+    // EDT). Состав вклада дерево спрашивает у сервера заново, поэтому для
+    // свежести достаточно перестроить дерево — и перестроить один раз на
+    // пачку событий (правка файла в редакторе даёт их несколько).
+    const refreshMetadata = debounce(() => void provider.refresh(), 600);
+    const onMetadataFile = (uri: vscode.Uri): void => {
+        // Только внутри проектов окна: случайные xml в окне (настройки, шрифты)
+        // дерево не дёргают.
+        if (provider.belongsToProject(uri.fsPath)) refreshMetadata();
+    };
+    context.subscriptions.push(
+        metadataWatcher.onDidCreate(onMetadataFile),
+        metadataWatcher.onDidChange(onMetadataFile),
+        metadataWatcher.onDidDelete(onMetadataFile),
     );
 
     return { refresh: () => provider.refresh() };
@@ -240,11 +269,95 @@ class ProjectTreeProvider implements vscode.TreeDataProvider<ProjectNode> {
                     resourceUri: vscode.Uri.file(node.module.file),
                 }));
             case 'metadata':
-                return node.project.metadata.map((entity) => ({
+                return kindGroups(node.project).map((group) => ({
+                    kind: 'metadataKind' as const,
+                    project: node.project,
+                    groupTitle: group.title,
+                    entities: group.entities,
+                }));
+            case 'metadataKind':
+                return node.entities.map((entity) => ({
                     kind: 'metadataObject' as const,
                     project: node.project,
                     entity,
                     resourceUri: vscode.Uri.file(entity.file),
+                }));
+            case 'metadataObject':
+                return metadataGroups(node.entity).map((group) => ({
+                    kind: 'metadataGroup' as const,
+                    project: node.project,
+                    entity: node.entity,
+                    group,
+                    resourceUri: vscode.Uri.file(node.entity.file),
+                }));
+            case 'metadataGroup': {
+                const { entity, group } = node;
+                // Табличная часть — сама ветка со своими реквизитами, а не строка
+                // состава: у неё дети (колонки), как «Табличные части → Состав →
+                // Реквизиты» в Конфигураторе.
+                if (group.code === 'tabular-section') {
+                    return group.sections.map((section) => ({
+                        kind: 'metadataSection' as const,
+                        project: node.project,
+                        entity,
+                        group,
+                        section,
+                        resourceUri: vscode.Uri.file(entity.file),
+                    }));
+                }
+                // Шаблон URL HTTP-сервиса — тоже ветка: у него адрес и свои методы.
+                if (group.code === 'url-template') {
+                    return group.urlTemplates.map((urlTemplate) => ({
+                        kind: 'metadataUrlTemplate' as const,
+                        project: node.project,
+                        entity,
+                        group,
+                        urlTemplate,
+                        resourceUri: vscode.Uri.file(entity.file),
+                    }));
+                }
+                return group.members.map((member) => ({
+                    kind: 'metadataMember' as const,
+                    project: node.project,
+                    entity,
+                    code: group.code,
+                    member,
+                    // Тип есть только у реквизитов/измерений/ресурсов: значения
+                    // перечисления их не имеют.
+                    detail: group.code === 'enum-value'
+                        ? ''
+                        : member.type || 'Любое',
+                    resourceUri: vscode.Uri.file(entity.file),
+                }));
+            }
+            case 'metadataSection':
+                return node.section.columns.map((raw) => {
+                    const member = splitAttribute(raw);
+                    return {
+                        kind: 'metadataMember' as const,
+                        project: node.project,
+                        entity: node.entity,
+                        code: 'attribute',
+                        section: node.section.name,
+                        member,
+                        detail: member.type || 'Любое',
+                        resourceUri: vscode.Uri.file(node.entity.file),
+                    };
+                });
+            // Методы шаблона URL: в описании — HTTP-метод и обработчик, как у
+            // реквизита тип («GET → получитьПакет»).
+            case 'metadataUrlTemplate':
+                return node.urlTemplate.methods.map((method) => ({
+                    kind: 'metadataMember' as const,
+                    project: node.project,
+                    entity: node.entity,
+                    code: 'url-method',
+                    section: node.urlTemplate.name,
+                    member: { name: method.name, type: '' },
+                    detail: method.httpMethod && method.handler
+                        ? `${method.httpMethod} → ${method.handler}`
+                        : method.httpMethod || method.handler,
+                    resourceUri: vscode.Uri.file(node.entity.file),
                 }));
             case 'tests':
                 return this.suitesOf(node.project).map((suite) => ({
@@ -276,6 +389,26 @@ class ProjectTreeProvider implements vscode.TreeDataProvider<ProjectNode> {
     private suitesOf(project: ProjectDto): TestSuiteDto[] {
         return this.suites.filter((suite) => samePath(suite.manifest, project.manifest));
     }
+
+    /// Файл внутри проекта окна: выгрузка конфигурации и вклад метаданных лежат
+    /// в папке проекта (`directory` из манифеста) — их правка меняет дерево.
+    belongsToProject(file: string): boolean {
+        return this.projects.some((project) =>
+            project.directory !== '' && isInsideFolder(file, project.directory));
+    }
+}
+
+/// Отложенный вызов: пачка событий watcher'а (одна правка файла в редакторе —
+/// это несколько onDidChange подряд) схлопывается в один вызов через `delay` мс.
+function debounce(action: () => void, delay: number): () => void {
+    let timer: NodeJS.Timeout | undefined;
+    return () => {
+        if (timer !== undefined) clearTimeout(timer);
+        timer = setTimeout(() => {
+            timer = undefined;
+            action();
+        }, delay);
+    };
 }
 
 /// Элемент дерева узла. `suiteCount` — наборов у проекта (для группы «Тесты»).
@@ -303,8 +436,20 @@ function buildItem(node: ProjectNode, suiteCount: number): vscode.TreeItem {
         case 'metadata':
             return groupItem(`Метаданные вклада (${node.project.metadata.length})`,
                 `metadata|${node.project.manifest}`, 'database');
+        case 'metadataKind':
+            return groupItem(`${node.groupTitle} (${node.entities.length})`,
+                `metadataKind|${node.project.manifest}|${node.groupTitle}`, 'folder',
+                vscode.TreeItemCollapsibleState.Collapsed);
         case 'metadataObject':
             return metadataItem(node);
+        case 'metadataGroup':
+            return metadataGroupItem(node);
+        case 'metadataSection':
+            return metadataSectionItem(node);
+        case 'metadataUrlTemplate':
+            return metadataUrlTemplateItem(node);
+        case 'metadataMember':
+            return metadataMemberItem(node);
         case 'tests':
             return groupItem(`Тесты (${suiteCount})`,
                 `tests|${node.project.manifest}`, 'beaker',
@@ -403,14 +548,22 @@ function recordItem(
 }
 
 /// Узел объекта вклада метаданных: имя, вид в описании, в подсказке — файл
-/// вклада, uuid и реквизиты (то же, что печатает `typedbsl metadata list`).
+/// вклада и uuid; дети — состав объекта (измерения, ресурсы, реквизиты,
+/// табличные части, значения). У константы и параметра сеанса состава-ветки нет:
+/// тип значения стоит в описании рядом с именем — как тип реквизита.
 function metadataItem(
     node: Extract<ProjectNode, { kind: 'metadataObject' }>,
 ): vscode.TreeItem {
     const { project, entity } = node;
-    const item = new vscode.TreeItem(entity.name, vscode.TreeItemCollapsibleState.None);
+    const hasGroups = metadataGroups(entity).length > 0;
+    const item = new vscode.TreeItem(entity.name,
+        hasGroups
+            ? vscode.TreeItemCollapsibleState.Collapsed
+            : vscode.TreeItemCollapsibleState.None);
     item.id = `metadata|${project.manifest}|${entity.kind}|${entity.name}`;
-    item.description = entity.title;
+    item.description = entity.valueType
+        ? `${entity.title} · ${entity.valueType}`
+        : entity.title;
     item.tooltip = metadataTooltip(entity);
     item.iconPath = new vscode.ThemeIcon('symbol-field');
     item.contextValue = 'typedbslMetadataObject';
@@ -422,13 +575,129 @@ function metadataItem(
     return item;
 }
 
-/// Подсказка объекта метаданных: файл, uuid, реквизиты/измерения/ресурсы/значения.
+/// Ветка состава объекта — как в Конфигураторе: «Измерения», «Ресурсы»,
+/// «Реквизиты», «Табличные части», «Значения». Число элементов
+/// в заголовке: у табличных частей — сколько их, у остальных — сколько строк.
+function metadataGroupItem(
+    node: Extract<ProjectNode, { kind: 'metadataGroup' }>,
+): vscode.TreeItem {
+    const { project, entity, group } = node;
+    const count = group.code === 'tabular-section' ? group.sections.length : group.members.length;
+    const item = new vscode.TreeItem(`${group.title} (${count})`,
+        vscode.TreeItemCollapsibleState.Collapsed);
+    item.id = `metadataGroup|${project.manifest}|${entity.kind}|${entity.name}|${group.code}`;
+    item.iconPath = new vscode.ThemeIcon(memberIcon(group.code));
+    item.contextValue = 'typedbslMetadataGroup';
+    return item;
+}
+
+/// Табличная часть объекта: имя, число реквизитов в описании; дети — её
+/// реквизиты (`metadataMember`).
+function metadataSectionItem(
+    node: Extract<ProjectNode, { kind: 'metadataSection' }>,
+): vscode.TreeItem {
+    const { project, entity, section } = node;
+    const item = new vscode.TreeItem(section.name,
+        section.columns.length > 0
+            ? vscode.TreeItemCollapsibleState.Collapsed
+            : vscode.TreeItemCollapsibleState.None);
+    item.id = `metadataSection|${project.manifest}|${entity.kind}|${entity.name}|${section.name}`;
+    item.description = `реквизитов: ${section.columns.length}`;
+    item.iconPath = new vscode.ThemeIcon('table');
+    item.contextValue = 'typedbslMetadataSection';
+    item.command = {
+        command: 'typedbsl.openProjectNode',
+        title: 'Открыть объект метаданных',
+        arguments: [node],
+    };
+    return item;
+}
+
+/// Шаблон URL HTTP-сервиса: имя, шаблон адреса в описании; дети — его методы
+/// (`metadataMember` с кодом `url-method`).
+function metadataUrlTemplateItem(
+    node: Extract<ProjectNode, { kind: 'metadataUrlTemplate' }>,
+): vscode.TreeItem {
+    const { project, entity, urlTemplate } = node;
+    const item = new vscode.TreeItem(urlTemplate.name,
+        urlTemplate.methods.length > 0
+            ? vscode.TreeItemCollapsibleState.Collapsed
+            : vscode.TreeItemCollapsibleState.None);
+    item.id = `metadataUrlTemplate|${project.manifest}|${entity.kind}|${entity.name}|${urlTemplate.name}`;
+    if (urlTemplate.template) item.description = urlTemplate.template;
+    item.tooltip = `${entity.title}.${entity.name}: шаблон URL ${urlTemplate.name}` +
+        (urlTemplate.template ? ` — ${urlTemplate.template}` : '');
+    item.iconPath = new vscode.ThemeIcon('link');
+    item.contextValue = 'typedbslMetadataUrlTemplate';
+    item.command = {
+        command: 'typedbsl.openProjectNode',
+        title: 'Открыть объект метаданных',
+        arguments: [node],
+    };
+    return item;
+}
+
+/// Элемент состава объекта (реквизит, измерение, ресурс, значение, тип):
+/// имя и тип в описании, клик открывает файл объекта — XML вклада.
+function metadataMemberItem(
+    node: Extract<ProjectNode, { kind: 'metadataMember' }>,
+): vscode.TreeItem {
+    const { project, entity, member, code, section } = node;
+    const item = new vscode.TreeItem(member.name, vscode.TreeItemCollapsibleState.None);
+    item.id = `metadataMember|${project.manifest}|${entity.kind}|${entity.name}|${code}|${section ?? ''}|${member.name}`;
+    if (node.detail) item.description = node.detail;
+    item.tooltip = `${entity.title}.${entity.name}: ${member.name}${node.detail ? ` — ${node.detail}` : ''}`;
+    item.iconPath = new vscode.ThemeIcon(memberIcon(code));
+    item.contextValue = 'typedbslMetadataMember';
+    item.command = {
+        command: 'typedbsl.openProjectNode',
+        title: 'Открыть объект метаданных',
+        arguments: [node],
+    };
+    return item;
+}
+
+/// Иконка члена состава: измерения — ключ, ресурсы — число, реквизиты — поле,
+/// табличные части — таблица, значения перечисления — перечисление, тип значения — константа.
+function memberIcon(code: string): string {
+    switch (code) {
+        case 'dimension': return 'key';
+        case 'resource': return 'symbol-number';
+        case 'tabular-section': return 'table';
+        case 'enum-value': return 'symbol-enum';
+        case 'value-type': return 'symbol-constant';
+        case 'url-template': return 'link';
+        case 'url-method': return 'symbol-method';
+        default: return 'symbol-field';
+    }
+}
+
+/// Ветки видов метаданных вклада в порядке сервера (таблица видов, как в
+/// Конфигураторе: константы, справочники, документы, … регистры, HTTP-сервисы).
+function kindGroups(project: ProjectDto): Array<{ title: string; entities: ProjectMetadataDto[] }> {
+    const groups: Array<{ title: string; entities: ProjectMetadataDto[] }> = [];
+    for (const entity of project.metadata) {
+        const title = entity.group ?? entity.kind;
+        const existing = groups.find((g) => g.title === title);
+        if (existing) existing.entities.push(entity);
+        else groups.push({ title, entities: [entity] });
+    }
+    return groups;
+}
+
+/// Подсказка объекта метаданных: файл, uuid, тип значения, реквизиты/измерения/ресурсы/значения.
 function metadataTooltip(entity: ProjectMetadataDto): vscode.MarkdownString {
     const lines = [entity.file, `uuid: ${entity.uuid ?? 'не указан'}`];
+    if (entity.valueType) lines.push(`Тип значения: ${entity.valueType}`);
     if (entity.attributes.length > 0) lines.push(`Реквизиты: ${entity.attributes.join(', ')}`);
     if ((entity.dimensions ?? []).length > 0) lines.push(`Измерения: ${entity.dimensions!.join(', ')}`);
     if ((entity.resources ?? []).length > 0) lines.push(`Ресурсы: ${entity.resources!.join(', ')}`);
     if (entity.values.length > 0) lines.push(`Значения: ${entity.values.join(', ')}`);
+    for (const ut of entity.urlTemplates ?? []) {
+        const methods = ut.methods.map((m) => `${m.name} (${m.httpMethod} → ${m.handler})`);
+        lines.push(`Шаблон URL ${ut.name}: ${ut.template}` +
+            (methods.length > 0 ? ` — ${methods.join(', ')}` : ''));
+    }
     return new vscode.MarkdownString(lines.join('  \n'));
 }
 
@@ -496,6 +765,9 @@ function openTarget(node: ProjectNode): { file: string; position?: vscode.Positi
         case 'record':
             return { file: node.module.file, position: toPosition(node.record.range) };
         case 'metadataObject':
+        case 'metadataSection':
+        case 'metadataUrlTemplate':
+        case 'metadataMember':
             return { file: node.entity.file };
         case 'suite':
             return { file: node.suite.file, position: toPosition(node.suite.range) };

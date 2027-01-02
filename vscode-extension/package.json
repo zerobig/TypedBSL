@@ -198,7 +198,7 @@
         },
         {
           "command": "typedbsl.editMetadata",
-          "when": "view == typedbsl.project && viewItem == typedbslMetadataObject",
+          "when": "view == typedbsl.project && viewItem =~ /^typedbsl(MetadataObject|MetadataGroup|MetadataSection|MetadataMember)$/",
           "group": "2_metadata@1"
         }
       ],

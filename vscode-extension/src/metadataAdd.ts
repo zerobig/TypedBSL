@@ -2,17 +2,22 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { LanguageClient } from 'vscode-languageclient/node';
+import { pickType } from './metadataType';
 import { findProjectManifests } from './workspaceProjects';
 
 // Команда «TypedBSL: добавить объект метаданных» (PKG-7h): тот же результат,
-// что у `typedbsl metadata add <вид> <Имя> [--attr "Имя: Тип"]`, но мастером в
-// редакторе — без терминала и без выгрузки из Конфигуратора.
+// что у `typedbsl metadata add <вид> <Имя> [--dimension|--resource|--attr "Имя: Тип"]`,
+// но мастером в редакторе — без терминала и без выгрузки из Конфигуратора.
 //
-// Расширение только спрашивает (проект → вид → имя → реквизиты/значения) и
-// показывает итог; файл вклада, детерминированный uuid и правку typedbsl.json
-// делает сервер (`typedbsl/metadata/add` → MetadataScaffolder). Список видов
+// Расширение только спрашивает (проект → вид → имя → измерения, ресурсы,
+// реквизиты, значения) и показывает итог; файл вклада, детерминированный uuid
+// и правку typedbsl.json делает сервер (`typedbsl/metadata/add` →
+// MetadataScaffolder). Список видов
 // тоже у сервера (`typedbsl/metadata/kinds` → MetadataKind.All) — дублировать
 // таблицу видов в TypeScript значило бы расхождение при добавлении нового вида.
+// Тип реквизита выбирается диалогом (`metadataType.ts` → `pickType`): список
+// типов даёт `typedbsl/metadata/types`, а не строка «Имя: Тип», где опечатка
+// видна только после отказа скаффолдера.
 
 /// Вид объекта метаданных (ответ `typedbsl/metadata/kinds`).
 ///
@@ -20,7 +25,7 @@ import { findProjectManifests } from './workspaceProjects';
 /// измерения и ресурсы, а табличных частей нет — расширение не должно помнить
 /// это по видам. Коды — те же, что у подкоманд `metadata add|remove`:
 /// `attribute`, `tabular-section`, `dimension`, `resource`, `enum-value`,
-/// `value-type`, `url-template`.
+/// `value-type`, `url-template`, `url-method`.
 export interface MetadataKindDto {
     /// XML-тег вида (`Catalog`) — его принимает `metadata add`.
     kind: string;
@@ -43,6 +48,7 @@ const MEMBER_TITLES: Record<string, string> = {
     'enum-value': 'значения перечисления',
     'value-type': 'тип значения',
     'url-template': 'шаблоны URL',
+    'url-method': 'методы шаблонов URL',
 };
 
 interface MetadataKindsResult {
@@ -67,6 +73,10 @@ export interface MetadataAddResult {
     manifestChanged: boolean;
     contribution: string;
     attributes: string[];
+    /// Измерения регистра строками «Имя: Тип».
+    dimensions?: string[];
+    /// Ресурсы регистра строками «Имя: Тип».
+    resources?: string[];
     values: string[];
     /// Тип значения объекта-значения (константа, параметр сеанса).
     valueType?: string | null;
@@ -122,26 +132,35 @@ async function addMetadata(
     if (!name) return;
 
     const attributes: MetadataAttributeParams[] = [];
+    const dimensions: MetadataAttributeParams[] = [];
+    const resources: MetadataAttributeParams[] = [];
     const values: string[] = [];
     let valueType = '';
     if (kind.editable.includes('value-type')) {
         // Константа и параметр сеанса: не реквизиты, а один тип значения —
-        // без него платформа объект не загрузит, поэтому поле обязательное.
-        const typeText = await vscode.window.showInputBox({
-            title: `${kind.title}.${name.trim()}: тип значения`,
-            prompt: 'Тип значения — как у реквизита: «Строка(200)», «Число(10,2)», «Булево», «СправочникСсылка.Товары».',
-            placeHolder: 'Строка(200)',
-            value: 'Строка(200)',
-            validateInput: (value) => value.trim().length === 0
-                ? 'Укажите тип значения — без него объект не загрузится платформой.'
-                : undefined,
-        });
+        // без него платформа объект не загрузит, поэтому пункта «Любое» в
+        // форме нет, а тип выбирается диалогом (`pickType`).
+        const typeText = await pickType(
+            client, manifest, `${kind.title}.${name.trim()}: тип значения`,
+            { required: true });
         if (typeText === undefined) return;
         valueType = typeText.trim();
     } else if (kind.members.includes('enum-value')) {
         if (!await collectValues(kind, name.trim(), values)) return;
     } else {
-        if (!await collectAttributes(kind, name.trim(), attributes)) return;
+        // Что спрашивать — из состава вида (`editable` от сервера): у регистра
+        // сведений это измерения, ресурсы и реквизиты, у справочника — только
+        // реквизиты. Порядок — как в дереве Конфигуратора.
+        const targets: Record<MemberCode, MetadataAttributeParams[]> = {
+            dimension: dimensions,
+            resource: resources,
+            attribute: attributes,
+        };
+        for (const code of ['dimension', 'resource', 'attribute'] as MemberCode[]) {
+            if (!kind.editable.includes(code)) continue;
+            if (!await collectMembers(client, manifest, kind, name.trim(), code, targets[code]))
+                return;
+        }
     }
 
     let result: MetadataAddResult;
@@ -151,6 +170,8 @@ async function addMetadata(
             kind: kind.kind,
             name: name.trim(),
             attributes,
+            dimensions,
+            resources,
             values,
             type: valueType,
         });
@@ -280,49 +301,97 @@ function describeKind(dto: MetadataKindDto): string {
     const members = dto.members.map((m) => MEMBER_TITLES[m] ?? m).join(', ');
     if (dto.editable.includes('value-type')) return `тип значения задаётся в мастере · состав: ${members}`;
     if (dto.members.includes('enum-value')) return `значения перечисления задаются в мастере · состав: ${members}`;
-    return dto.editable.includes('attribute')
-        ? `реквизиты задаются в мастере · состав: ${members}`
-        : `состав: ${members}`;
+    const what = (['dimension', 'resource', 'attribute'] as MemberCode[])
+        .filter((code) => dto.editable.includes(code))
+        .map((code) => MEMBER_TITLES[code])
+        .join(', ');
+    return what ? `${what} задаются в мастере · состав: ${members}` : `состав: ${members}`;
 }
 
-/// Реквизиты объекта: `Имя` или `Имя: Тип` в цикле, пустая строка — готово.
+/// Члены состава, которые мастер спрашивает списком «Имя: Тип».
+type MemberCode = 'dimension' | 'resource' | 'attribute';
+
+/// Слова для вопросов мастера об одном роде членов состава.
+interface MemberWords {
+    /// Заголовок окна ввода: «Реквизиты Справочник.ЗдНастройки».
+    title: string;
+    /// Род в именительном падеже: «Реквизит: «Имя» или «Имя: Тип»…».
+    noun: string;
+    /// Род в родительном: «Имя реквизита — идентификатор 1С…».
+    nounGen: string;
+    /// Чем кончается подсказка, если ничего не введено: «объект без реквизитов».
+    none: string;
+    /// Пример ввода.
+    placeHolder: string;
+}
+
+const MEMBER_WORDS: Record<MemberCode, MemberWords> = {
+    dimension: {
+        title: 'Измерения',
+        noun: 'Измерение',
+        nounGen: 'измерения',
+        none: 'объект без измерений',
+        placeHolder: 'Валюта',
+    },
+    resource: {
+        title: 'Ресурсы',
+        noun: 'Ресурс',
+        nounGen: 'ресурса',
+        none: 'объект без ресурсов',
+        placeHolder: 'Курс',
+    },
+    attribute: {
+        title: 'Реквизиты',
+        noun: 'Реквизит',
+        nounGen: 'реквизита',
+        none: 'объект без реквизитов',
+        placeHolder: 'АдресСервиса',
+    },
+};
+
+/// Члены состава объекта (измерения, ресурсы, реквизиты): имя в цикле, затем
+/// тип — диалогом (`pickType`). Имя — идентификатор 1С; тип списком, а не
+/// строкой «Имя: Тип»: опечатка в типе не должна уезжать в файл.
 /// `false` — пользователь отменил мастер (Esc) — объект не создаём.
-async function collectAttributes(
+async function collectMembers(
+    client: LanguageClient,
+    manifest: string,
     kind: MetadataKindDto,
     entityName: string,
-    attributes: MetadataAttributeParams[],
+    code: MemberCode,
+    members: MetadataAttributeParams[],
 ): Promise<boolean> {
+    const words = MEMBER_WORDS[code];
     const seen = new Set<string>();
     while (true) {
         const raw = await vscode.window.showInputBox({
-            title: `Реквизиты ${kind.title}.${entityName}`,
-            prompt: attributes.length === 0
-                ? 'Реквизит: «Имя» или «Имя: Тип». Enter на пустом поле — объект без реквизитов.'
-                : 'Ещё реквизит: «Имя: Тип». Enter на пустом поле — готово.',
-            placeHolder: 'АдресСервиса: Строка(200)',
+            title: `${words.title} ${kind.title}.${entityName}`,
+            prompt: members.length === 0
+                ? `${words.noun}: имя — идентификатор 1С. Enter на пустом поле — ${words.none}.`
+                : `Ещё ${words.nounGen}: имя. Enter на пустом поле — готово.`,
+            placeHolder: words.placeHolder,
             validateInput: (value) => {
-                const text = value.trim();
-                if (text.length === 0) return undefined;
-                const colon = text.indexOf(':');
-                const attrName = (colon < 0 ? text : text.slice(0, colon)).trim();
-                if (!isIdentifier(attrName)) {
-                    return 'Имя реквизита — идентификатор 1С: буква или «_», затем буквы, цифры, «_».';
+                const memberName = value.trim();
+                if (memberName.length === 0) return undefined;
+                if (!isIdentifier(memberName)) {
+                    return `Имя ${words.nounGen} — идентификатор 1С: буква или «_», затем буквы, цифры, «_».`;
                 }
-                if (seen.has(attrName.toLowerCase())) {
-                    return `Реквизит «${attrName}» уже объявлен.`;
+                if (seen.has(memberName.toLowerCase())) {
+                    return `${words.noun} «${memberName}» уже объявлен.`;
                 }
                 return undefined;
             },
         });
         if (raw === undefined) return false;
-        const text = raw.trim();
-        if (text.length === 0) return true;
+        const memberName = raw.trim();
+        if (memberName.length === 0) return true;
 
-        const colon = text.indexOf(':');
-        const attrName = (colon < 0 ? text : text.slice(0, colon)).trim();
-        const type = colon < 0 ? '' : text.slice(colon + 1).trim();
-        seen.add(attrName.toLowerCase());
-        attributes.push({ name: attrName, type });
+        const type = await pickType(
+            client, manifest,
+            `Тип ${words.nounGen} ${memberName} (${kind.title}.${entityName})`);
+        if (type === undefined) return false;
+        seen.add(memberName.toLowerCase());
+        members.push({ name: memberName, type });
     }
 }
 

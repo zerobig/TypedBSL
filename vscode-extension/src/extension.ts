@@ -97,6 +97,14 @@ export function activate(context: vscode.ExtensionContext): void {
     const manifestWatcher = vscode.workspace.createFileSystemWatcher('**/typedbsl.json');
     context.subscriptions.push(manifestWatcher);
 
+    // Файлы метаданных (`*.xml` — выгрузка Designer и вклад проекта, `*.mdo` —
+    // выгрузка EDT, PKG-7h): их правят не из `.tbsl`-редактора, поэтому ни
+    // `didSave` модуля, ни watcher манифеста об изменениях не сообщают. События
+    // идут серверу (перечитать метаданные проекта и пересканировать ссылки) и
+    // дереву «Проект» (перестроить).
+    const metadataWatcher = vscode.workspace.createFileSystemWatcher('**/*.{xml,mdo}');
+    context.subscriptions.push(metadataWatcher);
+
     const clientOptions: LanguageClientOptions = {
         documentSelector: [{ scheme: 'file', language: 'typedbsl' }],
         // Начальные настройки сервера (см. TypedBslSettings на сервере) и
@@ -209,6 +217,36 @@ export function activate(context: vscode.ExtensionContext): void {
         })
     );
 
+    // Файлы метаданных изменились на диске (правка XML в редакторе, Конфигуратор,
+    // EDT, git): сервер перечитывает метаданные проекта и пересканирует ссылки —
+    // тем же `workspace/didChangeWatchedFiles`, что и манифест. Пачка событий
+    // (сохранение файла даёт несколько `onDidChange` подряд) схлопывается в одно
+    // уведомление через 600 мс — как перестроение дерева (`projectTree.ts`).
+    const pendingMetadata = new Map<string, number>();
+    let metadataTimer: NodeJS.Timeout | undefined;
+    const onMetadataEvent = (uri: vscode.Uri, type: number): void => {
+        pendingMetadata.set(uri.toString(), type);
+        if (metadataTimer !== undefined) clearTimeout(metadataTimer);
+        metadataTimer = setTimeout(() => {
+            metadataTimer = undefined;
+            const changes = Array.from(pendingMetadata, ([changed, kind]) => ({
+                uri: changed,
+                type: kind,
+            }));
+            pendingMetadata.clear();
+            client?.sendNotification('workspace/didChangeWatchedFiles', { changes })
+                .catch(() => {
+                    // Сервер ещё не запущен — при загрузке проект прочитается заново.
+                });
+        }, 600);
+    };
+    // FileChangeType: 1 — Created, 2 — Changed, 3 — Deleted.
+    context.subscriptions.push(
+        metadataWatcher.onDidCreate((uri) => onMetadataEvent(uri, 1)),
+        metadataWatcher.onDidChange((uri) => onMetadataEvent(uri, 2)),
+        metadataWatcher.onDidDelete((uri) => onMetadataEvent(uri, 3)),
+    );
+
     // Test Explorer (панель Testing): дерево «проект → набор → кейс» строится
     // по запросу typedbsl/tests/list, прогон идёт через typedbsl/tests/run —
     // тем же конвейером, что и `typedbsl test`.
@@ -250,7 +288,8 @@ registerMetadataEdit(context, () => client);
 
     // Панель «TypedBSL: Проект»: проекты окна → модули (с Records) и наборы
     // тестов; действия открывают файл, запускают тесты, показывают BSL.
-    const projectTree = registerProjectTree(context, () => client, testExplorer, manifestWatcher);
+    const projectTree = registerProjectTree(
+        context, () => client, testExplorer, manifestWatcher, metadataWatcher);
 
     // Не await: activate() не может быть async. LanguageClient сам
     // делает handshake, hover/completion ждут готовности.
